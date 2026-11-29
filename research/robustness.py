@@ -143,8 +143,10 @@ def main(tickers, cash_rate=0.0):
     print(pd.DataFrame(summ).round(3).to_string(index=False))
     print("\nRead it like this: if the interval on diff_vs_bh includes 0, the strategy is not "
           "provably better OR worse than buy & hold on risk-adjusted return; what it buys you "
-          "is the smaller drawdown. With ~14 tickers, a couple of 'significant' tickers by "
-          "chance alone is expected.")
+          "is the smaller drawdown. In the luck table, drawdown_p<0.10 counts tickers whose "
+          "drawdown reduction beat random timing (compare median_max_dd with median_random_dd). "
+          "With ~14 tickers, a couple of 'significant' tickers by chance alone is expected, and "
+          "the tickers share the same crashes, so they are not independent tests.")
 
 
 if __name__ == "__main__":
