@@ -43,7 +43,7 @@ def load_ticker(ticker, start, end):
 
 @st.cache_data(show_spinner=False)
 def run_one(ticker, eval_start, capital, fee, borrow, short,
-            adx_trend, adx_range, vol_cap, strategy_params, fill="close", strategy_name=None):
+            adx_trend, adx_range, vol_cap, strategy_params, fill="close", strategy_name=None, cash_rate=0.0):
     # regime.py reads config.X at call time, so these overrides take effect.
     config.ADX_TREND, config.ADX_RANGE, config.VOL_CAP = adx_trend, adx_range, vol_cap
     prices = load_ticker(ticker, config.START_DATE, config.END_DATE)
@@ -51,7 +51,8 @@ def run_one(ticker, eval_start, capital, fee, borrow, short,
         return None
     modules, override = STRATEGY_CHOICES.get(strategy_name, (None, None))
     params = strategy_params if override is None else override
-    return run_pipeline(prices, eval_start, capital, fee, borrow, short, params, fill, modules)
+    return run_pipeline(prices, eval_start, capital, fee, borrow, short, params, fill, modules,
+                        cash_rate=cash_rate)
 
 
 def fmt(key, value):
@@ -134,6 +135,8 @@ short = st.sidebar.toggle("Allow shorting", bool(config.ALLOW_SHORT))
 strategy_name = st.sidebar.selectbox("Strategy", list(STRATEGY_CHOICES))
 fill_label = st.sidebar.selectbox("Fill model", ["Close (optimistic)", "Next open (realistic)"])
 fill = "next_open" if fill_label.startswith("Next") else "close"
+cash_rate = st.sidebar.number_input("Cash yield (annual)", 0.0, 0.25, float(config.CASH_RATE),
+                                    step=0.005, format="%.3f")
 borrow = st.sidebar.number_input("Short borrow rate", 0.0, 1.0, float(config.SHORT_BORROW_RATE),
                                  step=0.005, format="%.3f", disabled=not short)
 
@@ -158,7 +161,7 @@ if run or "out" not in st.session_state:
         for t in tickers:
             try:
                 r = run_one(t, eval_start, capital, fee, borrow, short,
-                            adx_trend, adx_range, vol_cap, strategy_params, fill, strategy_name)
+                            adx_trend, adx_range, vol_cap, strategy_params, fill, strategy_name, cash_rate)
                 if r is None:
                     st.warning(f"{t}: no data found, skipped.")
                 else:
@@ -264,7 +267,7 @@ with tab_sweep:
         with st.spinner("Sweeping..."):
             st.session_state["sweep"] = (t, metric, sweep_grid(
                 prices, eval_start, capital, fee, borrow, short,
-                x_name, xs, y_name, ys, metric, strategy_params))
+                x_name, xs, y_name, ys, metric, strategy_params, cash_rate))
     if "sweep" in st.session_state:
         st_t, st_metric, grid = st.session_state["sweep"]
         fmt_z = ".0%" if st_metric != "Sharpe" else ".2f"

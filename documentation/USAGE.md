@@ -1,1 +1,462 @@
+# StockForge usage guide
 
+How to install, configure and use every part of StockForge: the command-line tool, the web
+dashboard, the research scripts, the daily signal generator, and the Python library.
+
+> **Not financial advice.** StockForge is a research tool. Backtests are hypothetical and
+> don't guarantee future results.
+
+**Contents**
+
+1. [The 60-second mental model](#1-the-60-second-mental-model)
+2. [Install](#2-install)
+3. [Configure](#3-configure)
+4. [Command-line tool (`main.py`)](#4-command-line-tool-mainpy)
+5. [Web dashboard](#5-web-dashboard)
+6. [Research scripts](#6-research-scripts)
+7. [Daily signals (`live/signals_today.py`)](#7-daily-signals)
+8. [Using StockForge as a Python library](#8-using-stockforge-as-a-python-library)
+9. [Recipes](#9-recipes)
+10. [Troubleshooting](#10-troubleshooting)
+11. [Common questions](#11-common-questions)
+
+---
+
+## 1. The 60-second mental model
+
+```
+prices ──► signals ──► backtest ──► results ──► metrics, diagnostics, charts
+(yfinance)  (strategies)  (engine)   (a DataFrame)
+```
+
+1. **Prices:** daily open/high/low/close/volume, downloaded from Yahoo Finance and cached in a local SQLite file.
+2. **Signals:** a strategy turns prices into a position target for each day (`+1` long, `0` cash, `-1` short, or anything in between).
+3. **Backtest:** the engine holds yesterday's signal today, charges fees and borrow cost, and builds an `equity` curve next to a `buy_hold` curve.
+4. **Output:** a table of results, plus diagnostics, charts and statistics on top.
+
+Every entry point (the CLI, the dashboard, the research scripts) is a different front-end on this same flow.
+
+**Two honest warnings before you start**
+
+- The default (original) strategy lost to buy & hold in the project's own tests and showed no edge. The trend-filter strategy is the one with evidence behind it, and only as a *diversified portfolio*. See [METHODOLOGY.md](METHODOLOGY.md).
+- A pretty equity curve on one ticker means very little. Use the [robustness study](#robustness-study) before believing anything.
+
+---
+
+## 2. Install
+
+Requires **Python 3.12** (the version the project is developed and tested on) and internet access for downloading prices.
+
+```bash
+git clone https://github.com/localghosters/StockForge.git
+cd StockForge
+
+python -m venv .venv
+```
+
+Activate the virtual environment:
+
+| Where | Command |
+|---|---|
+| Linux / macOS / WSL | `source .venv/bin/activate` |
+| Windows PowerShell | `.venv\Scripts\Activate.ps1` |
+| Windows cmd | `.venv\Scripts\activate.bat` |
+
+Install and verify:
+
+```bash
+pip install -r requirements-dev.txt     # runtime packages + pytest
+python -m pytest -q                      # should end with "passed"
+```
+
+Use `requirements.txt` instead if you don't need the tests.
+
+> **Always run commands from the repository root** (the folder containing `config.py`).
+> Scripts inside packages are run as modules: `python -m research.robustness`, not
+> `python research/robustness.py`.
+
+---
+
+## 3. Configure
+
+Everything lives in `config.py`. These are the settings you're most likely to change:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `TICKERS` | 8 stocks | Which tickers `main.py` and the dashboard use. Yahoo Finance symbols: US stocks like `AAPL`; NSE stocks end in `.NS` (`INFY.NS`); BSE in `.BO`; indices start with `^` (`^NSEI`). |
+| `START_DATE` | `2018-01-01` | How far back to download. Must leave **at least a year** of history before `EVAL_START` so indicators can warm up. |
+| `EVAL_START` | `2023-01-01` | The scored period starts here. Earlier data is warm-up only. |
+| `INITIAL_CAPITAL` | `100000` | Starting equity. |
+| `FEE_RATE` | `0.001` | 10 bps per unit of turnover. Try `0.003` to see how fragile a result is. |
+| `ALLOW_SHORT` | `True` | Turn shorting on/off. **Set to `False`**: shorting lost money in every robustness test. |
+| `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on shorts. |
+| `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio (cash). Leave at 0 for the original behaviour. When you set it, Sharpe is reported **in excess of it** so idle cash can't inflate it. Use a short-term rate appropriate for your currency; real rates change over time and this is one flat number. |
+| `ADX_TREND`, `ADX_RANGE`, `VOL_CAP` | `25`, `20`, `0.80` | Regime thresholds for the original strategy. |
+| `SAVE_FILES` | `False` | Write CSVs and the overview chart to `results/`. |
+| `SHOW_CHARTS` | `True` | Open matplotlib charts from `main.py`. |
+| `DETAIL_TICKERS` | `["AAPL"]` | Which tickers get the detailed price-and-decisions chart. |
+
+The full table is in the [README](../README.md#configuration). The dashboard overrides most of these from its sidebar for the current session, so you often don't need to edit the file.
+
+---
+
+## 4. Command-line tool (`main.py`)
+
+```bash
+python main.py
+```
+
+### What it does, in order
+
+1. Prints your settings.
+2. Creates the SQLite database `database/stockforge.db` if needed.
+3. For each ticker: downloads prices, saves them to the database (existing days are overwritten, so re-running refreshes the data), runs the strategy over the scored period and prints diagnostics.
+4. If `SHOW_CHARTS` is on: shows an overview chart and a detail chart for the tickers in `DETAIL_TICKERS`.
+5. If `SAVE_FILES` is on: writes `results/<ticker>_trades.csv`, `results/<ticker>_daily.csv` and `results/overview.png`.
+
+### Reading the output for each ticker
+
+| Section | What it tells you |
+|---|---|
+| **Regime table** | Days spent in each market regime (`prev_regime` = the regime the previous day), how much of the time you were invested there (`in_market`), the strategy's return (`strategy`), what the stock did on those days (`stock`), and fees paid. Shows *where* the strategy makes or loses money. |
+| **Return of each strategy before fees** | Contribution of each sub-strategy (`trend_breakout`, `mean_reversion`). |
+| **Trade statistics** | `trades`, `time_in_market`, `fees_drag`, `borrow_drag`, `win_rate`, `avg_win`, `avg_loss`, `avg_days_held`. |
+| **Results by side** | Long vs short trades: count, average, best and worst return per trade. |
+| **Last 8 actions** | Recent BUY / SELL / SHORT / COVER decisions with price and regime. |
+| **Year by year** | Strategy vs buy & hold per calendar year. |
+| **Summary** | `total_return`, `annual_return`, `sharpe`, `max_drawdown`, `buy_hold_return`, `buy_hold_drawdown`. |
+
+**Quick judgement of the summary:** compare `max_drawdown` with `buy_hold_drawdown` and `sharpe`
+with buy & hold's. A strategy that sits out a big rally will show a low `total_return` against
+`buy_hold_return`; that's expected for risk-managed strategies, and what matters is what it
+bought you in drawdown.
+
+### Notes
+
+- The first run downloads data for every ticker and takes a while. After that, the database caches it, but `main.py` always re-downloads and refreshes.
+- Chart windows block the program: it ends only after you close them. Set `SHOW_CHARTS = False` to skip them. On WSL, chart windows need WSLg or an X server; otherwise use the dashboard instead.
+- `main.py` uses `config.ALLOW_SHORT` and the **original regime-gated strategy**. To use the trend filter, use the [dashboard](#5-web-dashboard) or the [library](#8-using-stockforge-as-a-python-library).
+
+---
+
+## 5. Web dashboard
+
+```bash
+streamlit run dashboard.py
+```
+
+A browser tab opens (normally http://localhost:8501). To use another port: `streamlit run dashboard.py --server.port 8502`.
+
+> On first load the dashboard immediately runs every ticker in `config.TICKERS`, which downloads
+> data and can take a minute. Deselect tickers in the sidebar afterwards to speed things up.
+
+### Sidebar controls
+
+| Control | Effect |
+|---|---|
+| **Tickers** | Pick from `config.TICKERS`. |
+| **Extra tickers** | Comma-separated Yahoo symbols, e.g. `TCS.NS, NVDA, SPY`. |
+| **Scored from** | Start of the scored period (earlier data is warm-up). |
+| **Starting capital**, **Fee rate** | As in `config.py`. |
+| **Allow shorting**, **Short borrow rate** | Shorting applies only to the original strategy. The trend filter is long-only. |
+| **Cash yield (annual)** | Yield on the part of the portfolio that isn't invested. Default from `config.CASH_RATE`. Affects the strategy only (buy & hold is fully invested) and the Sharpe shown is in excess of it. |
+| **Strategy** | *Regime-gated (original)*, *Trend filter 50/100/200*, or *Trend filter + 10% vol target*. |
+| **Fill model** | *Close (optimistic)* or *Next open (realistic)*. Prefer next open. |
+| **Regime thresholds** | ADX trend/range and the volatility cap. They change the original strategy and the regime shading on the chart. |
+| **Strategy parameters** | Breakout windows and mean-reversion settings. Original strategy only. |
+| **Run backtest** | Runs everything with the current settings. |
+
+> **Changing a control does nothing until you press "Run backtest".**
+
+### Tabs
+
+**Overview:** a summary table across all tickers, rebased equity curves, and a bar chart of strategy vs buy & hold total return.
+
+**Ticker detail:** pick one ticker.
+- Metric cards for the summary stats.
+- A three-panel chart: candlesticks with buy/sell markers (green ▲ buy/cover, red ▼ sell/short) and optional regime shading (green trend, blue range, red crisis); equity vs buy & hold; drawdown.
+- Strategy contribution, trade statistics, regime table and year by year.
+- With the trend filter, the table of actions also contains `ADD` and `REDUCE` rows as the position scales up and down. Chart markers show only buys and sells.
+
+**Trades & export:** trade log, by-side breakdown, full action log, and download buttons for `<ticker>_trades.csv` and `<ticker>_daily.csv`.
+
+**Parameter sweep:** a heatmap of any two parameters.
+1. Choose a ticker, an X parameter, a Y parameter and a metric (Sharpe, total return or max drawdown).
+2. Set from / to / step for each axis. The page shows the grid size (limit: 150 cells).
+3. Press **Run sweep**. Each cell is a full backtest, so large grids take time.
+4. Look for a **broad region** of good cells, not a single bright one. A lone peak is usually luck.
+
+### Things to know
+
+- **Caching:** price downloads are cached for an hour, and results are cached per set of settings, so repeating a run is instant. Within the hour, "Run backtest" will not re-download prices. To force a refresh, use Streamlit's menu (⋮, top right) → *Clear cache*, or restart the app.
+- **The sweep tab always sweeps the original regime-gated strategy** with the *current* sidebar values and a close-fill. It ignores the Strategy and Fill-model selectors.
+- **Sweeping on the period you score is overfitting.** Move "Scored from" back, find a stable region, then check it on later data.
+- A ticker that fails (typo, no data) shows an error or warning and is skipped; the others still run.
+
+---
+
+## 6. Research scripts
+
+Run these from the repository root.
+
+| Script | Command | Needs | Purpose |
+|---|---|---|---|
+| **Robustness study** | `python -m research.robustness [TICKERS...]` | Internet | The main one. ~20 years across many assets with honest fills, cost stress and luck tests. |
+| Compare variants | `python -m research.compare_variants` | Database (run `main.py` first) | Original strategy variants (trend / reversion, with and without regime filter) against buy & hold. |
+| Tune/check sweep | `python -m research.frequency_sweep` | Database | Parameter variants scored on a tune period (2019-06 → 2022) and a check period (2023 →). |
+| Long vs short | `python -m research.long_vs_short` | Internet | The `main.py` flow, for comparing long-only against long+short by toggling `ALLOW_SHORT`. |
+
+### Robustness study
+
+```bash
+python -m research.robustness                  # default universe, takes a few minutes
+python -m research.robustness SPY QQQ GLD TLT  # your own tickers
+python -m research.robustness --cash-rate 0.03  # strategies earn 3%/yr on uninvested cash
+```
+
+It downloads data from 2004, evaluates five variants (original long-only, original long+short,
+"close above the 200-day average", the trend filter, and the trend filter with a 10% vol target)
+under three settings (close fill at 10 bps, next-open at 10 bps, next-open at 30 bps), over two
+periods (2006–2014 and 2015–now). Nothing is tuned. It prints five tables:
+
+| Table | How to read it |
+|---|---|
+| **Average across tickers** | Compare each row's `annual`, `sharpe`, `max_dd` with the `bh_*` columns (buy & hold). `exposure` is the average fraction invested; `turnover/yr` times the fee is the annual cost drag. Trust the `next-open` rows. If a variant only works in the `close fill` row, it's an artefact of optimistic fills. |
+| **How often does it beat buy & hold on Sharpe** | `sum` of `count` tickers. Zero means it never wins on a per-ticker basis. |
+| **Diversified portfolios** | Equal-weight portfolios of the asset-class ETFs and of all tickers: strategy vs buy & hold. This is the table that matters for the trend filter. |
+| **Is the Sharpe gap real or noise** | `diff_vs_bh` with a 95% interval. If the interval includes 0, the difference from buy & hold isn't provable either way. |
+| **Luck tests per variant** | `ci_excludes_0`: tickers whose Sharpe interval is entirely above 0. `timing_p<0.10`: tickers where real timing beat random timing. With ~14 tickers, one or two "wins" by chance are expected. |
+
+**Good signs:** results hold in both periods, survive 30 bps, beat random timing, and the
+diversified portfolio improves risk-adjusted return or drawdown.
+**Bad signs:** it only works with close fills, in one period, or on one or two tickers.
+
+For the full evaluation protocol see [METHODOLOGY.md](METHODOLOGY.md).
+
+---
+
+## 7. Daily signals
+
+Generates target weights for the next trading session for a trend-following basket. It places
+no orders and connects to no broker.
+
+```bash
+python -m live.signals_today                         # default basket: SPY QQQ EFA TLT GLD
+python -m live.signals_today --vol-target 0.10       # with volatility targeting
+python -m live.signals_today SPY QQQ GLD TLT         # your own tickers
+```
+
+Run it **once a day after the market closes**. Each run:
+
+- prints a table: `close`, `sma200_gap` (negative = below the 200-day average), `signal` (0–1 trend score), `weight` (portfolio share: `signal / number of assets`);
+- prints `Invested` and `Cash` percentages (cash is the remainder; a mostly-cash result is normal when assets are in downtrends);
+- appends to `results/signals_log.csv` and flags `changed` weights against the previous run.
+
+Check the `last_date` column. If it isn't the latest trading day, the data provider hasn't
+published it yet. Full routine, tracking and caveats: [PAPER_TRADING.md](PAPER_TRADING.md).
+
+---
+
+## 8. Using StockForge as a Python library
+
+Everything the CLI and dashboard do is available as plain functions. Run these from the
+repository root, or with the repo on your `PYTHONPATH`.
+
+### Get prices
+
+```python
+from data.fetch import download_prices
+
+prices = download_prices("SPY", "2005-01-01")        # open, high, low, close, volume
+```
+
+The result is a DataFrame indexed by date with lowercase columns, dividend- and split-adjusted.
+To use the local cache instead: `from database.db import create_tables, save_prices, load_prices`.
+
+### Run the full pipeline
+
+```python
+from backtesting.pipeline import run_pipeline
+
+out = run_pipeline(
+    prices, eval_start="2007-01-01", capital=100_000, fee=0.001,
+    borrow=0.02, allow_short=False, fill="next_open",
+)
+out["summary"]      # total_return, annual_return, sharpe, max_drawdown, buy_hold_return, buy_hold_drawdown
+out["result"]       # the full daily DataFrame (below)
+out["trades"]       # entry, exit, side, days, return, regime_at_entry, strategy_at_entry
+out["actions"]      # date, action, from, to, price, regime
+out["stats"]        # trades, time_in_market, fees_drag, borrow_drag, win_rate, avg_win, avg_loss, avg_days_held
+out["regimes"]      # per-regime table
+out["contrib"]      # return of each strategy before fees
+out["yearly"]       # strategy vs buy & hold by year
+```
+
+The `out["result"]` DataFrame has these columns: `open high low close volume`, `adx vol_rank regime`,
+`sig_<name> on_<name>` per strategy, `signal`, `return` (the asset's daily return),
+`position` (held today), `trade` (position change), `borrow`, `strategy_return`, `equity` and `buy_hold`.
+
+**Choosing a strategy:**
+
+```python
+from strategies import trend_filter
+
+# trend filter (long-only, 50/100/200-day vote)
+run_pipeline(prices, "2007-01-01", 100_000, 0.001, fill="next_open", strategies=[trend_filter])
+
+# trend filter + 10% volatility target
+run_pipeline(prices, "2007-01-01", 100_000, 0.001, fill="next_open", strategies=[trend_filter],
+             strategy_params={"trend_filter": {"target_vol": 0.10}})
+```
+
+With no `strategies` argument you get the original pair (`trend_breakout` + `mean_reversion`).
+Per-strategy parameters go in `strategy_params={"<NAME>": {...}}`.
+
+**Cash yield and Sharpe:** pass `cash_rate=0.03` (annual) to `run_pipeline` or `run_backtest` to credit the uninvested part of the portfolio. `summary()` and the luck tests then measure Sharpe in excess of that rate. For your own calculations: `sharpe_ratio(returns, rf=0.03)` from `portfolio.metrics`.
+
+### Backtest your own signal directly
+
+All the engine needs is a DataFrame with `close` and `signal` columns (and `open` for `fill="next_open"`):
+
+```python
+from backtesting.engine import run_backtest
+from portfolio.metrics import summary
+
+df = prices.copy()
+df["signal"] = (df["close"] > df["close"].rolling(200).mean()).astype(float)   # 1 = long, 0 = cash
+res = run_backtest(df.loc["2007-01-01":], 100_000, 0.001, fill="next_open")
+print(summary(res))
+```
+
+Compute the signal on the **full** history and slice afterwards (as above), so the indicator is warmed up at the start of the scored period. The engine applies `signal.shift(1)` itself, so don't lag the signal manually.
+
+### Write your own strategy
+
+Create `strategies/my_strategy.py`:
+
+```python
+NAME = "my_strategy"
+REGIMES = ["TREND", "RANGE", "NEUTRAL"]       # regimes in which it may trade; add "CRISIS"/"WARMUP" to allow those
+
+def signal(df, window=50, allow_short=False):
+    # df already has adx, vol_rank and regime columns; return a Series aligned to df.index
+    return (df["close"] > df["close"].rolling(window).mean()).astype(float)
+```
+
+Use it:
+
+```python
+from strategies import my_strategy
+out = run_pipeline(prices, "2007-01-01", 100_000, 0.001, fill="next_open",
+                   strategies=[my_strategy], strategy_params={"my_strategy": {"window": 100}})
+```
+
+Rules: use only past data (no `shift(-1)`, no whole-series statistics); return positions in `[-1, 1]`;
+accept `allow_short`. To make it selectable by default, add it to `ALL_STRATEGIES` in `strategies/selector.py`. Then add a unit test in `tests/`.
+
+### Parameter sweep
+
+```python
+from backtesting.pipeline import sweep_grid, SWEEP_PARAMS, SWEEP_METRICS
+
+print(list(SWEEP_PARAMS))    # sweepable parameter names
+print(list(SWEEP_METRICS))   # Sharpe, Total return, Max drawdown
+
+grid = sweep_grid(
+    prices, "2007-01-01", 100_000, 0.001, 0.0, False,
+    "Breakout entry window", [10, 20, 40, 60],
+    "ADX trend threshold", [20, 25, 30],
+    metric="Sharpe",
+)
+print(grid)    # rows = Y values, columns = X values
+```
+
+`sweep_grid` always runs the original strategy and restores `config` afterwards.
+
+### Luck tests
+
+```python
+from portfolio.robustness import sharpe_ci, random_timing_test, sharpe_diff_ci
+
+res = out["result"]
+sharpe_ci(res["strategy_return"])                       # (low, high) 95% interval
+random_timing_test(res, fee_rate=0.001)                 # {'actual_sharpe', 'median_random_sharpe', 'p_value'}
+sharpe_diff_ci(res["strategy_return"].fillna(0),        # (difference, low, high) vs buy & hold
+               res["return"].fillna(0))
+```
+
+Interpretation: an interval containing 0 means "can't tell from nothing"; a `p_value` above about 0.1 means the timing isn't clearly better than random dates with the same exposure.
+
+---
+
+## 9. Recipes
+
+**Is my idea any good?**
+1. Implement it as a strategy module (see above) with parameters fixed in advance.
+2. Add it to the `VARIANTS` dictionary in `research/robustness.py`.
+3. Run `python -m research.robustness` and read the five tables. Judge it on the next-open rows, both periods, the diversified portfolio and the luck tests, not on one ticker.
+
+**Test Indian stocks or ETFs**
+- Put NSE symbols in `TICKERS` (`RELIANCE.NS`, `NIFTYBEES.NS`) or in the dashboard's *Extra tickers*. Remember `^NSEI` is an index and isn't directly tradable; ETFs have shorter histories.
+
+**Compare long-only with long+short**
+- Dashboard: toggle *Allow shorting* and press *Run backtest*, comparing the Overview table. Or in code: `allow_short=False` vs `True` in `run_pipeline`.
+
+**Test a different date range**
+- Dashboard: change *Scored from*. CLI: edit `START_DATE` and `EVAL_START` (leave at least a year of warm-up before `EVAL_START`).
+
+**Model idle cash**
+- Set `CASH_RATE` in `config.py`, use the dashboard's *Cash yield* box, pass `cash_rate=` to `run_pipeline` / `run_backtest`, or run `python -m research.robustness --cash-rate 0.03`. Low-exposure strategies (like the original, invested ~23% of the time) change a lot: most of the difference is simply the interest, so judge them on whether they beat plain cash plus buy & hold, not on the raw return.
+
+**Stress-test costs**
+- Raise the fee rate to `0.003` (30 bps) and re-run. If the result collapses, it was living on tiny edges.
+
+**Export results**
+- Dashboard: *Trades & export* tab. CLI: set `SAVE_FILES = True` and read `results/`. Code: `out["result"].to_csv("daily.csv")`.
+
+**Refresh the data**
+- Run `python main.py` (it overwrites cached prices). For a clean slate, delete `database/stockforge.db`; it's recreated on the next run.
+
+**Follow the trend portfolio on paper**
+- `python -m live.signals_today --vol-target 0.10` each day after the close, then follow [PAPER_TRADING.md](PAPER_TRADING.md).
+
+---
+
+## 10. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `No data found, skipping` or an empty download | Check the symbol (`.NS` for NSE, `.BO` for BSE, `^` for indices). Check your connection. Yahoo sometimes rate-limits: wait a few minutes. Update the library: `pip install -U yfinance`. |
+| `ModuleNotFoundError: No module named 'config'` (or `strategies`, ...) | Run from the repository root, and use `python -m package.module` for scripts in `research/` and `live/`. |
+| PowerShell won't activate the venv | Run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, then activate again. |
+| `main.py` seems to hang at the end | The chart windows are open; close them. Or set `SHOW_CHARTS = False`. |
+| No chart window on WSL | WSL needs WSLg or an X server for matplotlib windows. Set `SHOW_CHARTS = False` and use the dashboard. |
+| Dashboard port already in use | `streamlit run dashboard.py --server.port 8502` |
+| Dashboard shows stale prices | Prices are cached for an hour. Menu (⋮) → *Clear cache*, or restart the app. |
+| Results are empty or look wrong | Make sure there is at least a year of data before *Scored from* / `EVAL_START`, and that the ticker has history that long. |
+| `compare_variants` / `frequency_sweep` fail or print nothing | They read the local database. Run `python main.py` first so the tickers are saved. |
+| `signals_today` shows an old `last_date` | The provider hasn't published today's bar yet. Run it again later. |
+| Numbers differ from an earlier run | Yahoo revises adjusted prices (dividends, splits) and adds new days. Small differences are normal. |
+| The robustness study is slow | It runs thousands of backtests across ~20 years. Pass fewer tickers: `python -m research.robustness SPY QQQ GLD`. |
+| A parameter sweep says "Pick two different parameters" or "Grid too large" | X and Y must differ, and the grid is capped at 150 cells: widen the step. |
+| Tests fail after you edit code | `python -m pytest -q -x` stops at the first failure; read the assertion to see which behaviour changed. |
+
+---
+
+## 11. Common questions
+
+**Does StockForge place trades?** No. It has no broker connection. `live.signals_today` only prints and logs target weights.
+
+**Which strategy should I use?** Based on the project's tests: not the original regime-gated one. The trend filter, held as a diversified basket, is the only variant that held up, and as drawdown control, not extra return. See [METHODOLOGY.md](METHODOLOGY.md) for the evidence and its limits.
+
+**Why is my strategy's return so much lower than buy & hold?** Strategies that go to cash miss rallies, and by default the engine pays 0% on cash (set `CASH_RATE` to model a yield). Judge them on drawdown and Sharpe as well as return.
+
+**What's the difference between the two fill models?** `close` assumes you trade at the same close that triggered the signal (optimistic). `next_open` trades at the next day's open (realistic). Use `next_open` for any decision.
+
+**Why do the heatmap's best cells not hold up later?** Because picking the best of many cells fits noise. Tune on earlier data, check on later data, and look for broad stable regions.
+
+**Where do I report bugs or suggest features?** Open an issue on GitHub; see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+---
+
+See also: [README](../README.md) · [METHODOLOGY](METHODOLOGY.md) · [PAPER_TRADING](PAPER_TRADING.md) · [ROADMAP](ROADMAP.md) · [CHANGELOG](../CHANGELOG.md)

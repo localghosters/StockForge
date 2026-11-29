@@ -10,11 +10,13 @@ def annual_return(equity):
     return (equity.iloc[-1] / equity.iloc[0]) ** (1 / years) - 1
 
 
-def sharpe_ratio(returns):
+def sharpe_ratio(returns, rf=0.0):
+    """Annualised Sharpe. rf is an annual risk-free (cash) rate subtracted from the
+    daily returns; the default 0.0 gives the plain mean/std version."""
     std = returns.std()
     if std == 0:
         return 0.0
-    return returns.mean() / std * np.sqrt(252)
+    return (returns.mean() - rf / 252) / std * np.sqrt(252)
 
 
 def max_drawdown(equity):
@@ -22,11 +24,11 @@ def max_drawdown(equity):
     return ((equity - peak) / peak).min()
 
 
-def summary(df):
+def summary(df, rf=0.0):
     return {
         "total_return": total_return(df["equity"]),
         "annual_return": annual_return(df["equity"]),
-        "sharpe": sharpe_ratio(df["strategy_return"].fillna(0)),
+        "sharpe": sharpe_ratio(df["strategy_return"].fillna(0), rf),
         "max_drawdown": max_drawdown(df["equity"]),
         "buy_hold_return": total_return(df["buy_hold"]),
         "buy_hold_drawdown": max_drawdown(df["buy_hold"]),

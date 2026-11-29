@@ -79,7 +79,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 |---|---|---|
 | CLI backtest | `python main.py` | Downloads data, saves it to SQLite, prints diagnostics per ticker, opens charts if `SHOW_CHARTS = True`. |
 | Web dashboard | `streamlit run dashboard.py` | Everything adjustable from the sidebar. |
-| Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. |
+| Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
 | Daily paper-trading signals | `python -m live.signals_today` | Run once a day **after** the market closes. Options: tickers, `--vol-target 0.10`. |
 | Compare strategy variants | `python -m research.compare_variants` | Reads prices from the local database, so run `main.py` first. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Parameter variants scored on a tune period and a check period. Needs the database too. |
@@ -88,7 +88,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 ### Dashboard
 
-Sidebar controls: tickers (plus extra comma-separated ones), scored-from date, starting capital, fee rate, shorting and borrow rate, **strategy** (original regime-gated / trend filter / trend filter + 10% vol target), **fill model** (close or next open), regime thresholds, and strategy parameters.
+Sidebar controls: tickers (plus extra comma-separated ones), scored-from date, starting capital, fee rate, shorting and borrow rate, cash yield, **strategy** (original regime-gated / trend filter / trend filter + 10% vol target), **fill model** (close or next open), regime thresholds, and strategy parameters.
 
 Tabs:
 
@@ -120,6 +120,7 @@ All settings live in `config.py`.
 | `FEE_RATE` | `0.001` | Cost per unit of turnover (10 bps). A long→short flip pays twice. |
 | `ALLOW_SHORT` | `True` | Enable short positions. **Recommended `False`**: shorting lost money in every robustness test. |
 | `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on short positions. |
+| `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio. `0` keeps the original behaviour; set a short-term rate for your currency. When set, Sharpe is reported in excess of it. |
 | `ADX_TREND` / `ADX_RANGE` | `25` / `20` | ADX thresholds for the TREND and RANGE regimes. |
 | `VOL_CAP` | `0.80` | Volatility percentile above which a day is labelled CRISIS (strategies off). |
 | `SHORT_WINDOW` / `LONG_WINDOW` | `20` / `50` | Windows for the legacy SMA crossover. |
@@ -196,7 +197,7 @@ StockForge/
 
 - `position = signal.shift(1)`: a signal known at today's close is held from the next bar.
 - `fill="close"` assumes you trade at the close that produced the signal (optimistic). `fill="next_open"` trades at the next day's open: the old position earns the overnight gap, the new one earns open→close.
-- Fees are charged on turnover; short positions pay `SHORT_BORROW_RATE / 252` per day.
+- Fees are charged on turnover; short positions pay `SHORT_BORROW_RATE / 252` per day; the uninvested part of the portfolio (`1 − |position|`) earns `CASH_RATE / 252` per day (0 by default). Buy & hold is always fully invested, so it earns no cash yield.
 - Outputs `equity`, `buy_hold`, `strategy_return`, `position`, `trade`, and the signal/regime columns.
 
 **Robustness tools** (`portfolio/robustness.py`, used by `research/robustness.py`).
@@ -209,7 +210,7 @@ StockForge/
 
 ## What the research found so far
 
-These are results from the project's own `research.robustness` run (2006–now, split into 2006–2014 and 2015–now, next-open fills, 10 bps costs, equal-weight daily-rebalanced portfolio of asset-class ETFs: SPY, QQQ, ^NSEI, EFA, TLT, GLD). They will change as data refreshes.
+These are results from the project's own `research.robustness` run with **0% cash yield** (2006–now, split into 2006–2014 and 2015–now, next-open fills, 10 bps costs, equal-weight daily-rebalanced portfolio of asset-class ETFs: SPY, QQQ, ^NSEI, EFA, TLT, GLD). They will change as data refreshes.
 
 | Variant | 2006–14 annual / Sharpe / max DD | 2015–now annual / Sharpe / max DD |
 |---|---|---|
@@ -231,7 +232,7 @@ What this says:
 
 ## Known limitations
 
-- **Cash earns 0%** in the engine. Low-exposure strategies are therefore understated and the comparison with buy & hold is tougher than reality. A cash-yield setting is the next planned fix.
+- **Cash yield is a flat assumption.** `CASH_RATE` defaults to 0, which understates strategies that sit in cash a lot. Set it to a realistic short-term rate (the robustness script takes `--cash-rate`); real rates vary by country and over time, and a time-varying rate isn't modelled yet. Whenever a cash yield is set, Sharpe is measured in excess of it, otherwise idle cash would inflate it.
 - **Costs are a flat per-turnover fee.** No bid/ask spread, market impact, taxes, or brokerage specifics.
 - **Daily bars only;** fills assume your order executes at the open (or close) price.
 - **Survivorship and hindsight bias in the default universe:** the default tickers are well-known winners. Index/asset-class ETFs are the more honest test set.

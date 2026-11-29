@@ -17,17 +17,17 @@ from strategies.selector import build_signal
 
 def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
                  allow_short=False, strategy_params=None, fill="close",
-                 strategies=None):
+                 strategies=None, cash_rate=0.0):
     signals = build_signal(prices, strategies=strategies, allow_short=allow_short,
                            params=strategy_params)
     signals = signals.loc[eval_start:]
-    result = run_backtest(signals, capital, fee, borrow, fill)
+    result = run_backtest(signals, capital, fee, borrow, fill, cash_rate)
     trades = trade_log(result)
     return {
         "result": result,
         "trades": trades,
         "actions": action_log(result),
-        "summary": summary(result),
+        "summary": summary(result, rf=cash_rate),
         "stats": trade_stats(trades, result, fee),
         "regimes": regime_table(result, fee),
         "contrib": strategy_contribution(result),
@@ -47,10 +47,10 @@ SWEEP_PARAMS = {
     "Volatility cap": ("config", "VOL_CAP"),
 }
 
-SWEEP_METRICS = {
-    "Sharpe": lambda r: sharpe_ratio(r["strategy_return"].fillna(0)),
-    "Total return": lambda r: total_return(r["equity"]),
-    "Max drawdown": lambda r: max_drawdown(r["equity"]),
+SWEEP_METRICS = {  # each takes (result, rf); only Sharpe uses the risk-free rate
+    "Sharpe": lambda r, rf=0.0: sharpe_ratio(r["strategy_return"].fillna(0), rf),
+    "Total return": lambda r, rf=0.0: total_return(r["equity"]),
+    "Max drawdown": lambda r, rf=0.0: max_drawdown(r["equity"]),
 }
 
 
@@ -64,7 +64,7 @@ def _apply(name, value, params):
 
 def sweep_grid(prices, eval_start, capital, fee, borrow, allow_short,
                x_name, x_values, y_name, y_values, metric="Sharpe",
-               base_params=None):
+               base_params=None, cash_rate=0.0):
     """Run one backtest per (x, y) pair. Returns a frame: rows = y, columns = x."""
     saved = {kind[1]: getattr(config, kind[1])
              for kind in SWEEP_PARAMS.values() if kind[0] == "config"}
@@ -76,8 +76,8 @@ def sweep_grid(prices, eval_start, capital, fee, borrow, allow_short,
                 _apply(x_name, x, params)
                 _apply(y_name, y, params)
                 out = run_pipeline(prices, eval_start, capital, fee, borrow,
-                                   allow_short, params)
-                grid.loc[y, x] = SWEEP_METRICS[metric](out["result"])
+                                   allow_short, params, cash_rate=cash_rate)
+                grid.loc[y, x] = SWEEP_METRICS[metric](out["result"], cash_rate)
     finally:
         for attr, value in saved.items():
             setattr(config, attr, value)

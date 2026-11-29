@@ -11,6 +11,7 @@ be, the protocol to follow before trusting a result, and a log of what has been 
 | **Optimistic fills** | `fill="close"` assumes you trade at the close that produced the signal. `fill="next_open"` trades at the next open and is the one to believe. Compare both. |
 | **Ignoring costs** | Fees are charged on turnover (a long→short flip pays twice), shorts pay borrow. Stress the fee rate (10 bps vs 30 bps) to see how fragile a result is. |
 | **Warm-up leakage** | Data before `EVAL_START` only warms indicators up; only the scored period counts. |
+| **Idle cash** | `cash_rate` credits the uninvested part of the portfolio with a yield (default 0). Whenever it is set, Sharpe is measured **in excess of it** (for the strategy and buy & hold alike); otherwise a mostly-cash strategy would look good purely from interest. Buy & hold is always fully invested. |
 | **Luck** | `sharpe_ci`, `random_timing_test` and `sharpe_diff_ci` in `portfolio/robustness.py` (see below). |
 
 ## Evaluation protocol
@@ -40,7 +41,7 @@ Multiple testing applies: with 14 tickers, one or two will look "significant" by
 | Metric | Meaning |
 |---|---|
 | `total_return` / `annual_return` | Growth of equity over the scored period, total and annualised. |
-| `sharpe` | Mean daily return ÷ its standard deviation × √252. Not reduced by a risk-free rate (cash earns 0% in the engine). |
+| `sharpe` | Mean daily return ÷ its standard deviation × √252. Plain total-return Sharpe by default. If a cash yield is set (`CASH_RATE` / `--cash-rate`), it is computed in excess of that rate. |
 | `max_drawdown` | Worst peak-to-trough fall in equity. |
 | `exposure` | Average absolute position, i.e. the share of time (and size) you are invested. |
 | `turnover/yr` | Total position change per year; multiply by the fee rate for the annual cost drag. |
@@ -59,4 +60,4 @@ Results are from the project's `research.robustness` runs (2006–now, next-open
 | Does volatility targeting help? | Per-ticker average drawdown falls to about −16% (from −30 to −36% for the plain trend filter), but return and exposure also fall sharply (34–39% exposure). Fine if smoothness is the goal; the gain is smaller at portfolio level since 2015. |
 | Are the findings regime-dependent? | Yes. 2006–14 contains 2008, which favours trend following. 2015–now is mostly a bull market, which penalises it. |
 
-Not yet done: cash earning interest (the engine pays 0%), an India-tradable universe test, a walk-forward evaluation, and a tune/check split inside the dashboard sweep. See [ROADMAP.md](ROADMAP.md).
+Results above assume 0% on cash. Not yet done: a time-varying cash rate (it is currently one flat number), an India-tradable universe test, a walk-forward evaluation, and a tune/check split inside the dashboard sweep. See [ROADMAP.md](ROADMAP.md).

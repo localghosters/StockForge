@@ -3,7 +3,8 @@
 These are ideas, not promises. Items marked ★ would most improve how far the results can be trusted.
 
 ## Testing quality
-- ★ **Cash yield setting:** the engine currently pays 0% on cash, which understates low-exposure strategies and makes the buy & hold comparison tougher than reality.
+- ★ **Re-run the robustness study with a realistic cash rate** (`--cash-rate`) and record the results in the research log. The setting exists; the evidence doesn't yet.
+- Time-varying (historical) cash rates instead of a single flat `CASH_RATE`.
 - ★ **Walk-forward evaluation:** fixed rules scored on successive out-of-sample windows.
 - ★ **Tune/check split in the dashboard sweep tab:** two heatmaps side by side so overfitting is visible, not just warned about.
 - India-tradable universe test (e.g. NIFTYBEES.NS, GOLDBEES.NS) alongside the US ETF basket.

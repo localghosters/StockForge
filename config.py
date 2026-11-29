@@ -24,5 +24,9 @@ SAVE_FILES = False
 ALLOW_SHORT = True
 SHORT_BORROW_RATE = 0.02
 
+# Annual yield earned on the uninvested part of the portfolio (cash).
+# 0.0 keeps the original behaviour. Set a short-term rate appropriate for your currency.
+CASH_RATE = 0.0
+
 SHOW_CHARTS = True
 DETAIL_TICKERS = ["AAPL"]

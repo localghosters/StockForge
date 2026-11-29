@@ -42,7 +42,7 @@ def main():
         signals = build_signal(prices, allow_short=config.ALLOW_SHORT)
         signals = signals.loc[config.EVAL_START:]
         result = run_backtest(signals, config.INITIAL_CAPITAL, config.FEE_RATE,
-                              config.SHORT_BORROW_RATE)
+                              config.SHORT_BORROW_RATE, cash_rate=config.CASH_RATE)
         trades = trade_log(result)
 
         print("\nRegime table (stock = what the stock did on those days)")

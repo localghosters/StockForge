@@ -58,8 +58,9 @@ whipsawing), find out why before going further.
   Buying US-listed ETFs from India involves remittance and tax rules. Check these before assuming the basket is tradable.
 - **Taxes:** a trend system trades several times a year, which can mean short-term gains.
   Check the current rules with a tax professional.
-- **Cash:** the backtests pay 0% on cash. Real cash can earn a yield, which would improve
-  results, but this has not been modelled yet.
+- **Cash:** by default the backtests pay 0% on cash. Real cash can earn a yield, and
+  `CASH_RATE` (or `--cash-rate` in the robustness script) lets you model one as a flat rate.
+  Real rates change over time, so treat any single number as an assumption.
 - **Shorting:** the live script is long-only. Retail short selling in Indian cash equities
   is generally restricted, so don't add shorts without checking what your broker and the rules allow.
 

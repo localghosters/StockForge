@@ -2,6 +2,7 @@
 
     python -m research.robustness                 # default universe
     python -m research.robustness AAPL SPY ^NSEI  # your own tickers
+    python -m research.robustness --cash-rate 0.03   # strategy earns 3%/yr on uninvested cash
 
 Needs network (downloads ~20 years of daily bars via yfinance). Nothing is
 tuned here: every variant uses the parameters already in config.py.
@@ -40,26 +41,28 @@ SETTINGS = {  # name -> (fee per unit traded, fill model)
 }
 
 
-def run(prices, builder, start, end, fee, fill):
+def run(prices, builder, start, end, fee, fill, cash_rate=0.0):
     sig = builder(prices).loc[start:end]
-    return run_backtest(sig, config.INITIAL_CAPITAL, fee, config.SHORT_BORROW_RATE, fill)
+    return run_backtest(sig, config.INITIAL_CAPITAL, fee, config.SHORT_BORROW_RATE, fill, cash_rate)
 
 
-def row(res):
+def row(res, rf=0.0):
     years = len(res) / 252
     return {
         "annual": annual_return(res["equity"]),
-        "sharpe": sharpe_ratio(res["strategy_return"].fillna(0)),
+        "sharpe": sharpe_ratio(res["strategy_return"].fillna(0), rf),
         "max_dd": max_drawdown(res["equity"]),
         "exposure": res["position"].abs().mean(),
         "turnover/yr": res["trade"].sum() / years,
         "bh_annual": annual_return(res["buy_hold"]),
-        "bh_sharpe": sharpe_ratio(res["return"].fillna(0)),
+        "bh_sharpe": sharpe_ratio(res["return"].fillna(0), rf),
         "bh_dd": max_drawdown(res["buy_hold"]),
     }
 
 
-def main(tickers):
+def main(tickers, cash_rate=0.0):
+    print(f"Cash yield assumed for the strategies: {cash_rate:.2%} a year (buy & hold is always "
+          "fully invested, so it earns none). All Sharpe ratios below are in excess of this rate.")
     data = {}
     for t in tickers:
         df = download_prices(t, HISTORY_START, None)
@@ -73,9 +76,9 @@ def main(tickers):
         for sname, (fee, fill) in SETTINGS.items():
             for pname, (start, end) in PERIODS.items():
                 for t, prices in data.items():
-                    res = run(prices, builder, start, end, fee, fill)
+                    res = run(prices, builder, start, end, fee, fill, cash_rate)
                     rows.append({"variant": vname, "setting": sname, "period": pname,
-                                 "ticker": t, **row(res)})
+                                 "ticker": t, **row(res, cash_rate)})
                     if sname == "next-open, 10bps":
                         streams[(vname, pname, t)] = (res["strategy_return"], res["return"])
     table = pd.DataFrame(rows)
@@ -106,16 +109,17 @@ def main(tickers):
                     eq = (1 + r).cumprod()
                     port.append({"variant": vname, "period": pname, "group": gname, "what": label,
                                  "annual": eq.iloc[-1] ** (252 / len(eq)) - 1,
-                                 "sharpe": sharpe_ratio(r), "max_dd": max_drawdown(eq)})
+                                 "sharpe": sharpe_ratio(r, cash_rate), "max_dd": max_drawdown(eq)})
     print(pd.DataFrame(port).round(3).to_string(index=False))
 
     print("\nIS THE PORTFOLIO SHARPE GAP VS BUY & HOLD REAL OR NOISE? (full history, paired bootstrap)")
     gap = []
     for (vname, gname), parts in pieces.items():
         strat = pd.concat([p[0] for p in parts]); bh = pd.concat([p[1] for p in parts])
-        point, lo, hi = sharpe_diff_ci(strat, bh)
-        slo, shi = sharpe_ci(strat)
-        gap.append({"variant": vname, "group": gname, "strat_sharpe": sharpe_ratio(strat),
+        d = cash_rate / 252                      # work in excess of cash
+        point, lo, hi = sharpe_diff_ci(strat - d, bh - d)
+        slo, shi = sharpe_ci(strat - d)
+        gap.append({"variant": vname, "group": gname, "strat_sharpe": sharpe_ratio(strat, cash_rate),
                     "sharpe_ci": f"[{slo:.2f}, {shi:.2f}]", "diff_vs_bh": point,
                     "diff_ci": f"[{lo:.2f}, {hi:.2f}]"})
     print(pd.DataFrame(gap).round(3).to_string(index=False))
@@ -125,9 +129,9 @@ def main(tickers):
     for vname in ("gated long-only", "close > 200d SMA", "trend 50/100/200", "trend 50/100/200 + 10% vol"):
         got = []
         for t, prices in data.items():
-            res = run(prices, VARIANTS[vname], PERIODS["2006-2014"][0], None, 0.001, "next_open")
-            lo, hi = sharpe_ci(res["strategy_return"])
-            rt = random_timing_test(res, 0.001)
+            res = run(prices, VARIANTS[vname], PERIODS["2006-2014"][0], None, 0.001, "next_open", cash_rate)
+            lo, hi = sharpe_ci(res["strategy_return"] - cash_rate / 252)
+            rt = random_timing_test(res, 0.001, cash_rate=cash_rate)
             got.append((rt["actual_sharpe"], lo, rt["p_value"]))
         g = pd.DataFrame(got, columns=["sharpe", "ci_low", "p"])
         summ.append({"variant": vname, "tickers": len(g), "median_sharpe": g["sharpe"].median(),
@@ -141,4 +145,10 @@ def main(tickers):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or DEFAULT_UNIVERSE)
+    args = sys.argv[1:]
+    cash = 0.0
+    if "--cash-rate" in args:
+        i = args.index("--cash-rate")
+        cash = float(args[i + 1])
+        del args[i:i + 2]
+    main(args or DEFAULT_UNIVERSE, cash)

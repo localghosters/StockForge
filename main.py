@@ -15,6 +15,7 @@ def print_settings():
     print(f"  ADX trend {config.ADX_TREND}, ADX range {config.ADX_RANGE}, volatility cap {config.VOL_CAP}")
     print(f"  fee rate {config.FEE_RATE}, starting capital {config.INITIAL_CAPITAL}")
     print(f"  shorting {config.ALLOW_SHORT}, borrow rate {config.SHORT_BORROW_RATE}")
+    print(f"  cash yield {config.CASH_RATE}")
 
 
 def main():
@@ -38,7 +39,8 @@ def main():
 
         prices = load_prices(ticker)
         out = run_pipeline(prices, config.EVAL_START, config.INITIAL_CAPITAL,
-                           config.FEE_RATE, config.SHORT_BORROW_RATE, config.ALLOW_SHORT)
+                           config.FEE_RATE, config.SHORT_BORROW_RATE, config.ALLOW_SHORT,
+                           cash_rate=config.CASH_RATE)
         result, trades, actions = out["result"], out["trades"], out["actions"]
         results[ticker] = result
 

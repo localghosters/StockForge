@@ -21,12 +21,14 @@ def sharpe_ci(returns, n_boot=2000, block=20, seed=0, level=0.95):
     return float(lo), float(hi)
 
 
-def random_timing_test(result, fee_rate, n=1000, seed=0, min_shift=20):
+def random_timing_test(result, fee_rate, n=1000, seed=0, min_shift=20, cash_rate=0.0):
     """Keep the exposure, holding periods and trade count; destroy the timing.
 
     Circularly shifts the position series against the returns. If real timing
     adds nothing, the actual Sharpe lands inside the shifted distribution.
-    Close-fill approximation; ignores borrow cost.
+    Close-fill approximation; ignores borrow cost. Pass the same cash_rate used in the
+    backtest: shifted positions then earn the same cash yield, and Sharpe is measured
+    in excess of it.
     """
     pos = result["position"].to_numpy(dtype=float)
     ret = result["return"].fillna(0).to_numpy(dtype=float)
@@ -39,10 +41,11 @@ def random_timing_test(result, fee_rate, n=1000, seed=0, min_shift=20):
     for i, k in enumerate(shifts):
         rolled = np.roll(pos, k)
         trade = np.abs(np.diff(rolled, prepend=rolled[0]))
-        r = rolled * ret - trade * fee_rate
+        cash = np.clip(1 - np.abs(rolled), 0, None) * cash_rate / 252
+        r = rolled * ret - trade * fee_rate + cash
         sd = r.std()
-        sharpes[i] = r.mean() / sd * np.sqrt(252) if sd > 0 else 0.0
-    actual = sharpe_ratio(result["strategy_return"].fillna(0))
+        sharpes[i] = (r.mean() - cash_rate / 252) / sd * np.sqrt(252) if sd > 0 else 0.0
+    actual = sharpe_ratio(result["strategy_return"].fillna(0), cash_rate)
     return {
         "actual_sharpe": float(actual),
         "median_random_sharpe": float(np.median(sharpes)),

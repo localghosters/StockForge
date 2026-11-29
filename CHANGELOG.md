@@ -6,6 +6,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 ## [Unreleased]
 
 ### Added
+- **Cash yield** (`CASH_RATE` in `config.py`, `cash_rate=` in `run_backtest` / `run_pipeline` / `sweep_grid`, a dashboard sidebar box, and `--cash-rate` in `research.robustness`): the uninvested part of the portfolio earns a flat annual yield. The default `0.0` leaves all existing results unchanged. Sharpe, the luck tests and the sweep heatmap are reported in excess of the cash rate whenever one is set, so idle cash can't inflate them.
 - **Web dashboard** (`dashboard.py`, Streamlit + Plotly): candlestick chart with buy/sell markers and regime shading, equity vs buy & hold, drawdown, diagnostics, trade/action logs, CSV export, strategy and fill-model selectors.
 - **Parameter-sweep heatmap** tab and `sweep_grid()` for two-parameter grids (Sharpe, total return or max drawdown).
 - **`backtesting/pipeline.py`:** `run_pipeline()` is the single path from prices to results; `main.py` and the dashboard both use it.
@@ -18,6 +19,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 - `requirements-dev.txt` (adds pytest).
 
 ### Changed
+- `sharpe_ratio()` and `summary()` accept an optional annual risk-free rate `rf` (default `0.0`). `random_timing_test()` accepts `cash_rate`.
 - `main.py` now calls `run_pipeline()`; console output is unchanged.
 - `requirements.txt` rewritten and commented.
 - `CONTRIBUTING.md` updated with development setup and evidence expected for new strategies.
