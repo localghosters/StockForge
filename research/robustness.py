@@ -132,11 +132,14 @@ def main(tickers, cash_rate=0.0):
             res = run(prices, VARIANTS[vname], PERIODS["2006-2014"][0], None, 0.001, "next_open", cash_rate)
             lo, hi = sharpe_ci(res["strategy_return"] - cash_rate / 252)
             rt = random_timing_test(res, 0.001, cash_rate=cash_rate)
-            got.append((rt["actual_sharpe"], lo, rt["p_value"]))
-        g = pd.DataFrame(got, columns=["sharpe", "ci_low", "p"])
+            got.append((rt["actual_sharpe"], lo, rt["p_value"], rt["p_drawdown"],
+                        rt["actual_max_dd"], rt["median_random_max_dd"]))
+        g = pd.DataFrame(got, columns=["sharpe", "ci_low", "p", "pdd", "dd", "rdd"])
         summ.append({"variant": vname, "tickers": len(g), "median_sharpe": g["sharpe"].median(),
                      "ci_excludes_0": int((g["ci_low"] > 0).sum()),
-                     "timing_p<0.10": int((g["p"] < 0.10).sum()), "median_p": g["p"].median()})
+                     "timing_p<0.10": int((g["p"] < 0.10).sum()), "median_p": g["p"].median(),
+                     "drawdown_p<0.10": int((g["pdd"] < 0.10).sum()), "median_dd_p": g["pdd"].median(),
+                     "median_max_dd": g["dd"].median(), "median_random_dd": g["rdd"].median()})
     print(pd.DataFrame(summ).round(3).to_string(index=False))
     print("\nRead it like this: if the interval on diff_vs_bh includes 0, the strategy is not "
           "provably better OR worse than buy & hold on risk-adjusted return; what it buys you "

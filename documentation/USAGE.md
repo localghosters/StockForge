@@ -225,7 +225,7 @@ periods (2006–2014 and 2015–now). Nothing is tuned. It prints five tables:
 | **How often does it beat buy & hold on Sharpe** | `sum` of `count` tickers. Zero means it never wins on a per-ticker basis. |
 | **Diversified portfolios** | Equal-weight portfolios of the asset-class ETFs and of all tickers: strategy vs buy & hold. This is the table that matters for the trend filter. |
 | **Is the Sharpe gap real or noise** | `diff_vs_bh` with a 95% interval. If the interval includes 0, the difference from buy & hold isn't provable either way. |
-| **Luck tests per variant** | `ci_excludes_0`: tickers whose Sharpe interval is entirely above 0. `timing_p<0.10`: tickers where real timing beat random timing. With ~14 tickers, one or two "wins" by chance are expected. |
+| **Luck tests per variant** | `ci_excludes_0`: tickers whose Sharpe interval is entirely above 0. `timing_p<0.10`: tickers where real timing beat random timing on Sharpe. `drawdown_p<0.10`: tickers where the strategy's drawdown reduction beat random timing; `median_max_dd` vs `median_random_dd` shows the size of it. With ~14 tickers, one or two "wins" by chance are expected. |
 
 **Good signs:** results hold in both periods, survive 30 bps, beat random timing, and the
 diversified portfolio improves risk-adjusted return or drawdown.
@@ -380,12 +380,13 @@ from portfolio.robustness import sharpe_ci, random_timing_test, sharpe_diff_ci
 
 res = out["result"]
 sharpe_ci(res["strategy_return"])                       # (low, high) 95% interval
-random_timing_test(res, fee_rate=0.001)                 # {'actual_sharpe', 'median_random_sharpe', 'p_value'}
+random_timing_test(res, fee_rate=0.001)                 # Sharpe: actual_sharpe, median_random_sharpe, p_value;
+                                                        # drawdown: actual_max_dd, median_random_max_dd, p_drawdown
 sharpe_diff_ci(res["strategy_return"].fillna(0),        # (difference, low, high) vs buy & hold
                res["return"].fillna(0))
 ```
 
-Interpretation: an interval containing 0 means "can't tell from nothing"; a `p_value` above about 0.1 means the timing isn't clearly better than random dates with the same exposure.
+Interpretation: an interval containing 0 means "can't tell from nothing"; a `p_value` above about 0.1 means the timing isn't clearly better than random dates with the same exposure. `p_drawdown` is the same idea for the worst drawdown: a small value means the drawdown reduction is unlikely to be luck.
 
 ---
 

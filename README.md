@@ -227,6 +227,7 @@ What this says:
 2. **Trend filtering on a diversified basket holds up** as a *drawdown-control* tool: depending on the variant it earns roughly 30–85% of buy & hold's return (the plain 200-day filter is at the top of that range, the vol-targeted version at the bottom) with far shallower drawdowns, and a similar or slightly lower Sharpe. It does **not** beat buy & hold on return.
 3. **It does not work on single stocks.** Trend variants beat buy & hold on Sharpe for 0 of 14 single tickers since 2015. The benefit comes from diversification across assets.
 4. 2006–14 contains 2008, which flatters trend following; 2015–now is mostly a bull market, which hurts it.
+5. **With cash earning a flat 5.88%** (Sharpe measured in excess of cash), the trend filters' Sharpe on the ETF basket is statistically indistinguishable from buy & hold's (every paired-bootstrap interval includes 0). Since 2015 they trail it on return and Sharpe while roughly halving drawdowns. The original strategy is significantly *worse* than buy & hold. Think of trend filtering as insurance with a premium, not as alpha.
 
 ---
 

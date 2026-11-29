@@ -1,7 +1,7 @@
 """Is the result skill or luck? Two cheap, honest checks."""
 import numpy as np
 
-from portfolio.metrics import sharpe_ratio
+from portfolio.metrics import max_drawdown, sharpe_ratio
 
 
 def sharpe_ci(returns, n_boot=2000, block=20, seed=0, level=0.95):
@@ -25,7 +25,9 @@ def random_timing_test(result, fee_rate, n=1000, seed=0, min_shift=20, cash_rate
     """Keep the exposure, holding periods and trade count; destroy the timing.
 
     Circularly shifts the position series against the returns. If real timing
-    adds nothing, the actual Sharpe lands inside the shifted distribution.
+    adds nothing, the actual Sharpe lands inside the shifted distribution. The same
+    shifts also test the drawdown: `p_drawdown` is the share of random timings that
+    were at least as shallow as the real maximum drawdown.
     Close-fill approximation; ignores borrow cost. Pass the same cash_rate used in the
     backtest: shifted positions then earn the same cash yield, and Sharpe is measured
     in excess of it.
@@ -34,10 +36,12 @@ def random_timing_test(result, fee_rate, n=1000, seed=0, min_shift=20, cash_rate
     ret = result["return"].fillna(0).to_numpy(dtype=float)
     days = len(pos)
     if days < 4 * min_shift:
-        return {"actual_sharpe": np.nan, "median_random_sharpe": np.nan, "p_value": np.nan}
+        return {"actual_sharpe": np.nan, "median_random_sharpe": np.nan, "p_value": np.nan,
+                "actual_max_dd": np.nan, "median_random_max_dd": np.nan, "p_drawdown": np.nan}
     rng = np.random.default_rng(seed)
     shifts = rng.integers(min_shift, days - min_shift, n)
     sharpes = np.empty(n)
+    dds = np.empty(n)
     for i, k in enumerate(shifts):
         rolled = np.roll(pos, k)
         trade = np.abs(np.diff(rolled, prepend=rolled[0]))
@@ -45,11 +49,19 @@ def random_timing_test(result, fee_rate, n=1000, seed=0, min_shift=20, cash_rate
         r = rolled * ret - trade * fee_rate + cash
         sd = r.std()
         sharpes[i] = (r.mean() - cash_rate / 252) / sd * np.sqrt(252) if sd > 0 else 0.0
+        eq = np.cumprod(1 + r)
+        dds[i] = np.min(eq / np.maximum.accumulate(eq) - 1)
     actual = sharpe_ratio(result["strategy_return"].fillna(0), cash_rate)
+    actual_dd = max_drawdown(result["equity"])
     return {
         "actual_sharpe": float(actual),
         "median_random_sharpe": float(np.median(sharpes)),
         "p_value": float((np.sum(sharpes >= actual) + 1) / (n + 1)),
+        # Share of random timings whose worst drawdown was as shallow as the real one or shallower.
+        # Small = the drawdown reduction is unlikely to be luck.
+        "actual_max_dd": float(actual_dd),
+        "median_random_max_dd": float(np.median(dds)),
+        "p_drawdown": float((np.sum(dds >= actual_dd) + 1) / (n + 1)),
     }
 
 

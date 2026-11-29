@@ -67,3 +67,18 @@ def test_sharpe_diff_ci_detects_identical_and_different_series():
     assert abs(point) < 1e-9 and lo <= 0 <= hi
     point2, lo2, hi2 = sharpe_diff_ci(a, rng.normal(-0.001, 0.01, 1500))
     assert point2 > 0 and lo2 < point2 < hi2
+
+
+def test_drawdown_luck_test_rewards_real_crash_avoidance():
+    n = 1500
+    ret = np.full(n, 0.0005); ret[600:700] = -0.012                  # a 100-day crash
+    close = 100 * np.cumprod(1 + ret)
+    df = pd.DataFrame({"open": close, "close": close}, index=pd.bdate_range("2019-01-01", periods=n))
+    df["signal"] = 1.0; df.iloc[598:700, df.columns.get_loc("signal")] = 0.0     # steps aside for the crash
+    res = run_backtest(df, 1000, 0.0)
+    out = random_timing_test(res, 0.0, n=400)
+    assert out["actual_max_dd"] > out["median_random_max_dd"]          # shallower than typical random timing
+    assert out["p_drawdown"] < 0.10
+    flat = df.assign(signal=1.0)                                        # buy & hold has no timing skill
+    out2 = random_timing_test(run_backtest(flat, 1000, 0.0), 0.0, n=400)
+    assert out2["p_drawdown"] > 0.10
