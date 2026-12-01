@@ -8,5 +8,6 @@ Thank you to everyone who has contributed to this project!
 - [@samarthchugh0602](https://github.com/samarthchugh0602)
 - [@coolguy173](https://github.com/coolguy173)
 - [@localghosting](https://github.com/localghosting)
+- [@github-actions[bot]](https://github.com/apps/github-actions)
 - [@iamgod0001](https://github.com/iamgod0001)
 - [@publishgit](https://github.com/publishgit)
