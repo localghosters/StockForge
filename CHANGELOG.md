@@ -6,6 +6,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 ## [Unreleased]
 
 ### Added
+- **Lookback sensitivity study** (`research/lookback_sensitivity.py`): sweeps the trend filter's moving-average window (50 to 300 days) with next-open fills and costs, per ticker and as an equal-weight portfolio, to check that 200 days is not a lucky parameter.
 - **Price data validation** (`data/validate.py`, applied inside `download_prices`): drops rows with missing or non-positive high/low/close, replaces zero or missing opens with that day's close, and drops price spikes that revert within 5 trading days. Persistent large moves (possible unadjusted splits) and odd ranges are reported but kept. Messages are printed as `[data] TICKER: ...`.
 - **Drawdown luck test:** `random_timing_test()` now also returns `actual_max_dd`, `median_random_max_dd` and `p_drawdown`, and `research.robustness` prints `drawdown_p<0.10`, `median_max_dd` and `median_random_dd` per variant, so the claim "smaller drawdowns" is tested against random timing as well as the Sharpe claim.
 - **Cash yield** (`CASH_RATE` in `config.py`, `cash_rate=` in `run_backtest` / `run_pipeline` / `sweep_grid`, a dashboard sidebar box, and `--cash-rate` in `research.robustness`): the uninvested part of the portfolio earns a flat annual yield. The default `0.0` leaves all existing results unchanged. Sharpe, the luck tests and the sweep heatmap are reported in excess of the cash rate whenever one is set, so idle cash can't inflate them.

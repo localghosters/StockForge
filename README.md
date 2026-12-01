@@ -81,6 +81,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 | Web dashboard | `streamlit run dashboard.py` | Everything adjustable from the sidebar. |
 | Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
 | Daily paper-trading signals | `python -m live.signals_today` | Run once a day **after** the market closes. Options: tickers, `--vol-target 0.10`. |
+| Lookback sensitivity | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Sweeps the trend filter's moving-average window to check that 200 days isn't a lucky choice. Needs network. |
 | Compare strategy variants | `python -m research.compare_variants` | Reads prices from the local database, so run `main.py` first. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Parameter variants scored on a tune period and a check period. Needs the database too. |
 | Long vs short run | `python -m research.long_vs_short` | Same flow as `main.py`, for comparing long-only against long+short. |
@@ -230,6 +231,7 @@ What this says:
 3. **It does not work on single stocks.** Trend variants beat buy & hold on Sharpe for 0 of 14 single tickers since 2015. The benefit comes from diversification across assets.
 4. 2006–14 contains 2008, which flatters trend following; 2015–now is mostly a bull market, which hurts it.
 5. **With cash earning a flat 5.88%** (Sharpe measured in excess of cash), the trend filters' Sharpe on the ETF basket is statistically indistinguishable from buy & hold's (every paired-bootstrap interval includes 0). Since 2015 they trail it on return and Sharpe while roughly halving drawdowns. The original strategy is significantly *worse* than buy & hold. The drawdown reduction, however, beats random timing on 8–10 of 14 tickers (median worst drawdown about −34% vs −52% for random timing with the same exposure), though the tickers share the same crashes, so that is not 14 independent tests. Think of trend filtering as insurance with a premium, not as alpha.
+6. **On the Nifty alone** (`^NSEI`, 2007–now, 5.88% cash) the pattern repeats: Sharpe indistinguishable from buy & hold, and the worst drawdown beats random timing (p ≤ 0.016). In 2007–14, which includes 2008, buy & hold fell about −60% against roughly −15% for the 200-day and 50/100/200 filters. It is one series dominated by one crash, so treat it as supporting evidence, not proof.
 
 ---
 

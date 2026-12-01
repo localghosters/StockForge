@@ -202,6 +202,7 @@ Run these from the repository root.
 | Script | Command | Needs | Purpose |
 |---|---|---|---|
 | **Robustness study** | `python -m research.robustness [TICKERS...]` | Internet | The main one. ~20 years across many assets with honest fills, cost stress and luck tests. |
+| **Lookback sensitivity** | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Internet | Sweeps the moving-average window of the "close above the N-day average" filter (50 to 300 days) to see whether 200 is a lucky choice. |
 | Compare variants | `python -m research.compare_variants` | Database (run `main.py` first) | Original strategy variants (trend / reversion, with and without regime filter) against buy & hold. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Database | Parameter variants scored on a tune period (2019-06 → 2022) and a check period (2023 →). |
 | Long vs short | `python -m research.long_vs_short` | Internet | The `main.py` flow, for comparing long-only against long+short by toggling `ALLOW_SHORT`. |
@@ -232,6 +233,15 @@ diversified portfolio improves risk-adjusted return or drawdown.
 **Bad signs:** it only works with close fills, in one period, or on one or two tickers.
 
 For the full evaluation protocol see [METHODOLOGY.md](METHODOLOGY.md).
+
+### Lookback sensitivity
+
+```bash
+python -m research.lookback_sensitivity                      # asset-class ETFs
+python -m research.lookback_sensitivity SPY QQQ ^NSEI --cash-rate 0.03
+```
+
+Runs the plain trend filter for windows of 50, 75, 100, 125, 150, 175, 200, 250 and 300 days (next-open fills, 10 bps costs, the same two periods as the robustness study) and prints per-ticker averages and an equal-weight portfolio for each window, with buy & hold alongside. **Look for a plateau:** neighbouring windows (say 150, 175, 200, 250) should give similar `sharpe` and `max_dd`. If only 200 looks good and its neighbours don't, treat it as luck. Short windows trade much more (`turnover/yr`), so costs hurt them most.
 
 ---
 
