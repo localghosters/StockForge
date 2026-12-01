@@ -1,4 +1,4 @@
-# StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml)
+# StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml) &nbsp; [![Update Contributors](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml)
 
 An open-source Python **backtesting and research framework** for stock and ETF strategies:
 daily data from Yahoo Finance, a small and readable backtest engine, honest-testing tools
