@@ -72,6 +72,12 @@ def main(tickers, cash_rate=0.0):
         else:
             print(f"skipping {t}: not enough data")
 
+    for t, df in data.items():
+        print(f"[data] {t}: {df.index[0].date()} -> {df.index[-1].date()} ({len(df)} bars)")
+        for pname, (start, _) in PERIODS.items():
+            if df.index[0] > pd.Timestamp(start) + pd.Timedelta(days=180):
+                print(f"[data] {t}: history starts after {pname} begins, so that period is only partly covered")
+
     rows, streams = [], {}
     for vname, builder in VARIANTS.items():
         for sname, (fee, fill) in SETTINGS.items():

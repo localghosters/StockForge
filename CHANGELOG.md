@@ -6,7 +6,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 ## [Unreleased]
 
 ### Added
-- **Price data validation** (`data/validate.py`, applied inside `download_prices`): drops rows with missing or non-positive high/low/close, replaces zero or missing opens with that day's close, and drops one-day price spikes that revert the next day. Persistent large moves (possible unadjusted splits) and odd ranges are reported but kept. Messages are printed as `[data] TICKER: ...`.
+- **Price data validation** (`data/validate.py`, applied inside `download_prices`): drops rows with missing or non-positive high/low/close, replaces zero or missing opens with that day's close, and drops price spikes that revert within 5 trading days. Persistent large moves (possible unadjusted splits) and odd ranges are reported but kept. Messages are printed as `[data] TICKER: ...`.
 - **Drawdown luck test:** `random_timing_test()` now also returns `actual_max_dd`, `median_random_max_dd` and `p_drawdown`, and `research.robustness` prints `drawdown_p<0.10`, `median_max_dd` and `median_random_dd` per variant, so the claim "smaller drawdowns" is tested against random timing as well as the Sharpe claim.
 - **Cash yield** (`CASH_RATE` in `config.py`, `cash_rate=` in `run_backtest` / `run_pipeline` / `sweep_grid`, a dashboard sidebar box, and `--cash-rate` in `research.robustness`): the uninvested part of the portfolio earns a flat annual yield. The default `0.0` leaves all existing results unchanged. Sharpe, the luck tests and the sweep heatmap are reported in excess of the cash rate whenever one is set, so idle cash can't inflate them.
 - **Web dashboard** (`dashboard.py`, Streamlit + Plotly): candlestick chart with buy/sell markers and regime shading, equity vs buy & hold, drawdown, diagnostics, trade/action logs, CSV export, strategy and fill-model selectors.
@@ -29,6 +29,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 - `CONTRIBUTING.md` updated with development setup and evidence expected for new strategies.
 
 ### Fixed
+- The data validator now catches bad price windows of up to 5 trading days, not only one-day spikes (found when three Indian ETFs all showed a bad window around 2019-12-19 to 2019-12-23). `research.robustness` also prints each ticker's data coverage and warns when a period is only partly covered.
 - `live.signals_today` failed on its **third** run: the second run appended rows with two extra columns under a 7-column header, which broke reading the log. The log now always has the same 7 columns (`live/log.py`), and older, already-malformed logs are still read correctly.
 
 ### Removed

@@ -84,3 +84,30 @@ def test_download_prices_applies_validation_and_prints_messages():
             sys.modules.pop("yfinance", None)
         else:
             sys.modules["yfinance"] = saved
+
+
+def test_multi_day_bad_window_is_dropped():
+    df = _prices()
+    df.iloc[300:302, :4] = df.iloc[300:302, :4] * 0.01          # two bad days, like a data-vendor glitch
+    clean, issues = validate_prices(df)
+    assert len(clean) == len(df) - 2
+    assert any("spike" in m for m in issues)
+    assert max_drawdown((1 + clean["close"].pct_change().fillna(0)).cumprod()) > -0.5
+
+
+def test_window_longer_than_the_limit_is_not_treated_as_a_glitch():
+    from data.validate import MAX_BAD_DAYS
+    df = _prices()
+    k = MAX_BAD_DAYS + 3
+    df.iloc[300:300 + k, :4] = df.iloc[300:300 + k, :4] * 0.4   # a long, real-looking drawdown that recovers late
+    clean, _ = validate_prices(df)
+    assert len(clean) == len(df)
+
+
+def test_several_separate_windows_are_all_found():
+    df = _prices()
+    for start in (100, 250, 400):
+        df.iloc[start:start + 3, :4] = df.iloc[start:start + 3, :4] * 5.0   # +400% bad prints
+    clean, issues = validate_prices(df)
+    assert len(clean) == len(df) - 9
+    assert any("3 price spike" in m for m in issues)
