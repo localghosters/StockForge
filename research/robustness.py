@@ -9,6 +9,7 @@ tuned here: every variant uses the parameters already in config.py.
 """
 import sys
 
+import numpy as np
 import pandas as pd
 
 import config
@@ -77,6 +78,10 @@ def main(tickers, cash_rate=0.0):
             for pname, (start, end) in PERIODS.items():
                 for t, prices in data.items():
                     res = run(prices, builder, start, end, fee, fill, cash_rate)
+                    if not np.isfinite(res["equity"]).all():
+                        print(f"warning: {t} / {vname} / {sname} / {pname}: equity curve is not finite "
+                              "(bad price data?); skipped")
+                        continue
                     rows.append({"variant": vname, "setting": sname, "period": pname,
                                  "ticker": t, **row(res, cash_rate)})
                     if sname == "next-open, 10bps":
@@ -130,6 +135,8 @@ def main(tickers, cash_rate=0.0):
         got = []
         for t, prices in data.items():
             res = run(prices, VARIANTS[vname], PERIODS["2006-2014"][0], None, 0.001, "next_open", cash_rate)
+            if not np.isfinite(res["equity"]).all():
+                continue                                  # already reported above
             lo, hi = sharpe_ci(res["strategy_return"] - cash_rate / 252)
             rt = random_timing_test(res, 0.001, cash_rate=cash_rate)
             got.append((rt["actual_sharpe"], lo, rt["p_value"], rt["p_drawdown"],

@@ -141,6 +141,7 @@ StockForge/
 ├── requirements-dev.txt         # + pytest
 │
 ├── data/fetch.py                # yfinance download (adjusted OHLCV)
+├── data/validate.py             # repairs/flags bad rows (zero opens, one-day spikes)
 ├── database/db.py               # SQLite cache: create_tables, save_prices, load_prices
 │
 ├── strategies/
@@ -164,6 +165,7 @@ StockForge/
 ├── visualisation/plots.py       # matplotlib overview and detail charts (CLI)
 ├── research/                    # study scripts (robustness, compare_variants, ...)
 ├── live/signals_today.py        # daily paper-trading signals
+├── live/log.py                  # signal-log reading/writing
 ├── tests/                       # pytest suite
 ├── archive/stockforge_v1/       # original TradingView Pine script and first Python version
 ├── images/                      # screenshots
@@ -235,6 +237,7 @@ What this says:
 
 - **Cash yield is a flat assumption.** `CASH_RATE` defaults to 0, which understates strategies that sit in cash a lot. Set it to a realistic short-term rate (the robustness script takes `--cash-rate`); real rates vary by country and over time, and a time-varying rate isn't modelled yet. Whenever a cash yield is set, Sharpe is measured in excess of it, otherwise idle cash would inflate it.
 - **Costs are a flat per-turnover fee.** No bid/ask spread, market impact, taxes, or brokerage specifics.
+- **Data quality:** prices come from Yahoo Finance, which sometimes returns zero opens or one-day bad prices. `data/validate.py` repairs the unambiguous cases and reports the rest (`[data] ...` lines), but it can't catch everything, for example an unadjusted split. Sanity-check the buy & hold numbers for any new ticker.
 - **Daily bars only;** fills assume your order executes at the open (or close) price.
 - **Survivorship and hindsight bias in the default universe:** the default tickers are well-known winners. Index/asset-class ETFs are the more honest test set.
 - **`^NSEI` is an index, not tradable.** India-listed ETFs (e.g. NIFTYBEES.NS, GOLDBEES.NS) have shorter histories and different costs.

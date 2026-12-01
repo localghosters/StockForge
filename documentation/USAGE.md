@@ -250,7 +250,7 @@ Run it **once a day after the market closes**. Each run:
 
 - prints a table: `close`, `sma200_gap` (negative = below the 200-day average), `signal` (0–1 trend score), `weight` (portfolio share: `signal / number of assets`);
 - prints `Invested` and `Cash` percentages (cash is the remainder; a mostly-cash result is normal when assets are in downtrends);
-- appends to `results/signals_log.csv` and flags `changed` weights against the previous run.
+- appends to `results/signals_log.csv` and flags `changed` weights against the previous run (a move of more than 1 percentage point; change it with `--min-change`).
 
 Check the `last_date` column. If it isn't the latest trading day, the data provider hasn't
 published it yet. Full routine, tracking and caveats: [PAPER_TRADING.md](PAPER_TRADING.md).
@@ -436,6 +436,7 @@ Interpretation: an interval containing 0 means "can't tell from nothing"; a `p_v
 | Dashboard shows stale prices | Prices are cached for an hour. Menu (⋮) → *Clear cache*, or restart the app. |
 | Results are empty or look wrong | Make sure there is at least a year of data before *Scored from* / `EVAL_START`, and that the ticker has history that long. |
 | `compare_variants` / `frequency_sweep` fail or print nothing | They read the local database. Run `python main.py` first so the tickers are saved. |
+| `inf`, `NaN` or absurd drawdowns (−90% and worse) in results | Bad rows from Yahoo (zero opens, one-day price spikes). StockForge repairs the unambiguous ones and prints `[data] TICKER: ...` lines, so read those. Other problems (for example an unadjusted split) are only reported, so sanity-check any ticker whose buy & hold numbers look implausible. If you saved that ticker to the local database before this check existed, delete `database/stockforge.db` to drop the stale bad rows. |
 | `signals_today` shows an old `last_date` | The provider hasn't published today's bar yet. Run it again later. |
 | Numbers differ from an earlier run | Yahoo revises adjusted prices (dividends, splits) and adds new days. Small differences are normal. |
 | The robustness study is slow | It runs thousands of backtests across ~20 years. Pass fewer tickers: `python -m research.robustness SPY QQQ GLD`. |

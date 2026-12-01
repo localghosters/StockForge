@@ -15,6 +15,7 @@ import pandas as pd
 
 import config
 from data.fetch import download_prices
+from live.log import LOG_COLUMNS, read_previous_weights
 from strategies import trend_filter
 
 DEFAULT_BASKET = ["SPY", "QQQ", "EFA", "TLT", "GLD"]
@@ -39,6 +40,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("tickers", nargs="*", default=DEFAULT_BASKET)
     ap.add_argument("--vol-target", type=float, default=None, help="e.g. 0.10 for 10%% annual vol")
+    ap.add_argument("--min-change", type=float, default=0.01,
+                    help="flag a weight as changed only if it moved by more than this (default 0.01 = 1 point)")
     args = ap.parse_args()
 
     start = (date.today() - timedelta(days=700)).isoformat()
@@ -52,11 +55,10 @@ def main():
     out = target_weights(data, args.vol_target)
 
     if LOG.exists():
-        prev = pd.read_csv(LOG).sort_values("run_date").groupby("ticker").tail(1).set_index("ticker")["weight"]
-        out["prev_weight"] = out["ticker"].map(prev)
-        out["changed"] = (out["weight"] - out["prev_weight"]).abs() > 1e-9
+        out["prev_weight"] = out["ticker"].map(read_previous_weights(LOG))
+        out["changed"] = (out["weight"] - out["prev_weight"]).abs() > args.min_change
     LOG.parent.mkdir(exist_ok=True)
-    stamp = out.assign(run_date=date.today().isoformat())
+    stamp = out.assign(run_date=date.today().isoformat())[LOG_COLUMNS]
     stamp.to_csv(LOG, mode="a", header=not LOG.exists(), index=False)
 
     pd.set_option("display.width", 200)

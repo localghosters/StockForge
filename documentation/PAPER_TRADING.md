@@ -25,7 +25,7 @@ have watched it behave for a meaningful stretch.
    | `sma200_gap` | Close vs its 200-day average (negative = below) |
    | `signal` | Trend score 0–1: the share of the 50/100/200-day averages price is above, scaled down by the vol target if used |
    | `weight` | Share of the portfolio: `signal / number of assets`. Each asset is capped at `1/N`. |
-   | `prev_weight`, `changed` | Weight on the previous logged run, and whether it moved |
+   | `prev_weight`, `changed` | Weight on the previous logged run, and whether it moved by more than 1 percentage point (`--min-change`) |
 
    Weights sum to at most 100%; the remainder is cash. A mostly-cash portfolio is normal
    when most assets are in downtrends: that is the mechanism that limited drawdowns in the backtests.

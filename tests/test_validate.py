@@ -1,0 +1,86 @@
+import contextlib
+import io
+import sys
+import types
+
+import numpy as np
+import pandas as pd
+
+from backtesting.engine import run_backtest
+from data.validate import validate_prices
+from portfolio.metrics import max_drawdown
+
+
+def _prices(n=600, seed=5):
+    rng = np.random.default_rng(seed)
+    close = 100 * np.exp(np.cumsum(rng.normal(0.0004, 0.01, n)))
+    return pd.DataFrame({"open": close * (1 + rng.normal(0, 0.002, n)), "high": close * 1.01,
+                         "low": close * 0.99, "close": close, "volume": 1000.0},
+                        index=pd.bdate_range("2020-01-01", periods=n))
+
+
+def test_clean_data_is_unchanged_and_reports_nothing():
+    df = _prices()
+    out, issues = validate_prices(df)
+    assert issues == [] and out.equals(df)
+
+
+def test_zero_open_is_repaired_and_no_longer_breaks_next_open_fills():
+    df = _prices(400)
+    df["signal"] = 0.0
+    df.iloc[299:, df.columns.get_loc("signal")] = 1.0          # position changes on bar 300
+    df.iloc[300, df.columns.get_loc("open")] = 0.0             # zero open on the entry day
+    assert not np.isfinite(run_backtest(df, 1000, 0.001, fill="next_open")["equity"]).all()
+    clean, issues = validate_prices(df.drop(columns="signal"))
+    clean["signal"] = df["signal"]
+    assert any("zero opens" in m for m in issues)
+    assert np.isfinite(run_backtest(clean, 1000, 0.001, fill="next_open")["equity"]).all()
+
+
+def test_one_day_spike_that_reverts_is_dropped():
+    df = _prices()
+    df.iloc[300, :4] = df.iloc[300, :4] * 0.01                  # bad print: 1% of the price for a day
+    assert max_drawdown((1 + df["close"].pct_change().fillna(0)).cumprod()) < -0.9
+    clean, issues = validate_prices(df)
+    assert len(clean) == len(df) - 1 and any("spike" in m for m in issues)
+    assert max_drawdown((1 + clean["close"].pct_change().fillna(0)).cumprod()) > -0.5
+
+
+def test_persistent_big_move_is_kept_but_reported():
+    df = _prices()
+    df.iloc[400:, :4] = df.iloc[400:, :4] * 0.5                 # looks like an unadjusted 2:1 split
+    clean, issues = validate_prices(df)
+    assert len(clean) == len(df) and any("remain" in m for m in issues)
+
+
+def test_nan_and_nonpositive_rows_are_dropped_and_duplicates_removed():
+    df = _prices()
+    df.iloc[10, df.columns.get_loc("close")] = np.nan
+    df.iloc[20, df.columns.get_loc("low")] = -1.0
+    df = pd.concat([df, df.iloc[[30]]])                          # duplicate date
+    clean, issues = validate_prices(df)
+    assert len(clean) == 600 - 2 and clean.index.is_unique and clean.index.is_monotonic_increasing
+    assert any("duplicate" in m for m in issues)
+
+
+def test_download_prices_applies_validation_and_prints_messages():
+    glitchy = _prices(300).rename(columns=str.capitalize)
+    glitchy.iloc[100, glitchy.columns.get_loc("Open")] = 0.0
+    fake = types.ModuleType("yfinance")
+    fake.download = lambda *a, **k: glitchy
+    saved = sys.modules.get("yfinance")
+    sys.modules["yfinance"] = fake
+    sys.modules.pop("data.fetch", None)
+    try:
+        import data.fetch as fetch
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            out = fetch.download_prices("XYZ", "2020-01-01")
+        assert (out["open"] > 0).all()
+        assert "[data] XYZ:" in buf.getvalue()
+    finally:
+        sys.modules.pop("data.fetch", None)
+        if saved is None:
+            sys.modules.pop("yfinance", None)
+        else:
+            sys.modules["yfinance"] = saved
