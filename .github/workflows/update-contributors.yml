@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   update:
@@ -17,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Generate CONTRIBUTORS.md
         env:
@@ -31,7 +34,10 @@ jobs:
           repository = os.environ["REPOSITORY"]
           token = os.environ["GH_TOKEN"]
 
-          url = f"https://api.github.com/repos/{repository}/contributors?per_page=100"
+          url = (
+              f"https://api.github.com/repos/{repository}"
+              "/contributors?per_page=100"
+          )
 
           request = urllib.request.Request(
               url,
@@ -52,12 +58,12 @@ jobs:
               "",
           ]
 
-          if contributors:
-              for contributor in contributors:
-                  username = contributor["login"]
-                  profile = contributor["html_url"]
-                  lines.append(f"- [@{username}]({profile})")
-          else:
+          for contributor in contributors:
+              username = contributor["login"]
+              profile = contributor["html_url"]
+              lines.append(f"- [@{username}]({profile})")
+
+          if not contributors:
               lines.append("No contributors found yet.")
 
           lines.append("")
@@ -65,19 +71,27 @@ jobs:
           with open("CONTRIBUTORS.md", "w", encoding="utf-8") as file:
               file.write("\n".join(lines))
 
-          print(f"Updated CONTRIBUTORS.md with {len(contributors)} contributors.")
+          print(f"Found {len(contributors)} contributors.")
           PY
 
-      - name: Commit changes
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Create or update Pull Request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/update-contributors
+          base: main
+          delete-branch: true
+          title: "chore: update contributors"
+          commit-message: "chore: update contributors"
+          body: |
+            ## Automated Contributors Update
 
-          git add CONTRIBUTORS.md
+            This PR updates CONTRIBUTORS.md using
+            GitHub's repository contributors API.
 
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: update contributors"
-            git push
-          else
-            echo "CONTRIBUTORS.md is already up to date."
-          fi
+            - Includes recognised historical commit contributors.
+            - Updates the existing automation PR when applicable.
+            - Does not modify main directly.
+
+            Please review before merging.
+          add-paths: CONTRIBUTORS.md
