@@ -1,1 +1,12 @@
+# Contributors
 
+Thank you to everyone who has contributed to this project!
+
+- [@Sam3360](https://github.com/Sam3360)
+- [@Daniel234775](https://github.com/Daniel234775)
+- [@rushilbihani-rgb](https://github.com/rushilbihani-rgb)
+- [@samarthchugh0602](https://github.com/samarthchugh0602)
+- [@coolguy173](https://github.com/coolguy173)
+- [@localghosting](https://github.com/localghosting)
+- [@iamgod0001](https://github.com/iamgod0001)
+- [@publishgit](https://github.com/publishgit)
