@@ -1,4 +1,4 @@
-# StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml) &nbsp; [![Update Contributors](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml)
+# StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml)
 
 An open-source Python **backtesting and research framework** for stock and ETF strategies:
 daily data from Yahoo Finance, a small and readable backtest engine, honest-testing tools
@@ -232,6 +232,7 @@ What this says:
 4. 2006–14 contains 2008, which flatters trend following; 2015–now is mostly a bull market, which hurts it.
 5. **With cash earning a flat 5.88%** (Sharpe measured in excess of cash), the trend filters' Sharpe on the ETF basket is statistically indistinguishable from buy & hold's (every paired-bootstrap interval includes 0). Since 2015 they trail it on return and Sharpe while roughly halving drawdowns. The original strategy is significantly *worse* than buy & hold. The drawdown reduction, however, beats random timing on 8–10 of 14 tickers (median worst drawdown about −34% vs −52% for random timing with the same exposure), though the tickers share the same crashes, so that is not 14 independent tests. Think of trend filtering as insurance with a premium, not as alpha.
 6. **On the Nifty alone** (`^NSEI`, 2007–now, 5.88% cash) the pattern repeats: Sharpe indistinguishable from buy & hold, and the worst drawdown beats random timing (p ≤ 0.016). In 2007–14, which includes 2008, buy & hold fell about −60% against roughly −15% for the 200-day and 50/100/200 filters. It is one series dominated by one crash, so treat it as supporting evidence, not proof.
+7. **200 days is not a lucky window.** Across windows from 100 to 250 days the diversified portfolio's Sharpe stays between 0.49 and 0.74 and its worst drawdown between −8% and −13% (buy & hold: −42% and −21%). Short windows (50 days) do worse because of whipsaw and costs. Don't retune to the best-looking window of a sweep.
 
 ---
 
