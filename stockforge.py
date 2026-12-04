@@ -59,9 +59,8 @@ def doctor(argv):
     online = "--online" in argv
     problems = 0
     print(f"StockForge {__version__} | Python {sys.version.split()[0]} | {ROOT}")
-    if sys.version_info < (3, 10):
-        print("  !! Python 3.10 or newer is required (the project is tested on 3.12)")
-        problems += 1
+    if sys.version_info < (3, 12):
+        print("  --  untested Python version: StockForge is developed on 3.12 and also used on 3.14")
     for name, required in [(p, True) for p in REQUIRED] + [(p, False) for p in OPTIONAL]:
         try:
             print(f"  ok  {name} {metadata.version(name)}")
