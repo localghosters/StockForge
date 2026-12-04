@@ -9,5 +9,6 @@ Thank you to everyone who has contributed to this project!
 - [@coolguy173](https://github.com/coolguy173)
 - [@github-actions[bot]](https://github.com/apps/github-actions)
 - [@localghosting](https://github.com/localghosting)
+- [@dependabot[bot]](https://github.com/apps/dependabot)
 - [@iamgod0001](https://github.com/iamgod0001)
 - [@publishgit](https://github.com/publishgit)
