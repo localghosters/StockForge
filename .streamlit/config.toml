@@ -1,0 +1,3 @@
+# Used when you run `python stockforge.py dashboard` from the repository root.
+[browser]
+gatherUsageStats = false

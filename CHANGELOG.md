@@ -5,6 +5,14 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+### Added
+- Repository housekeeping: `.gitattributes` (line endings), issue templates, `SECURITY.md`, Dependabot for GitHub Actions, and `.streamlit/config.toml` (usage statistics off).
+
+### Changed
+- CI runs on Python 3.12 and the newest 3.x with read-only permissions, and smoke-tests `stockforge.py --version`.
+- Docs and `doctor` state the tested Python versions accurately (3.12 and 3.14) instead of claiming a 3.10 minimum.
+- `.gitignore` tidied (duplicate entry removed; probe file, secrets file, caches and OS files added).
+
 ## [1.0.0] - 2026-12-02
 
 First complete release: research tooling, a daily signal workflow, a paper tracker and a dashboard, with the evidence documented in `documentation/METHODOLOGY.md`.

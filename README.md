@@ -51,7 +51,7 @@ paper-trading signal generator.
 
 ## Quick start
 
-Requires **Python 3.12** (what the project is developed and tested on) and internet access for the first data download.
+Requires **Python 3.12 or newer** (developed and tested on 3.12 and also used on 3.14; older versions are untested) and internet access for the first data download.
 
 ```bash
 git clone https://github.com/localghosters/StockForge.git
@@ -323,7 +323,7 @@ python -m pytest -q
 
 The suite covers the engine (including both fill models), the pipeline and parameter sweeps, the trend filter, and the robustness statistics. GitHub Actions runs:
 
-- **Tests:** `pytest` on every push and pull request (Python 3.12; installs only pandas, numpy and pytest).
+- **Tests:** `pytest` on every push and pull request (Python 3.12 and the newest 3.x; installs only pandas, numpy and pytest).
 - **SecretShield:** secret scanning on every push and pull request, plus a weekly scheduled scan (Sundays, 00:00 UTC).
 
 ---

@@ -45,7 +45,7 @@ Every entry point (the CLI, the dashboard, the research scripts) is a different 
 
 ## 2. Install
 
-Requires **Python 3.12** (the version the project is developed and tested on) and internet access for downloading prices.
+Requires **Python 3.12 or newer** (developed and tested on 3.12 and also used on 3.14; older versions are untested) and internet access for downloading prices.
 
 ```bash
 git clone https://github.com/localghosters/StockForge.git
