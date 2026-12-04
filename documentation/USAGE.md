@@ -75,6 +75,20 @@ Use `requirements.txt` instead if you don't need the tests.
 > Scripts inside packages are run as modules: `python -m research.robustness`, not
 > `python research/robustness.py`.
 
+### One command for everything
+
+```bash
+python stockforge.py doctor       # check your install (add --online to test data access)
+python stockforge.py signals      # today's target weights, logged for the tracker
+python stockforge.py track        # paper portfolio vs buy & hold
+python stockforge.py dashboard    # the web app
+python stockforge.py help         # every command
+```
+
+Arguments after a command are passed through, so `python stockforge.py signals SPY QQQ --vol-target 0`
+and `python stockforge.py robustness --cash-rate 0.03` work. The `python -m ...` forms used elsewhere
+in this guide are equivalent.
+
 ---
 
 ## 3. Configure
@@ -91,6 +105,9 @@ Everything lives in `config.py`. These are the settings you're most likely to ch
 | `ALLOW_SHORT` | `True` | Turn shorting on/off. **Set to `False`**: shorting lost money in every robustness test. |
 | `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on shorts. |
 | `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio (cash). Leave at 0 for the original behaviour. When you set it, Sharpe is reported **in excess of it** so idle cash can't inflate it. Use a short-term rate appropriate for your currency; real rates change over time and this is one flat number. |
+| `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD"]` | The basket for `stockforge.py signals`, `track` and the dashboard's live tabs. Change it to instruments you can actually trade, and run `research.robustness` on them first. |
+| `LIVE_VOL_TARGET` | `0.10` | Annual volatility target per asset for the live signals. `0` or `None` turns it off (`--vol-target 0` does it for one run). |
+| `LIVE_FEE_RATE` | `0.001` | Cost per unit traded, used by the paper tracker. |
 | `ADX_TREND`, `ADX_RANGE`, `VOL_CAP` | `25`, `20`, `0.80` | Regime thresholds for the original strategy. |
 | `SAVE_FILES` | `False` | Write CSVs and the overview chart to `results/`. |
 | `SHOW_CHARTS` | `True` | Open matplotlib charts from `main.py`. |
@@ -142,13 +159,13 @@ bought you in drawdown.
 ## 5. Web dashboard
 
 ```bash
-streamlit run dashboard.py
+python stockforge.py dashboard      # or: streamlit run dashboard.py
 ```
 
 A browser tab opens (normally http://localhost:8501). To use another port: `streamlit run dashboard.py --server.port 8502`.
 
-> On first load the dashboard immediately runs every ticker in `config.TICKERS`, which downloads
-> data and can take a minute. Deselect tickers in the sidebar afterwards to speed things up.
+> The dashboard opens instantly on the two live tabs. The research tabs stay empty until you press
+> **Run backtest** in the sidebar, which downloads data and can take a minute for many tickers.
 
 ### Sidebar controls
 
@@ -169,6 +186,12 @@ A browser tab opens (normally http://localhost:8501). To use another port: `stre
 > **Changing a control does nothing until you press "Run backtest".**
 
 ### Tabs
+
+The sidebar controls drive the research tabs (Overview to Parameter sweep). The two live tabs use `config.py` and their own controls.
+
+**Today's signals:** pick the basket (default `LIVE_TICKERS`, plus any extra tickers) and a volatility target, then press **Compute today's signals**. You get each asset's trend score and target weight, the invested/cash split and a bar chart. Tick *Append to the signal log* to record the run (needed for the next tab). Run it after the market closes; the page warns if the latest price is more than four days old.
+
+**Paper tracking:** press **Update tracker** to simulate following your logged signals (weights decided at a close take effect at the next open, every change pays the fee) against equal-weight buy & hold of the same assets: total return, max drawdown, an equity chart with drawdowns, and the current target weights. It warns when there are too few days to judge.
 
 **Overview:** a summary table across all tickers, rebased equity curves, and a bar chart of strategy vs buy & hold total return.
 
@@ -251,10 +274,13 @@ Generates target weights for the next trading session for a trend-following bask
 no orders and connects to no broker.
 
 ```bash
-python -m live.signals_today                         # default basket: SPY QQQ EFA TLT GLD
-python -m live.signals_today --vol-target 0.10       # with volatility targeting
-python -m live.signals_today SPY QQQ GLD TLT         # your own tickers
+python stockforge.py signals                         # basket and vol target from config.py
+python stockforge.py signals SPY QQQ GLD TLT         # your own tickers
+python stockforge.py signals --vol-target 0          # no volatility targeting
+python stockforge.py signals --no-log                # look without appending to the log
 ```
+
+(`python -m live.signals_today ...` is equivalent.) The defaults come from `LIVE_TICKERS` (SPY, QQQ, EFA, TLT, GLD) and `LIVE_VOL_TARGET` (0.10) in `config.py`.
 
 Run it **once a day after the market closes**. Each run:
 
@@ -264,6 +290,15 @@ Run it **once a day after the market closes**. Each run:
 
 Check the `last_date` column. If it isn't the latest trading day, the data provider hasn't
 published it yet. Full routine, tracking and caveats: [PAPER_TRADING.md](PAPER_TRADING.md).
+
+### Paper tracker
+
+```bash
+python stockforge.py track                  # reads results/signals_log.csv
+python stockforge.py track --cash-rate 0.03 # give uninvested cash a yield
+```
+
+Simulates following your logged signals and compares the result with an equal-weight, daily-rebalanced buy & hold of the same assets over the same days. Timing is realistic: the weights decided from the close on a logged `last_date` take effect at the **next** session's open (the old weights earn the overnight move, the new ones open-to-close) and every change pays the fee (`LIVE_FEE_RATE`, or `--fee-rate`). Days you didn't run `signals` keep the previous weights. It prints total return, annualised return (only after 60 trading days), max drawdown, average exposure and turnover, and says plainly when there are too few days to judge. The same view is in the dashboard's *Paper tracking* tab.
 
 ---
 
@@ -429,7 +464,7 @@ Interpretation: an interval containing 0 means "can't tell from nothing"; a `p_v
 - Run `python main.py` (it overwrites cached prices). For a clean slate, delete `database/stockforge.db`; it's recreated on the next run.
 
 **Follow the trend portfolio on paper**
-- `python -m live.signals_today --vol-target 0.10` each day after the close, then follow [PAPER_TRADING.md](PAPER_TRADING.md).
+- `python stockforge.py signals` each day after the close, `python stockforge.py track` to see how it is doing, then follow [PAPER_TRADING.md](PAPER_TRADING.md).
 
 ---
 
@@ -447,6 +482,8 @@ Interpretation: an interval containing 0 means "can't tell from nothing"; a `p_v
 | Results are empty or look wrong | Make sure there is at least a year of data before *Scored from* / `EVAL_START`, and that the ticker has history that long. |
 | `compare_variants` / `frequency_sweep` fail or print nothing | They read the local database. Run `python main.py` first so the tickers are saved. |
 | `inf`, `NaN` or absurd drawdowns (−90% and worse) in results | Bad rows from Yahoo (zero opens, price spikes that revert within 5 days). StockForge repairs the unambiguous ones and prints `[data] TICKER: ...` lines, so read those. Other problems (for example an unadjusted split) are only reported, so sanity-check any ticker whose buy & hold numbers look implausible. If you saved that ticker to the local database before this check existed, delete `database/stockforge.db` to drop the stale bad rows. |
+| `track` says there is no signal log | Run `python stockforge.py signals` after a market close first; it creates `results/signals_log.csv`. |
+| `track` says there is no price data after the first logged signal | Nothing has traded since your first signal yet. Run it again after the next session. |
 | `signals_today` shows an old `last_date` | The provider hasn't published today's bar yet. Run it again later. |
 | Numbers differ from an earlier run | Yahoo revises adjusted prices (dividends, splits) and adds new days. Small differences are normal. |
 | The robustness study is slow | It runs thousands of backtests across ~20 years. Pass fewer tickers: `python -m research.robustness SPY QQQ GLD`. |

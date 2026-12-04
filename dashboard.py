@@ -1,10 +1,13 @@
 """StockForge web dashboard (Streamlit + Plotly).
 
     pip install -r requirements.txt
-    streamlit run dashboard.py
+    python stockforge.py dashboard        # or: streamlit run dashboard.py
 
-Uses the same pipeline as main.py, so numbers match the CLI.
+Live tabs (Today's signals, Paper tracking) use the basket in config.py; the research tabs
+use the sidebar settings and the same pipeline as main.py, so numbers match the CLI.
 """
+from datetime import date
+
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -15,6 +18,9 @@ from strategies import trend_filter
 from backtesting.pipeline import SWEEP_METRICS, SWEEP_PARAMS, run_pipeline, sweep_grid
 from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
+from live.signals_today import build_signals, log_signals
+from live.track import run_tracker
+from stockforge import __version__
 
 st.set_page_config(page_title="StockForge", page_icon="📈", layout="wide")
 
@@ -121,8 +127,14 @@ def compare_figure(out):
     return fig
 
 
+@st.cache_data(show_spinner=False, ttl=900)
+def live_loader(ticker, start, end=None):
+    return download_prices(ticker, start, end)
+
+
 # ----------------------------------------------------------------- sidebar
 st.sidebar.title("📈 StockForge")
+st.sidebar.caption("These settings drive the research tabs (Overview to Parameter sweep). The live tabs use config.py.")
 picked = st.sidebar.multiselect("Tickers", config.TICKERS, default=config.TICKERS)
 extra = st.sidebar.text_input("Extra tickers (comma separated)", placeholder="TCS.NS, NVDA")
 tickers = picked + [t.strip().upper() for t in extra.split(",")
@@ -154,8 +166,10 @@ strategy_params = {"trend_breakout": {"entry_window": entry_w, "exit_window": ex
 run = st.sidebar.button("Run backtest", type="primary", use_container_width=True)
 
 # --------------------------------------------------------------------- run
-st.title("StockForge Dashboard")
-if run or "out" not in st.session_state:
+st.title("StockForge")
+st.caption(f"v{__version__}  |  research-backed trend-following signals, paper tracking and backtests  |  "
+           "not financial advice")
+if run:
     out = {}
     with st.spinner("Running backtests..."):
         for t in tickers:
@@ -169,112 +183,197 @@ if run or "out" not in st.session_state:
             except Exception as e:
                 st.error(f"{t}: {e}")
     st.session_state["out"] = out
-out = st.session_state["out"]
+out = st.session_state.get("out", {})
+NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-if not out:
-    st.info("Pick tickers in the sidebar and press **Run backtest**.")
-    st.stop()
+tab_today, tab_paper, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
+    ["Today's signals", "Paper tracking", "Overview", "Ticker detail", "Trades & export", "Parameter sweep"])
 
-tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
-    ["Overview", "Ticker detail", "Trades & export", "Parameter sweep"])
+with tab_today:
+    st.subheader("Today's target weights")
+    st.caption("Long-only trend filter on a diversified basket. Each asset gets up to an equal share, scaled by how many "
+               "of its 50/100/200-day averages the price is above; the rest is cash. Run it after the market closes. "
+               "No orders are placed.")
+    c1, c2 = st.columns([3, 1])
+    live_pick = c1.multiselect("Basket", list(config.LIVE_TICKERS), default=list(config.LIVE_TICKERS), key="live_pick")
+    live_extra = c1.text_input("Extra tickers (comma separated)", key="live_extra")
+    live_vt = c2.number_input("Vol target (0 = off)", 0.0, 0.5, float(config.LIVE_VOL_TARGET or 0.0),
+                              step=0.01, format="%.2f", key="live_vt")
+    log_it = st.checkbox("Append to the signal log (needed for the Paper tracking tab)", value=True, key="log_it")
+    if st.button("Compute today's signals", type="primary", key="btn_signals"):
+        live_tickers = live_pick + [t.strip().upper() for t in live_extra.split(",")
+                                    if t.strip() and t.strip().upper() not in live_pick]
+        try:
+            with st.spinner("Downloading prices..."):
+                res = build_signals(live_tickers, live_vt or None, loader=live_loader)
+            st.session_state["live_out"] = (res, log_signals(res) if log_it else res)
+        except Exception as e:
+            st.error(str(e))
+    if "live_out" in st.session_state:
+        res, shown = st.session_state["live_out"]
+        latest = max(res["last_date"])
+        st.caption(f"Latest price date in the data: {latest}")
+        if (date.today() - latest).days > 4:
+            st.warning("The latest price is more than 4 days old: the data provider may be behind, or the market was closed.")
+        m1, m2 = st.columns(2)
+        m1.metric("Invested", f"{res['weight'].sum():.1%}")
+        m2.metric("Cash", f"{1 - res['weight'].sum():.1%}")
+        st.dataframe(shown.round(4), use_container_width=True, hide_index=True)
+        fig = go.Figure(go.Bar(x=res["ticker"], y=res["weight"]))
+        fig.update_layout(height=300, yaxis_tickformat=".0%", yaxis_title="target weight", margin=dict(t=20))
+        st.plotly_chart(fig, use_container_width=True)
+
+with tab_paper:
+    st.subheader("Paper portfolio vs buy & hold")
+    st.caption("Follows your logged signals with realistic timing (weights decided at a close take effect at the next open, "
+               "and every change pays the fee) and compares the result with equal-weight buy & hold of the same assets. "
+               "Judge over months, not days.")
+    p1, p2 = st.columns(2)
+    p_fee = p1.number_input("Fee rate", 0.0, 0.05, float(config.LIVE_FEE_RATE), step=0.0005, format="%.4f", key="p_fee")
+    p_cash = p2.number_input("Cash yield (annual)", 0.0, 0.25, float(config.CASH_RATE), step=0.005,
+                             format="%.3f", key="p_cash")
+    if st.button("Update tracker", type="primary", key="btn_track"):
+        try:
+            with st.spinner("Simulating..."):
+                st.session_state["track"] = run_tracker(fee_rate=p_fee, cash_rate=p_cash, loader=live_loader)
+        except (FileNotFoundError, ValueError) as e:
+            st.session_state.pop("track", None)
+            st.info(str(e))
+    if "track" in st.session_state:
+        tr = st.session_state["track"]
+        s_, sim = tr["summary"], tr["sim"]
+        for w in tr["warnings"]:
+            st.warning(w)
+        pct = lambda x: "n/a" if x != x else f"{x:.1%}"
+        k = st.columns(4)
+        k[0].metric("Paper total return", pct(s_["paper_total"]), delta=f"{s_['paper_total'] - s_['bh_total']:+.1%} vs buy & hold")
+        k[1].metric("Buy & hold total", pct(s_["bh_total"]))
+        k[2].metric("Paper max drawdown", pct(s_["paper_max_dd"]))
+        k[3].metric("Buy & hold max drawdown", pct(s_["bh_max_dd"]))
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.7, 0.3], vertical_spacing=0.05,
+                            subplot_titles=("Equity (start = 1)", "Drawdown"))
+        fig.add_trace(go.Scatter(x=sim.index, y=sim["paper_equity"], name="Paper"), row=1, col=1)
+        fig.add_trace(go.Scatter(x=sim.index, y=sim["bh_equity"], name="Buy & hold", line=dict(dash="dot")), row=1, col=1)
+        for col, name in (("paper_equity", "Paper"), ("bh_equity", "Buy & hold")):
+            fig.add_trace(go.Scatter(x=sim.index, y=sim[col] / sim[col].cummax() - 1, name=f"{name} DD",
+                                     fill="tozeroy", showlegend=False, opacity=0.5), row=2, col=1)
+        fig.update_layout(height=520, hovermode="x unified", margin=dict(t=40))
+        fig.update_yaxes(tickformat=".0%", row=2, col=1)
+        st.plotly_chart(fig, use_container_width=True)
+        st.caption(f"{s_['days']} trading days ({s_['start']} to {s_['end']}), {tr['signal_dates']} logged signal dates, "
+                   f"average invested {s_['avg_invested']:.0%}, turnover {s_['turnover_per_year']:.1f} per year.")
+        st.markdown("**Current target weights**")
+        st.dataframe(tr["weights"].round(4), use_container_width=True)
 
 with tab_over:
-    st.subheader("Summary")
-    st.dataframe(pd.DataFrame({t: {k: fmt(k, v) for k, v in o["summary"].items()}
-                               for t, o in out.items()}).T, use_container_width=True)
-    left, right = st.columns(2)
-    left.plotly_chart(overview_figure(out), use_container_width=True)
-    right.plotly_chart(compare_figure(out), use_container_width=True)
+    if not out:
+        st.info(NEED_RUN)
+    else:
+        st.subheader("Summary")
+        st.dataframe(pd.DataFrame({t: {k: fmt(k, v) for k, v in o["summary"].items()}
+                                   for t, o in out.items()}).T, use_container_width=True)
+        left, right = st.columns(2)
+        left.plotly_chart(overview_figure(out), use_container_width=True)
+        right.plotly_chart(compare_figure(out), use_container_width=True)
 
 with tab_detail:
-    t = st.selectbox("Ticker", list(out))
-    o = out[t]
-    for c, (k, v) in zip(st.columns(len(o["summary"])), o["summary"].items()):
-        c.metric(k.replace("_", " "), fmt(k, v))
-    show_regimes = st.checkbox("Shade regimes (green trend, blue range, red crisis)", True)
-    st.plotly_chart(detail_figure(o["result"], o["actions"], show_regimes), use_container_width=True)
+    if not out:
+        st.info(NEED_RUN)
+    else:
+        t = st.selectbox("Ticker", list(out))
+        o = out[t]
+        for c, (k, v) in zip(st.columns(len(o["summary"])), o["summary"].items()):
+            c.metric(k.replace("_", " "), fmt(k, v))
+        show_regimes = st.checkbox("Shade regimes (green trend, blue range, red crisis)", True)
+        st.plotly_chart(detail_figure(o["result"], o["actions"], show_regimes), use_container_width=True)
 
-    left, right = st.columns(2)
-    with left:
-        st.markdown("**Strategy return before fees**")
-        contrib = pd.Series(o["contrib"])
-        st.plotly_chart(go.Figure(go.Bar(x=contrib.index, y=contrib.values))
-                        .update_layout(height=280, yaxis_tickformat=".0%"), use_container_width=True)
-        st.markdown("**Trade statistics**")
-        st.dataframe(pd.Series(o["stats"]).round(3).rename("value"), use_container_width=True)
-    with right:
-        st.markdown("**Regime table** (stock = what the stock did on those days)")
-        st.dataframe(o["regimes"].round(4), use_container_width=True)
-        st.markdown("**Year by year**")
-        st.dataframe(o["yearly"].round(3), use_container_width=True)
+        left, right = st.columns(2)
+        with left:
+            st.markdown("**Strategy return before fees**")
+            contrib = pd.Series(o["contrib"])
+            st.plotly_chart(go.Figure(go.Bar(x=contrib.index, y=contrib.values))
+                            .update_layout(height=280, yaxis_tickformat=".0%"), use_container_width=True)
+            st.markdown("**Trade statistics**")
+            st.dataframe(pd.Series(o["stats"]).round(3).rename("value"), use_container_width=True)
+        with right:
+            st.markdown("**Regime table** (stock = what the stock did on those days)")
+            st.dataframe(o["regimes"].round(4), use_container_width=True)
+            st.markdown("**Year by year**")
+            st.dataframe(o["yearly"].round(3), use_container_width=True)
 
 with tab_trades:
-    t = st.selectbox("Ticker ", list(out), key="trade_ticker")
-    o = out[t]
-    trades = o["trades"]
-    if len(trades):
-        st.markdown("**By side (return per trade)**")
-        st.dataframe(trades.groupby("side")["return"]
-                     .agg(trades="count", avg="mean", best="max", worst="min").round(4),
-                     use_container_width=True)
-    st.markdown("**Trade log**")
-    st.dataframe(trades, use_container_width=True, hide_index=True)
-    st.markdown("**Action log**")
-    st.dataframe(o["actions"], use_container_width=True, hide_index=True)
-    d1, d2 = st.columns(2)
-    d1.download_button("Download trades CSV", trades.to_csv(index=False), f"{t}_trades.csv", "text/csv")
-    d2.download_button("Download daily CSV", o["result"].to_csv(), f"{t}_daily.csv", "text/csv")
+    if not out:
+        st.info(NEED_RUN)
+    else:
+        t = st.selectbox("Ticker ", list(out), key="trade_ticker")
+        o = out[t]
+        trades = o["trades"]
+        if len(trades):
+            st.markdown("**By side (return per trade)**")
+            st.dataframe(trades.groupby("side")["return"]
+                         .agg(trades="count", avg="mean", best="max", worst="min").round(4),
+                         use_container_width=True)
+        st.markdown("**Trade log**")
+        st.dataframe(trades, use_container_width=True, hide_index=True)
+        st.markdown("**Action log**")
+        st.dataframe(o["actions"], use_container_width=True, hide_index=True)
+        d1, d2 = st.columns(2)
+        d1.download_button("Download trades CSV", trades.to_csv(index=False), f"{t}_trades.csv", "text/csv")
+        d2.download_button("Download daily CSV", o["result"].to_csv(), f"{t}_daily.csv", "text/csv")
 
 with tab_sweep:
-    st.caption("Runs one backtest per cell using the sidebar settings for everything not swept. "
-               "Sweeping on the scored period and picking the best cell is overfitting: tune on "
-               "earlier data (move 'Scored from' back), then check on later data.")
-    t = st.selectbox("Ticker  ", list(out), key="sweep_ticker")
-    names = list(SWEEP_PARAMS)
-    c1, c2, c3 = st.columns(3)
-    x_name = c1.selectbox("X axis", names, index=0)
-    y_name = c2.selectbox("Y axis", names, index=names.index("ADX trend threshold"))
-    metric = c3.selectbox("Metric", list(SWEEP_METRICS))
+    if not out:
+        st.info(NEED_RUN)
+    else:
+        st.caption("Runs one backtest per cell using the sidebar settings for everything not swept. "
+                   "Sweeping on the scored period and picking the best cell is overfitting: tune on "
+                   "earlier data (move 'Scored from' back), then check on later data.")
+        t = st.selectbox("Ticker  ", list(out), key="sweep_ticker")
+        names = list(SWEEP_PARAMS)
+        c1, c2, c3 = st.columns(3)
+        x_name = c1.selectbox("X axis", names, index=0)
+        y_name = c2.selectbox("Y axis", names, index=names.index("ADX trend threshold"))
+        metric = c3.selectbox("Metric", list(SWEEP_METRICS))
 
-    def axis_inputs(label, default):
-        lo, hi, step = default
-        a, b, c = st.columns(3)
-        return (a.number_input(f"{label} from", value=float(lo), key=f"{label}lo"),
-                b.number_input(f"{label} to", value=float(hi), key=f"{label}hi"),
-                c.number_input(f"{label} step", value=float(step), min_value=0.001, key=f"{label}st"))
+        def axis_inputs(label, default):
+            lo, hi, step = default
+            a, b, c = st.columns(3)
+            return (a.number_input(f"{label} from", value=float(lo), key=f"{label}lo"),
+                    b.number_input(f"{label} to", value=float(hi), key=f"{label}hi"),
+                    c.number_input(f"{label} step", value=float(step), min_value=0.001, key=f"{label}st"))
 
-    xa = axis_inputs("X", (10, 60, 10))
-    ya = axis_inputs("Y", (15, 35, 5))
+        xa = axis_inputs("X", (10, 60, 10))
+        ya = axis_inputs("Y", (15, 35, 5))
 
-    def values(lo, hi, step, name):
-        vals, v = [], lo
-        while v <= hi + 1e-9:
-            vals.append(v)
-            v += step
-        if name == "Volatility cap":
-            return [round(v, 3) for v in vals]
-        return [int(round(v)) for v in vals]
+        def values(lo, hi, step, name):
+            vals, v = [], lo
+            while v <= hi + 1e-9:
+                vals.append(v)
+                v += step
+            if name == "Volatility cap":
+                return [round(v, 3) for v in vals]
+            return [int(round(v)) for v in vals]
 
-    xs, ys = values(*xa, x_name), values(*ya, y_name)
-    st.write(f"{len(xs)} x {len(ys)} = {len(xs) * len(ys)} backtests")
-    if x_name == y_name:
-        st.warning("Pick two different parameters.")
-    elif len(xs) * len(ys) > 150:
-        st.warning("Grid too large (max 150 cells). Widen the step.")
-    elif st.button("Run sweep", type="primary"):
-        config.ADX_TREND, config.ADX_RANGE, config.VOL_CAP = adx_trend, adx_range, vol_cap
-        prices = load_ticker(t, config.START_DATE, config.END_DATE)
-        with st.spinner("Sweeping..."):
-            st.session_state["sweep"] = (t, metric, sweep_grid(
-                prices, eval_start, capital, fee, borrow, short,
-                x_name, xs, y_name, ys, metric, strategy_params, cash_rate))
-    if "sweep" in st.session_state:
-        st_t, st_metric, grid = st.session_state["sweep"]
-        fmt_z = ".0%" if st_metric != "Sharpe" else ".2f"
-        fig = go.Figure(go.Heatmap(
-            z=grid.values, x=[str(c) for c in grid.columns], y=[str(i) for i in grid.index],
-            colorscale="RdYlGn", zmid=0, texttemplate="%{z:" + fmt_z + "}",
-            colorbar=dict(title=st_metric)))
-        fig.update_layout(height=450, title=f"{st_t}: {st_metric}",
-                          xaxis_title=grid.columns.name, yaxis_title=grid.index.name)
-        st.plotly_chart(fig, use_container_width=True)
+        xs, ys = values(*xa, x_name), values(*ya, y_name)
+        st.write(f"{len(xs)} x {len(ys)} = {len(xs) * len(ys)} backtests")
+        if x_name == y_name:
+            st.warning("Pick two different parameters.")
+        elif len(xs) * len(ys) > 150:
+            st.warning("Grid too large (max 150 cells). Widen the step.")
+        elif st.button("Run sweep", type="primary"):
+            config.ADX_TREND, config.ADX_RANGE, config.VOL_CAP = adx_trend, adx_range, vol_cap
+            prices = load_ticker(t, config.START_DATE, config.END_DATE)
+            with st.spinner("Sweeping..."):
+                st.session_state["sweep"] = (t, metric, sweep_grid(
+                    prices, eval_start, capital, fee, borrow, short,
+                    x_name, xs, y_name, ys, metric, strategy_params, cash_rate))
+        if "sweep" in st.session_state:
+            st_t, st_metric, grid = st.session_state["sweep"]
+            fmt_z = ".0%" if st_metric != "Sharpe" else ".2f"
+            fig = go.Figure(go.Heatmap(
+                z=grid.values, x=[str(c) for c in grid.columns], y=[str(i) for i in grid.index],
+                colorscale="RdYlGn", zmid=0, texttemplate="%{z:" + fmt_z + "}",
+                colorbar=dict(title=st_metric)))
+            fig.update_layout(height=450, title=f"{st_t}: {st_metric}",
+                              xaxis_title=grid.columns.name, yaxis_title=grid.index.name)
+            st.plotly_chart(fig, use_container_width=True)

@@ -30,3 +30,10 @@ CASH_RATE = 0.0
 
 SHOW_CHARTS = True
 DETAIL_TICKERS = ["AAPL"]
+
+# --- live portfolio (python stockforge.py signals / track, and the dashboard's live tabs) ---
+# The trend-filter basket the research supports: diversified asset classes, long-only.
+# Change these to instruments you can actually trade; re-run research.robustness on them first.
+LIVE_TICKERS = ["SPY", "QQQ", "EFA", "TLT", "GLD"]
+LIVE_VOL_TARGET = 0.10      # annual volatility target for each asset; 0 or None turns it off
+LIVE_FEE_RATE = 0.001       # cost per unit traded, used by the paper tracker

@@ -12,9 +12,9 @@ have watched it behave for a meaningful stretch.
 
 1. **After the market closes** (and once your data source has the final bar), from the repo root:
    ```bash
-   python -m live.signals_today --vol-target 0.10
+   python stockforge.py signals
    ```
-   Optionally pass your own tickers: `python -m live.signals_today SPY QQQ GLD`.
+   The basket and volatility target come from `LIVE_TICKERS` and `LIVE_VOL_TARGET` in `config.py`. You can also pass your own tickers: `python stockforge.py signals SPY QQQ GLD`.
 2. Check `last_date` in the output. If it is not the most recent trading day, the data
    provider hasn't published it yet; run it again later.
 3. Read the table:
@@ -33,6 +33,16 @@ have watched it behave for a meaningful stretch.
 5. Execute on paper at **the next session's open**. That matches the `next_open` fill
    model the backtests assume. Record the fill price you would have got.
 
+## Tracking it automatically
+
+```bash
+python stockforge.py track
+```
+
+reads `results/signals_log.csv` and simulates following your signals with the same timing the backtests assume (weights decided at a close take effect at the next open, every change pays the fee `LIVE_FEE_RATE`). It compares the result with equal-weight buy & hold of the same assets and prints total return, max drawdown, average exposure and turnover. Until there are 60 trading days of history it says so and withholds annualised figures: a few weeks of results mean almost nothing. The dashboard's *Paper tracking* tab shows the same thing with charts.
+
+Days you didn't run the script keep the previous weights, and running it twice for the same market day is harmless (the later run wins).
+
 ## What to track
 
 A simple sheet with one row per day is enough:
@@ -45,6 +55,24 @@ Compare them regularly. The expected outcome from the research is *smaller drawd
 a similar-or-lower return than buy & hold*, not a higher return. If paper results behave
 very differently from the backtest (for example much larger drawdowns, or constant
 whipsawing), find out why before going further.
+
+## Running it automatically (optional)
+
+Pick a time after your basket's markets have closed **and** your data provider has the final bar. For US-listed ETFs that is early morning in India, and the time shifts with daylight saving. Adjust the paths and time below.
+
+Windows (Task Scheduler), once, in a normal command prompt:
+
+```
+schtasks /create /tn "StockForge signals" /sc daily /st 06:30 /tr "cmd /c cd /d C:\path\to\StockForge && .venv\Scripts\python.exe stockforge.py signals"
+```
+
+Linux / macOS / WSL (cron, `crontab -e`):
+
+```
+30 6 * * 1-6  cd /path/to/StockForge && .venv/bin/python stockforge.py signals
+```
+
+Check `python stockforge.py track` now and then, and glance at the `last_date` column to confirm the data was current. Automation only produces signals: it never places orders.
 
 ## Practical points
 

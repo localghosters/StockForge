@@ -1,4 +1,4 @@
-# StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml) [![Update Contributors](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml) [![Tests](https://github.com/localghosters/StockForge/actions/workflows/tests.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/tests.yml)
+# StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml)
 
 An open-source Python **backtesting and research framework** for stock and ETF strategies:
 daily data from Yahoo Finance, a small and readable backtest engine, honest-testing tools
@@ -19,6 +19,7 @@ paper-trading signal generator.
 
 - [Features](#features)
 - [Quick start](#quick-start)
+- [Daily workflow](#daily-workflow)
 - [Usage](#usage)
 - [Configuration](#configuration)
 - [Project structure](#project-structure)
@@ -36,6 +37,7 @@ paper-trading signal generator.
 
 ## Features
 
+- **Daily workflow:** `python stockforge.py signals` gives today's target weights for a trend-following basket after each market close; `python stockforge.py track` compares your paper portfolio with buy & hold. One entry point, `doctor` to check the install.
 - **Data pipeline:** downloads split/dividend-adjusted daily OHLCV via `yfinance`, caches it in a local SQLite database.
 - **Strategies:** regime-gated trend breakout and mean reversion (original), a long-only multi-lookback **trend filter** with optional volatility targeting, and a legacy SMA crossover.
 - **Backtest engine:** next-bar execution, fees on turnover, short borrow cost, and two fill models: `close` (optimistic) and `next_open` (realistic).
@@ -65,9 +67,27 @@ pip install -r requirements.txt          # runtime
 # or, to also run the tests:
 pip install -r requirements-dev.txt
 
-python main.py                           # CLI run on the tickers in config.py
-streamlit run dashboard.py               # web dashboard
+python stockforge.py doctor              # check the installation
+python stockforge.py dashboard           # web app: live signals, paper tracker, backtests
+python main.py                           # the original CLI backtest on the tickers in config.py
 ```
+
+---
+
+## Daily workflow
+
+Once installed, the live product is a few commands:
+
+```bash
+python stockforge.py doctor       # once: check the installation (add --online to test data access)
+python stockforge.py signals      # every day AFTER the market closes: today's target weights
+python stockforge.py track        # any time: your paper portfolio vs equal-weight buy & hold
+python stockforge.py dashboard    # the same things in a web app, plus all the research tools
+```
+
+- **`signals`** downloads recent prices for the basket in `config.py` (`LIVE_TICKERS`), applies the long-only trend filter (the share of the 50/100/200-day averages the price is above, with an optional volatility target) and prints each asset's target weight. The rest is cash. It logs every run to `results/signals_log.csv` and places no orders.
+- **`track`** follows that log with realistic timing (weights decided at a close take effect at the next open and every change pays the fee) and compares the result with buy & hold of the same assets. It tells you plainly when there are too few days to judge.
+- **What to expect**, based on the research below: smaller drawdowns than buy & hold and a similar or lower return. It is insurance with a premium, not a way to beat the market. Paper trade for months before considering real money, and read [documentation/PAPER_TRADING.md](documentation/PAPER_TRADING.md).
 
 ---
 
@@ -77,10 +97,12 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 | What | Command | Notes |
 |---|---|---|
+| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
 | CLI backtest | `python main.py` | Downloads data, saves it to SQLite, prints diagnostics per ticker, opens charts if `SHOW_CHARTS = True`. |
-| Web dashboard | `streamlit run dashboard.py` | Everything adjustable from the sidebar. |
+| Web dashboard | `python stockforge.py dashboard` | Live signals and the paper tracker first; backtests, diagnostics and the parameter sweep on the research tabs. |
 | Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
-| Daily paper-trading signals | `python -m live.signals_today` | Run once a day **after** the market closes. Options: tickers, `--vol-target 0.10`. |
+| Daily signals | `python stockforge.py signals` | Run once a day **after** the market closes. Basket and vol target come from `config.py`; options: tickers, `--vol-target`, `--no-log`. |
+| Paper tracker | `python stockforge.py track` | Your logged signals vs buy & hold, with next-open timing and fees. Needs a few signal runs first. |
 | Lookback sensitivity | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Sweeps the trend filter's moving-average window to check that 200 days isn't a lucky choice. Needs network. |
 | Compare strategy variants | `python -m research.compare_variants` | Reads prices from the local database, so run `main.py` first. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Parameter variants scored on a tune period and a check period. Needs the database too. |
@@ -101,10 +123,10 @@ Tabs:
 ### Live signals
 
 ```bash
-python -m live.signals_today --vol-target 0.10
+python stockforge.py signals
 ```
 
-Default basket: SPY, QQQ, EFA, TLT, GLD. Each asset gets at most `1/N` of the portfolio, scaled by its trend score (the fraction of its 50/100/200-day moving averages that price is above); the rest is cash. Each run is appended to `results/signals_log.csv` with a `changed` flag versus the previous run. **Paper trade for months before considering real money.**
+Default basket: SPY, QQQ, EFA, TLT, GLD (`LIVE_TICKERS`), volatility target 10% (`LIVE_VOL_TARGET`), both in `config.py`. Each asset gets at most `1/N` of the portfolio, scaled by its trend score (the fraction of its 50/100/200-day moving averages that price is above); the rest is cash. Each run is appended to `results/signals_log.csv` with a `changed` flag versus the previous run. **Paper trade for months before considering real money.**
 
 ---
 
@@ -122,6 +144,9 @@ All settings live in `config.py`.
 | `ALLOW_SHORT` | `True` | Enable short positions. **Recommended `False`**: shorting lost money in every robustness test. |
 | `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on short positions. |
 | `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio. `0` keeps the original behaviour; set a short-term rate for your currency. When set, Sharpe is reported in excess of it. |
+| `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD"]` | The live basket used by `stockforge.py signals`, `track` and the dashboard's live tabs. Change it to instruments you can trade, and run the robustness study on them first. |
+| `LIVE_VOL_TARGET` | `0.10` | Annual volatility target per asset for the live signals; `0` or `None` turns it off. |
+| `LIVE_FEE_RATE` | `0.001` | Cost per unit traded, used by the paper tracker. |
 | `ADX_TREND` / `ADX_RANGE` | `25` / `20` | ADX thresholds for the TREND and RANGE regimes. |
 | `VOL_CAP` | `0.80` | Volatility percentile above which a day is labelled CRISIS (strategies off). |
 | `SHORT_WINDOW` / `LONG_WINDOW` | `20` / `50` | Windows for the legacy SMA crossover. |
@@ -135,7 +160,8 @@ All settings live in `config.py`.
 
 ```
 StockForge/
-├── main.py                      # CLI entry point
+├── stockforge.py                # one command: signals, track, dashboard, doctor, research
+├── main.py                      # original CLI backtest
 ├── dashboard.py                 # Streamlit web dashboard
 ├── config.py                    # all settings
 ├── requirements.txt             # runtime dependencies
@@ -167,6 +193,7 @@ StockForge/
 ├── research/                    # study scripts (robustness, compare_variants, ...)
 ├── live/signals_today.py        # daily paper-trading signals
 ├── live/log.py                  # signal-log reading/writing
+├── live/track.py                # paper-trading tracker vs buy & hold
 ├── tests/                       # pytest suite
 ├── archive/stockforge_v1/       # original TradingView Pine script and first Python version
 ├── images/                      # screenshots
@@ -241,6 +268,7 @@ What this says:
 - **Cash yield is a flat assumption.** `CASH_RATE` defaults to 0, which understates strategies that sit in cash a lot. Set it to a realistic short-term rate (the robustness script takes `--cash-rate`); real rates vary by country and over time, and a time-varying rate isn't modelled yet. Whenever a cash yield is set, Sharpe is measured in excess of it, otherwise idle cash would inflate it.
 - **Costs are a flat per-turnover fee.** No bid/ask spread, market impact, taxes, or brokerage specifics.
 - **Data quality:** prices come from Yahoo Finance, which sometimes returns zero opens or short runs of bad prices. `data/validate.py` repairs the unambiguous cases and reports the rest (`[data] ...` lines), but it can't catch everything, for example an unadjusted split. Sanity-check the buy & hold numbers for any new ticker.
+- **The paper tracker is a simulation:** it assumes you trade exactly at the quoted next open and rebalance daily to the logged weights. Real fills, spreads, minimum order sizes and days you skip will differ.
 - **Daily bars only;** fills assume your order executes at the open (or close) price.
 - **Survivorship and hindsight bias in the default universe:** the default tickers are well-known winners. Index/asset-class ETFs are the more honest test set.
 - **`^NSEI` is an index, not tradable.** India-listed ETFs (e.g. NIFTYBEES.NS, GOLDBEES.NS) have shorter histories and different costs.

@@ -1,21 +1,22 @@
 # Roadmap
 
-These are ideas, not promises. Items marked ★ would most improve how far the results can be trusted.
+Ideas, not promises. ★ marks what would most increase trust in the results.
 
-## Testing quality
-- ★ **Re-run the robustness study with a realistic cash rate** (`--cash-rate`) and record the results in the research log. The setting exists; the evidence doesn't yet.
-- Time-varying (historical) cash rates instead of a single flat `CASH_RATE`.
-- ★ **Walk-forward evaluation:** fixed rules scored on successive out-of-sample windows.
-- ★ **Tune/check split in the dashboard sweep tab:** two heatmaps side by side so overfitting is visible, not just warned about.
-- India-tradable universe test (e.g. NIFTYBEES.NS, GOLDBEES.NS) alongside the US ETF basket.
-- Slippage/spread model beyond a flat fee.
+## Evidence
+- ★ **Walk-forward evaluation:** fixed rules scored on successive out-of-sample windows, instead of one in-sample history.
+- ★ **A better data source for India-tradable instruments.** Yahoo's history for the Indian ETFs tried (NIFTYBEES, GOLDBEES, BANKBEES) was short (from 2009) and had bad prices around 2019-12-19, so no conclusion could be drawn from them. Exchange or fund-house price/NAV history would settle it.
+- Costs of rebalancing *between* assets: the portfolio tables assume free daily rebalancing.
+- Time-varying (historical) cash rates instead of one flat `CASH_RATE`.
+- A slippage and spread model beyond a flat fee.
 
-## Features
-- Portfolio view: combine tickers into one equity curve with equal or custom weights.
-- Optional weight-change band for live signals, evaluated in the backtest first.
-- Dashboard screenshot and short demo in the README.
+## Product
+- Optional weight-change band for the live signals (act only on meaningful moves), evaluated in the backtest first, since the backtests rebalance daily.
+- Notifications (email or chat message) when the target weights change.
+- A portfolio view across tickers in the dashboard's research tabs.
+- A dashboard screenshot in the README.
+- Deliberately **not** planned: placing orders automatically. The tool produces signals; you decide what to do.
 
 ## Engineering
 - Lint and formatting checks in CI.
-- Type hints on the public functions in `backtesting/` and `portfolio/`.
-- Packaging (`pyproject.toml`) so StockForge can be installed with `pip`.
+- Type hints on the public functions in `backtesting/`, `portfolio/` and `live/`.
+- Packaging (`pyproject.toml`) so StockForge can be installed with `pip`; the current flat layout would need renaming generic top-level packages such as `data` and `database` first.

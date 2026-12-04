@@ -1,0 +1,153 @@
+"""StockForge: one command for everything.
+
+    python stockforge.py signals            # today's target weights (run after the market closes)
+    python stockforge.py track              # how your paper portfolio is doing vs buy & hold
+    python stockforge.py dashboard          # the web app
+    python stockforge.py doctor             # check your installation
+    python stockforge.py help               # all commands
+
+Everything after the command is passed through, e.g.
+    python stockforge.py signals SPY QQQ GLD --vol-target 0.10
+    python stockforge.py robustness --cash-rate 0.03
+
+Not financial advice. Backtests are hypothetical and do not guarantee future results.
+"""
+import importlib.metadata as metadata
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+__version__ = "1.0.0"
+ROOT = Path(__file__).resolve().parent
+
+# command -> (module run as __main__, description)
+MODULES = {
+    "signals": ("live.signals_today", "today's target weights for your live basket; logs them to results/signals_log.csv"),
+    "track": ("live.track", "paper-trading tracker: your logged signals vs equal-weight buy & hold"),
+    "backtest": ("main", "the original command-line backtest on the tickers in config.py"),
+    "robustness": ("research.robustness", "20-year multi-asset study with honest fills, costs and luck tests"),
+    "lookback": ("research.lookback_sensitivity", "is the moving-average window a lucky choice?"),
+}
+HELP = f"""StockForge {__version__}: research-backed trend-following signals, a paper tracker and a dashboard.
+
+usage: python stockforge.py <command> [options]
+
+daily use
+  signals      {MODULES['signals'][1]}
+  track        {MODULES['track'][1]}
+  dashboard    the web app (live signals, paper tracker, backtests, parameter sweep)
+
+research
+  backtest     {MODULES['backtest'][1]}
+  robustness   {MODULES['robustness'][1]}
+  lookback     {MODULES['lookback'][1]}
+
+setup
+  doctor       check Python, packages, folders and (with --online) data access
+  version      print the version
+
+Add --help after a command for its options, e.g. `python stockforge.py signals --help`.
+Not financial advice.
+"""
+
+REQUIRED = ["pandas", "numpy", "yfinance", "matplotlib", "streamlit", "plotly"]
+OPTIONAL = ["pytest"]
+
+
+def doctor(argv):
+    online = "--online" in argv
+    problems = 0
+    print(f"StockForge {__version__} | Python {sys.version.split()[0]} | {ROOT}")
+    if sys.version_info < (3, 10):
+        print("  !! Python 3.10 or newer is required (the project is tested on 3.12)")
+        problems += 1
+    for name, required in [(p, True) for p in REQUIRED] + [(p, False) for p in OPTIONAL]:
+        try:
+            print(f"  ok  {name} {metadata.version(name)}")
+        except metadata.PackageNotFoundError:
+            tag = "!! missing" if required else "-- optional, not installed"
+            print(f"  {tag}  {name}")
+            problems += int(required)
+    for folder in ("database", "results"):
+        path = ROOT / folder
+        try:
+            path.mkdir(exist_ok=True)
+            probe = path / ".write_test"
+            probe.write_text("x")
+            probe.unlink()
+            print(f"  ok  {folder}/ is writable")
+        except OSError as e:
+            print(f"  !! cannot write to {folder}/: {e}")
+            problems += 1
+
+    sys.path.insert(0, str(ROOT))
+    import config
+    print(f"  ok  live basket {config.LIVE_TICKERS}, vol target {config.LIVE_VOL_TARGET}, cash rate {config.CASH_RATE}")
+    log = ROOT / "results" / "signals_log.csv"
+    if log.exists():
+        from live.log import read_log
+        df = read_log(log)
+        if len(df):
+            print(f"  ok  signal log: {df['last_date'].nunique()} signal dates, latest {df['last_date'].max().date()}")
+        else:
+            print("  --  signal log exists but is empty")
+    else:
+        print("  --  no signal log yet (created by `python stockforge.py signals`)")
+
+    if online:
+        try:
+            from datetime import date, timedelta
+            from data.fetch import download_prices
+            df = download_prices("SPY", (date.today() - timedelta(days=30)).isoformat())
+            if len(df):
+                print(f"  ok  downloaded {len(df)} SPY bars, latest {df.index[-1].date()}")
+            else:
+                print("  !! the download returned no data (network, or Yahoo rate limit)")
+                problems += 1
+        except Exception as e:
+            print(f"  !! download failed: {e}")
+            problems += 1
+    else:
+        print("  --  data access not tested (add --online)")
+
+    if problems:
+        print(f"\n{problems} problem(s). Missing packages: pip install -r requirements.txt")
+    else:
+        print("\nAll good.")
+    return 1 if problems else 0
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(HELP)
+        return 0
+    cmd, rest = argv[0], argv[1:]
+    if cmd in ("-V", "--version", "version"):
+        print(f"StockForge {__version__}")
+        return 0
+    if cmd == "doctor":
+        return doctor(rest)
+    if cmd == "dashboard":
+        return subprocess.call([sys.executable, "-m", "streamlit", "run", str(ROOT / "dashboard.py"), *rest])
+    if cmd in MODULES:
+        sys.path.insert(0, str(ROOT))
+        module = MODULES[cmd][0]
+        saved = sys.argv
+        sys.argv = [module, *rest]
+        sys.modules.pop(module, None)           # run it fresh, as `python -m` would
+        try:
+            runpy.run_module(module, run_name="__main__", alter_sys=True)
+        except SystemExit as e:                  # argparse --help/errors and `raise SystemExit(main())`
+            return e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        finally:
+            sys.argv = saved
+        return 0
+    print(f"unknown command: {cmd}\n")
+    print(HELP)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

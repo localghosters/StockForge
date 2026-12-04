@@ -59,7 +59,8 @@ python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 pip install -r requirements-dev.txt
 python -m pytest -q              # run the tests
-streamlit run dashboard.py       # try the dashboard
+python stockforge.py dashboard    # try the dashboard
+python stockforge.py doctor       # check the installation
 ```
 
 The tests use synthetic data and need no network. The code is organised as: `strategies/` (signals),

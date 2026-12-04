@@ -5,7 +5,16 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-02
+
+First complete release: research tooling, a daily signal workflow, a paper tracker and a dashboard, with the evidence documented in `documentation/METHODOLOGY.md`.
+
 ### Added
+- **`stockforge.py`**: one entry point (`signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `doctor`, `help`, `version`). `doctor` checks Python, packages, writable folders, the signal log and (with `--online`) data access.
+- **Paper tracker** (`live/track.py`, `python stockforge.py track`): follows the signal log with next-open timing and fees and compares it with equal-weight buy & hold; withholds annualised figures until 60 trading days.
+- **Dashboard live tabs**: *Today's signals* and *Paper tracking*, shown first.
+- **Live portfolio settings** in `config.py`: `LIVE_TICKERS`, `LIVE_VOL_TARGET`, `LIVE_FEE_RATE`.
+- `live.signals_today`: `--no-log`; `build_signals()` and `log_signals()` as reusable functions.
 - **Lookback sensitivity study** (`research/lookback_sensitivity.py`): sweeps the trend filter's moving-average window (50 to 300 days) with next-open fills and costs, per ticker and as an equal-weight portfolio, to check that 200 days is not a lucky parameter.
 - **Price data validation** (`data/validate.py`, applied inside `download_prices`): drops rows with missing or non-positive high/low/close, replaces zero or missing opens with that day's close, and drops price spikes that revert within 5 trading days. Persistent large moves (possible unadjusted splits) and odd ranges are reported but kept. Messages are printed as `[data] TICKER: ...`.
 - **Drawdown luck test:** `random_timing_test()` now also returns `actual_max_dd`, `median_random_max_dd` and `p_drawdown`, and `research.robustness` prints `drawdown_p<0.10`, `median_max_dd` and `median_random_dd` per variant, so the claim "smaller drawdowns" is tested against random timing as well as the Sharpe claim.
@@ -22,6 +31,8 @@ All notable changes to StockForge are documented here, newest first. The format 
 - `requirements-dev.txt` (adds pytest).
 
 ### Changed
+- **Behaviour change:** `signals` now takes its basket and volatility target from `config.py` (default vol target 0.10) instead of "no vol target unless `--vol-target` is passed". Use `--vol-target 0` to turn it off.
+- The dashboard opens on the live tabs and no longer runs every backtest on load; the research tabs fill after pressing **Run backtest**. The `st.stop()` that blocked the page when there were no results is gone.
 - `live.signals_today` flags `changed` only when a weight moves by more than 1 percentage point (`--min-change`), so vol-target drift is not reported as a change.
 - `research.robustness` skips, and says so, any ticker/variant whose equity curve is not finite.
 - `sharpe_ratio()` and `summary()` accept an optional annual risk-free rate `rf` (default `0.0`). `random_timing_test()` accepts `cash_rate`.
