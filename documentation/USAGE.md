@@ -225,6 +225,7 @@ Run these from the repository root.
 | Script | Command | Needs | Purpose |
 |---|---|---|---|
 | **Robustness study** | `python -m research.robustness [TICKERS...]` | Internet | The main one. ~20 years across many assets with honest fills, cost stress and luck tests. |
+| **Walk-forward test** | `python -m research.walk_forward [TICKERS...] [--cash-rate R] [--train-years N] [--rolling]` | Internet | Re-chooses the moving-average window every year using only earlier data, then scores it on the following year, next to fixed windows and buy & hold. |
 | **Lookback sensitivity** | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Internet | Sweeps the moving-average window of the "close above the N-day average" filter (50 to 300 days) to see whether 200 is a lucky choice. |
 | Compare variants | `python -m research.compare_variants` | Database (run `main.py` first) | Original strategy variants (trend / reversion, with and without regime filter) against buy & hold. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Database | Parameter variants scored on a tune period (2019-06 → 2022) and a check period (2023 →). |
@@ -265,6 +266,18 @@ python -m research.lookback_sensitivity SPY QQQ ^NSEI --cash-rate 0.03
 ```
 
 Runs the plain trend filter for windows of 50, 75, 100, 125, 150, 175, 200, 250 and 300 days (next-open fills, 10 bps costs, the same two periods as the robustness study) and prints per-ticker averages and an equal-weight portfolio for each window, with buy & hold alongside. **Look for a plateau:** neighbouring windows (say 150, 175, 200, 250) should give similar `sharpe` and `max_dd`. If only 200 looks good and its neighbours don't, treat it as luck. Short windows trade much more (`turnover/yr`), so costs hurt them most.
+
+### Walk-forward test
+
+```bash
+python -m research.walk_forward                              # asset-class ETFs
+python -m research.walk_forward SPY QQQ ^NSEI --cash-rate 0.03
+python -m research.walk_forward --train-years 10 --rolling --step-years 2
+```
+
+The earlier studies are in-sample: they use the same history to choose and to judge. This test removes that. Every year it picks the best moving-average window (50 to 300 days, ranked by Sharpe in excess of cash) using **only the data before that year**, applies it to the year itself, and stitches those out-of-sample years together. It prints the window chosen each year, then walk-forward, fixed 100/150/200/250-day windows and buy & hold over exactly the same dates, and a paired bootstrap of the Sharpe difference (walk-forward minus fixed 200-day, and minus buy & hold).
+
+How to read it: if walk-forward is not clearly better than the fixed 200-day window, re-tuning adds nothing and the benefit comes from the trend filter itself. If it is worse, tuning to the past is chasing noise. Look at `max_dd` against buy & hold too: that is the part the earlier studies found to be real. `--rolling` uses a fixed-length training window instead of an expanding one. It needs at least `--train-years` (default 8) of history before the first test year.
 
 ---
 

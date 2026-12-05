@@ -1,4 +1,4 @@
-# StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml)    [![Update Contributors](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml)
+# StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml)
 
 An open-source Python **backtesting and research framework** for stock and ETF strategies:
 daily data from Yahoo Finance, a small and readable backtest engine, honest-testing tools
@@ -97,13 +97,14 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 | What | Command | Notes |
 |---|---|---|
-| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
+| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
 | CLI backtest | `python main.py` | Downloads data, saves it to SQLite, prints diagnostics per ticker, opens charts if `SHOW_CHARTS = True`. |
 | Web dashboard | `python stockforge.py dashboard` | Live signals and the paper tracker first; backtests, diagnostics and the parameter sweep on the research tabs. |
 | Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
 | Daily signals | `python stockforge.py signals` | Run once a day **after** the market closes. Basket and vol target come from `config.py`; options: tickers, `--vol-target`, `--no-log`. |
 | Paper tracker | `python stockforge.py track` | Your logged signals vs buy & hold, with next-open timing and fees. Needs a few signal runs first. |
 | Lookback sensitivity | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Sweeps the trend filter's moving-average window to check that 200 days isn't a lucky choice. Needs network. |
+| Walk-forward test | `python -m research.walk_forward [TICKERS...] [--cash-rate R]` | Re-chooses the moving-average window every year using only past data and scores it on the next year, next to fixed windows and buy & hold. Needs network. |
 | Compare strategy variants | `python -m research.compare_variants` | Reads prices from the local database, so run `main.py` first. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Parameter variants scored on a tune period and a check period. Needs the database too. |
 | Long vs short run | `python -m research.long_vs_short` | Same flow as `main.py`, for comparing long-only against long+short. |
@@ -187,7 +188,8 @@ StockForge/
 ├── portfolio/
 │   ├── metrics.py               # total/annual return, Sharpe, max drawdown, summary
 │   ├── diagnostics.py           # trade/action logs, trade stats, regime table, yearly table
-│   └── robustness.py            # bootstrap Sharpe CI, random-timing test, paired Sharpe test
+│   ├── robustness.py            # bootstrap Sharpe CI, random-timing test, paired Sharpe test
+│   └── walkforward.py            # walk-forward: choose on the past, score on the future
 │
 ├── visualisation/plots.py       # matplotlib overview and detail charts (CLI)
 ├── research/                    # study scripts (robustness, compare_variants, ...)
