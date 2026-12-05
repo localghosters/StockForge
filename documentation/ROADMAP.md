@@ -3,7 +3,7 @@
 Ideas, not promises. ★ marks what would most increase trust in the results.
 
 ## Evidence
-- ★ **Walk-forward evaluation:** fixed rules scored on successive out-of-sample windows, instead of one in-sample history.
+- ★ **Record the walk-forward results.** `python -m research.walk_forward` exists; run it with your cash rate and add the findings to the research log.
 - ★ **A better data source for India-tradable instruments.** Yahoo's history for the Indian ETFs tried (NIFTYBEES, GOLDBEES, BANKBEES) was short (from 2009) and had bad prices around 2019-12-19, so no conclusion could be drawn from them. Exchange or fund-house price/NAV history would settle it.
 - Costs of rebalancing *between* assets: the portfolio tables assume free daily rebalancing.
 - Time-varying (historical) cash rates instead of one flat `CASH_RATE`.

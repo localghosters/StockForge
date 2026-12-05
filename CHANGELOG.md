@@ -6,6 +6,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 ## [Unreleased]
 
 ### Added
+- **Walk-forward test** (`research/walk_forward.py`, `python stockforge.py walkforward`, logic in `portfolio/walkforward.py`): re-chooses the moving-average window every year using only earlier data and scores it on the following year, compared with fixed windows and buy & hold over the same dates, with a paired Sharpe-difference bootstrap. Expanding or rolling training window; tests include a proof that the choice cannot see the test year.
 - Repository housekeeping: `.gitattributes` (line endings), issue templates, `SECURITY.md`, Dependabot for GitHub Actions, and `.streamlit/config.toml` (usage statistics off).
 
 ### Changed

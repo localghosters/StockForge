@@ -28,6 +28,7 @@ MODULES = {
     "backtest": ("main", "the original command-line backtest on the tickers in config.py"),
     "robustness": ("research.robustness", "20-year multi-asset study with honest fills, costs and luck tests"),
     "lookback": ("research.lookback_sensitivity", "is the moving-average window a lucky choice?"),
+    "walkforward": ("research.walk_forward", "re-choose the window each year from past data only, score it on the next year"),
 }
 HELP = f"""StockForge {__version__}: research-backed trend-following signals, a paper tracker and a dashboard.
 
@@ -42,6 +43,7 @@ research
   backtest     {MODULES['backtest'][1]}
   robustness   {MODULES['robustness'][1]}
   lookback     {MODULES['lookback'][1]}
+  walkforward  {MODULES['walkforward'][1]}
 
 setup
   doctor       check Python, packages, folders and (with --online) data access
