@@ -10,6 +10,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 - Repository housekeeping: `.gitattributes` (line endings), issue templates, `SECURITY.md`, Dependabot for GitHub Actions, and `.streamlit/config.toml` (usage statistics off).
 
 ### Changed
+- The research log and README now record the first real-data walk-forward results (re-tuning adds nothing provable; drawdown advantage holds out of sample).
 - CI runs on Python 3.12 and the newest 3.x with read-only permissions, and smoke-tests `stockforge.py --version`.
 - Docs and `doctor` state the tested Python versions accurately (3.12 and 3.14) instead of claiming a 3.10 minimum.
 - `.gitignore` tidied (duplicate entry removed; probe file, secrets file, caches and OS files added).
