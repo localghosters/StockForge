@@ -41,6 +41,6 @@ def test_commands_pass_their_arguments_through_and_return_their_exit_code():
 def test_every_documented_command_maps_to_an_importable_module():
     import importlib
     for cmd, (module, _) in stockforge.MODULES.items():
-        if cmd in ("backtest", "robustness", "lookback", "walkforward"):
+        if cmd in ("backtest", "robustness", "lookback", "walkforward", "scorecard"):
             continue                                           # these import yfinance/matplotlib at load
         assert importlib.import_module(module)

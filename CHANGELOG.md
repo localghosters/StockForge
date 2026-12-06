@@ -1,61 +1,83 @@
 # Changelog
 
-All notable changes to StockForge are documented here, newest first. The format follows
-[Keep a Changelog](https://keepachangelog.com/).
+All notable changes to StockForge are documented here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
 ### Added
-- **Walk-forward test** (`research/walk_forward.py`, `python stockforge.py walkforward`, logic in `portfolio/walkforward.py`): re-chooses the moving-average window every year using only earlier data and scores it on the following year, compared with fixed windows and buy & hold over the same dates, with a paired Sharpe-difference bootstrap. Expanding or rolling training window; tests include a proof that the choice cannot see the test year.
+
+- Scorecard (`research/scorecard.py`, `python stockforge.py scorecard`, logic in `portfolio/scorecard.py`): grades a strategy on a US stock list with six pass or fail checks (out of sample Sharpe, Sharpe confidence range, trade count, random timing test, winning years, doubled costs) and prints one verdict. Equal weight across stocks, next open fills, fee from `config.py`. Buy & hold figures are printed for comparison but not graded.
+- US stock lists (`data/universe.py`): `us_small` (25 large companies) and `us_large` (about 90).
+- Tests for the scorecard helpers (`tests/test_scorecard.py`).
+- Walk-forward test (`research/walk_forward.py`, `python stockforge.py walkforward`, logic in `portfolio/walkforward.py`): re-chooses the moving-average window every year using only earlier data and scores it on the following year, compared with fixed windows and buy & hold over the same dates, with a paired Sharpe-difference bootstrap. Expanding or rolling training window; tests include a proof that the choice cannot see the test year.
 - Repository housekeeping: `.gitattributes` (line endings), issue templates, `SECURITY.md`, Dependabot for GitHub Actions, and `.streamlit/config.toml` (usage statistics off).
+- Scorecard tab in the dashboard (`visualisation/scorecard_tab.py`): grade one or more strategies on a US stock list, compare them in one table, and see past runs.
+- Strategy registry (`strategies/registry.py`): one list of named strategies used by the scorecard command and the dashboard tab. Includes two control strategies, `sma200` and `buy_and_hold`, plus the trend filter variants.
+- Scorecard history: every run can be saved to a new `scorecard_runs` table in the SQLite database (`save_scorecard_run`, `load_scorecard_runs` in `database/db.py`).
+
+### Fixed
+
+- `tests/test_cli.py` no longer imports `research.scorecard`, which needs `yfinance`, in the CI environment where only pandas, numpy and pytest are installed.
 
 ### Changed
+
+- The README now documents the scorecard (features, usage table, project structure, how it works, limitations).
 - The research log and README now record the first real-data walk-forward results (re-tuning adds nothing provable; drawdown advantage holds out of sample).
 - CI runs on Python 3.12 and the newest 3.x with read-only permissions, and smoke-tests `stockforge.py --version`.
 - Docs and `doctor` state the tested Python versions accurately (3.12 and 3.14) instead of claiming a 3.10 minimum.
 - `.gitignore` tidied (duplicate entry removed; probe file, secrets file, caches and OS files added).
+- `research/scorecard.py` now has `run_scorecard()`, which returns the results instead of only printing them; the command line works as before. `grade()` also returns the numbers behind each check.
+
+### Findings
+
+- Scorecard baseline for the original regime-gated long-only strategy (25 large US stocks, from 2023, equal weight, next open fills, 10 bps costs): Sharpe 1.23, passed 5 of 6 checks. It failed the random timing test (p = 0.70), so the Sharpe comes from market exposure in a strong bull market, not timing skill. It returned 5.9% a year against 26.6% for buy & hold, with a worst fall of -7.0% against -18.8%.
 
 ## [1.0.0] - 2026-12-02
 
 First complete release: research tooling, a daily signal workflow, a paper tracker and a dashboard, with the evidence documented in `documentation/METHODOLOGY.md`.
 
 ### Added
-- **`stockforge.py`**: one entry point (`signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `doctor`, `help`, `version`). `doctor` checks Python, packages, writable folders, the signal log and (with `--online`) data access.
-- **Paper tracker** (`live/track.py`, `python stockforge.py track`): follows the signal log with next-open timing and fees and compares it with equal-weight buy & hold; withholds annualised figures until 60 trading days.
-- **Dashboard live tabs**: *Today's signals* and *Paper tracking*, shown first.
-- **Live portfolio settings** in `config.py`: `LIVE_TICKERS`, `LIVE_VOL_TARGET`, `LIVE_FEE_RATE`.
+
+- `stockforge.py`: one entry point (`signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `doctor`, `help`, `version`). `doctor` checks Python, packages, writable folders, the signal log and (with `--online`) data access.
+- Paper tracker (`live/track.py`, `python stockforge.py track`): follows the signal log with next-open timing and fees and compares it with equal-weight buy & hold; withholds annualised figures until 60 trading days.
+- Dashboard live tabs: Today's signals and Paper tracking, shown first.
+- Live portfolio settings in `config.py`: `LIVE_TICKERS`, `LIVE_VOL_TARGET`, `LIVE_FEE_RATE`.
 - `live.signals_today`: `--no-log`; `build_signals()` and `log_signals()` as reusable functions.
-- **Lookback sensitivity study** (`research/lookback_sensitivity.py`): sweeps the trend filter's moving-average window (50 to 300 days) with next-open fills and costs, per ticker and as an equal-weight portfolio, to check that 200 days is not a lucky parameter.
-- **Price data validation** (`data/validate.py`, applied inside `download_prices`): drops rows with missing or non-positive high/low/close, replaces zero or missing opens with that day's close, and drops price spikes that revert within 5 trading days. Persistent large moves (possible unadjusted splits) and odd ranges are reported but kept. Messages are printed as `[data] TICKER: ...`.
-- **Drawdown luck test:** `random_timing_test()` now also returns `actual_max_dd`, `median_random_max_dd` and `p_drawdown`, and `research.robustness` prints `drawdown_p<0.10`, `median_max_dd` and `median_random_dd` per variant, so the claim "smaller drawdowns" is tested against random timing as well as the Sharpe claim.
-- **Cash yield** (`CASH_RATE` in `config.py`, `cash_rate=` in `run_backtest` / `run_pipeline` / `sweep_grid`, a dashboard sidebar box, and `--cash-rate` in `research.robustness`): the uninvested part of the portfolio earns a flat annual yield. The default `0.0` leaves all existing results unchanged. Sharpe, the luck tests and the sweep heatmap are reported in excess of the cash rate whenever one is set, so idle cash can't inflate them.
-- **Web dashboard** (`dashboard.py`, Streamlit + Plotly): candlestick chart with buy/sell markers and regime shading, equity vs buy & hold, drawdown, diagnostics, trade/action logs, CSV export, strategy and fill-model selectors.
-- **Parameter-sweep heatmap** tab and `sweep_grid()` for two-parameter grids (Sharpe, total return or max drawdown).
-- **`backtesting/pipeline.py`:** `run_pipeline()` is the single path from prices to results; `main.py` and the dashboard both use it.
-- **Next-open fill model** in the engine (`run_backtest(..., fill="next_open")`); the default stays `"close"`.
-- **Trend filter strategy** (`strategies/trend_filter.py`): long-only 50/100/200-day vote with optional volatility targeting.
-- **Robustness tooling** (`portfolio/robustness.py`, `research/robustness.py`): ~20-year multi-asset comparison, cost stress, bootstrap Sharpe CI, random-timing luck test, paired Sharpe-difference test, diversified-portfolio tables.
-- **Live paper-trading signals** (`live/signals_today.py`), logging to `results/signals_log.csv`.
-- **Tests** (`tests/test_pipeline.py`, `tests/test_robustness.py`) and a GitHub Actions workflow that runs them.
-- **Documentation:** rewritten README, `documentation/USAGE.md`, `documentation/METHODOLOGY.md`, `documentation/PAPER_TRADING.md`, `documentation/ROADMAP.md`, PR template.
+- Lookback sensitivity study (`research/lookback_sensitivity.py`): sweeps the trend filter's moving-average window (50 to 300 days) with next-open fills and costs, per ticker and as an equal-weight portfolio, to check that 200 days is not a lucky parameter.
+- Price data validation (`data/validate.py`, applied inside `download_prices`): drops rows with missing or non-positive high/low/close, replaces zero or missing opens with that day's close, and drops price spikes that revert within 5 trading days. Persistent large moves (possible unadjusted splits) and odd ranges are reported but kept. Messages are printed as `[data] TICKER: ...`.
+- Drawdown luck test: `random_timing_test()` now also returns `actual_max_dd`, `median_random_max_dd` and `p_drawdown`, and `research.robustness` prints `drawdown_p<0.10`, `median_max_dd` and `median_random_dd` per variant, so the claim "smaller drawdowns" is tested against random timing as well as the Sharpe claim.
+- Cash yield (`CASH_RATE` in `config.py`, `cash_rate=` in `run_backtest` / `run_pipeline` / `sweep_grid`, a dashboard sidebar box, and `--cash-rate` in `research.robustness`): the uninvested part of the portfolio earns a flat annual yield. The default `0.0` leaves all existing results unchanged. Sharpe, the luck tests and the sweep heatmap are reported in excess of the cash rate whenever one is set, so idle cash can't inflate them.
+- Web dashboard (`dashboard.py`, Streamlit + Plotly): candlestick chart with buy/sell markers and regime shading, equity vs buy & hold, drawdown, diagnostics, trade/action logs, CSV export, strategy and fill-model selectors.
+- Parameter-sweep heatmap tab and `sweep_grid()` for two-parameter grids (Sharpe, total return or max drawdown).
+- `backtesting/pipeline.py`: `run_pipeline()` is the single path from prices to results; `main.py` and the dashboard both use it.
+- Next-open fill model in the engine (`run_backtest(..., fill="next_open")`); the default stays `"close"`.
+- Trend filter strategy (`strategies/trend_filter.py`): long-only 50/100/200-day vote with optional volatility targeting.
+- Robustness tooling (`portfolio/robustness.py`, `research/robustness.py`): ~20-year multi-asset comparison, cost stress, bootstrap Sharpe CI, random-timing luck test, paired Sharpe-difference test, diversified-portfolio tables.
+- Live paper-trading signals (`live/signals_today.py`), logging to `results/signals_log.csv`.
+- Tests (`tests/test_pipeline.py`, `tests/test_robustness.py`) and a GitHub Actions workflow that runs them.
+- Documentation: rewritten README, `documentation/USAGE.md`, `documentation/METHODOLOGY.md`, `documentation/PAPER_TRADING.md`, `documentation/ROADMAP.md`, PR template.
 - `requirements-dev.txt` (adds pytest).
 
 ### Changed
-- **Behaviour change:** `signals` now takes its basket and volatility target from `config.py` (default vol target 0.10) instead of "no vol target unless `--vol-target` is passed". Use `--vol-target 0` to turn it off.
-- The dashboard opens on the live tabs and no longer runs every backtest on load; the research tabs fill after pressing **Run backtest**. The `st.stop()` that blocked the page when there were no results is gone.
+
+- Behaviour change: `signals` now takes its basket and volatility target from `config.py` (default vol target 0.10) instead of "no vol target unless `--vol-target` is passed". Use `--vol-target 0` to turn it off.
+- The dashboard opens on the live tabs and no longer runs every backtest on load; the research tabs fill after pressing Run backtest. The `st.stop()` that blocked the page when there were no results is gone.
 - `live.signals_today` flags `changed` only when a weight moves by more than 1 percentage point (`--min-change`), so vol-target drift is not reported as a change.
 - `research.robustness` skips, and says so, any ticker/variant whose equity curve is not finite.
-- `sharpe_ratio()` and `summary()` accept an optional annual risk-free rate `rf` (default `0.0`). `random_timing_test()` accepts `cash_rate`.
+- `sharpe_ratio()` and `summary()` accept an optional annual risk-free rate `rf` (default 0.0). `random_timing_test()` accepts `cash_rate`.
 - `main.py` now calls `run_pipeline()`; console output is unchanged.
 - `requirements.txt` rewritten and commented.
 - `CONTRIBUTING.md` updated with development setup and evidence expected for new strategies.
 
 ### Fixed
+
 - The data validator now catches bad price windows of up to 5 trading days, not only one-day spikes (found when three Indian ETFs all showed a bad window around 2019-12-19 to 2019-12-23). `research.robustness` also prints each ticker's data coverage and warns when a period is only partly covered.
-- `live.signals_today` failed on its **third** run: the second run appended rows with two extra columns under a 7-column header, which broke reading the log. The log now always has the same 7 columns (`live/log.py`), and older, already-malformed logs are still read correctly.
+- `live.signals_today` failed on its third run: the second run appended rows with two extra columns under a 7-column header, which broke reading the log. The log now always has the same 7 columns (`live/log.py`), and older, already-malformed logs are still read correctly.
 
 ### Removed
+
 - Unused dependencies `scipy`, `statsmodels` and `sqlalchemy` from `requirements.txt` (nothing imported them).
 
 ### Findings
-- The original regime-gated strategy showed no edge on honest tests, and shorting lost money in every test. A diversified trend-filter portfolio works as drawdown control. Details in [documentation/METHODOLOGY.md](documentation/METHODOLOGY.md).
+
+- The original regime-gated strategy showed no edge on honest tests, and shorting lost money in every test. A diversified trend-filter portfolio works as drawdown control. Details in `documentation/METHODOLOGY.md`.

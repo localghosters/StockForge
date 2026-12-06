@@ -29,6 +29,7 @@ MODULES = {
     "robustness": ("research.robustness", "20-year multi-asset study with honest fills, costs and luck tests"),
     "lookback": ("research.lookback_sensitivity", "is the moving-average window a lucky choice?"),
     "walkforward": ("research.walk_forward", "re-choose the window each year from past data only, score it on the next year"),
+    "scorecard": ("research.scorecard", "grade a strategy on a US stock list with six pass or fail checks"),
 }
 HELP = f"""StockForge {__version__}: research-backed trend-following signals, a paper tracker and a dashboard.
 
@@ -43,6 +44,7 @@ research
   backtest     {MODULES['backtest'][1]}
   robustness   {MODULES['robustness'][1]}
   lookback     {MODULES['lookback'][1]}
+  scorecard    {MODULES['scorecard'][1]}
   walkforward  {MODULES['walkforward'][1]}
 
 setup

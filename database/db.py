@@ -22,6 +22,26 @@ def create_tables():
                 PRIMARY KEY (ticker, date)
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS scorecard_runs (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_time        TEXT NOT NULL,
+                strategy        TEXT NOT NULL,
+                universe        TEXT NOT NULL,
+                start_date      TEXT NOT NULL,
+                stocks          INTEGER,
+                fee_rate        REAL,
+                sharpe          REAL,
+                sharpe_low      REAL,
+                trades          INTEGER,
+                random_p        REAL,
+                years_good      INTEGER,
+                years_total     INTEGER,
+                stressed_sharpe REAL,
+                passed          INTEGER,
+                checks_total    INTEGER
+            )
+        """)
 
 
 def save_prices(ticker, df):
@@ -53,3 +73,31 @@ def load_prices(ticker, start=None):
             query, conn, params=params,
             parse_dates=["date"], index_col="date",
         )
+
+
+def save_scorecard_run(result):
+    v = result["values"]
+    with get_connection() as conn:
+        conn.execute(
+            """INSERT INTO scorecard_runs
+               (run_time, strategy, universe, start_date, stocks, fee_rate, sharpe,
+                sharpe_low, trades, random_p, years_good, years_total,
+                stressed_sharpe, passed, checks_total)
+               VALUES (datetime('now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (result["strategy"], result["universe"], str(result["start"]),
+             result["stocks"], result["fee"], v["sharpe"], v["sharpe_low"],
+             v["trades"], v["random_p"], v["years_good"], v["years_total"],
+             v["stressed_sharpe"], result["passed"], result["total"]),
+        )
+
+
+def load_scorecard_runs(limit=50):
+    query = """
+        SELECT run_time, strategy, universe, start_date, stocks, sharpe,
+               sharpe_low, trades, random_p, passed, checks_total
+        FROM scorecard_runs
+        ORDER BY id DESC
+        LIMIT ?
+    """
+    with get_connection() as conn:
+        return pd.read_sql_query(query, conn, params=[limit])
