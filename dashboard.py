@@ -20,6 +20,7 @@ from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
 from live.signals_today import build_signals, log_signals
 from live.track import run_tracker
+from visualisation.scorecard_tab import render_scorecard_tab
 from stockforge import __version__
 
 st.set_page_config(page_title="StockForge", page_icon="📈", layout="wide")
@@ -186,8 +187,8 @@ if run:
 out = st.session_state.get("out", {})
 NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-tab_today, tab_paper, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
-    ["Today's signals", "Paper tracking", "Overview", "Ticker detail", "Trades & export", "Parameter sweep"])
+tab_today, tab_paper, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
+    ["Today's signals", "Paper tracking", "Scorecard", "Overview", "Ticker detail", "Trades & export", "Parameter sweep"])
 
 with tab_today:
     st.subheader("Today's target weights")
@@ -377,3 +378,6 @@ with tab_sweep:
             fig.update_layout(height=450, title=f"{st_t}: {st_metric}",
                               xaxis_title=grid.columns.name, yaxis_title=grid.index.name)
             st.plotly_chart(fig, use_container_width=True)
+
+with tab_card:
+    render_scorecard_tab(eval_start, fee, borrow, adx_trend, adx_range, vol_cap)

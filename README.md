@@ -2,7 +2,7 @@
 
 An open-source Python **backtesting and research framework** for stock and ETF strategies:
 daily data from Yahoo Finance, a small and readable backtest engine, honest-testing tools
-(next-open fills, cost stress, luck tests), an interactive web dashboard, and a daily
+(next-open fills, cost stress, luck tests), a strategy scorecard, an interactive web dashboard, and a daily
 paper-trading signal generator.
 
 > **Status: under development.** StockForge is a research tool, not a money machine. See
@@ -44,6 +44,7 @@ paper-trading signal generator.
 - **Diagnostics:** trade log, action log, trade statistics, regime table, per-strategy contribution, year-by-year table.
 - **Web dashboard (Streamlit + Plotly):** candlestick chart with buy/sell markers and regime shading, equity vs buy & hold, drawdown, diagnostics, CSV export, and a parameter-sweep heatmap.
 - **Robustness tools:** 20-year multi-asset comparison, cost sensitivity, bootstrap Sharpe confidence intervals, a random-timing luck test, and a paired Sharpe-difference test against buy & hold.
+- **Scorecard:** `python stockforge.py scorecard` grades a strategy on a list of US stocks with six pass or fail checks (out of sample Sharpe, Sharpe confidence range, trade count, random timing, winning years, doubled costs) and prints one verdict. The dashboard has a Scorecard tab that does the same and saves every run to the database.
 - **Live signals (paper trading):** `live/signals_today.py` prints and logs next-session target weights for a trend-following basket. It places no orders.
 - **Tests and CI:** pytest suite run on every push, plus secret scanning workflows.
 
@@ -97,7 +98,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 | What | Command | Notes |
 |---|---|---|
-| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
+| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `scorecard`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
 | CLI backtest | `python main.py` | Downloads data, saves it to SQLite, prints diagnostics per ticker, opens charts if `SHOW_CHARTS = True`. |
 | Web dashboard | `python stockforge.py dashboard` | Live signals and the paper tracker first; backtests, diagnostics and the parameter sweep on the research tabs. |
 | Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
@@ -105,6 +106,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 | Paper tracker | `python stockforge.py track` | Your logged signals vs buy & hold, with next-open timing and fees. Needs a few signal runs first. |
 | Lookback sensitivity | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Sweeps the trend filter's moving-average window to check that 200 days isn't a lucky choice. Needs network. |
 | Walk-forward test | `python -m research.walk_forward [TICKERS...] [--cash-rate R]` | Re-chooses the moving-average window every year using only past data and scores it on the next year, next to fixed windows and buy & hold. Needs network. |
+| Strategy scorecard | `python stockforge.py scorecard [--strategy NAME] [--universe us_small] [--start DATE]` | Grades a strategy on a US stock list with six pass or fail checks (out of sample, equal weight, next-open fills). `--strategy`: any name in `strategies/registry.py`, for example `regime_long`, `trend_filter`, `sma200` or `buy_and_hold`. `--universe`: `us_small` (25 stocks), `us_large` (about 90) or `config`. Downloads missing data on the first run. |
 | Compare strategy variants | `python -m research.compare_variants` | Reads prices from the local database, so run `main.py` first. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Parameter variants scored on a tune period and a check period. Needs the database too. |
 | Long vs short run | `python -m research.long_vs_short` | Same flow as `main.py`, for comparing long-only against long+short. |
@@ -120,6 +122,7 @@ Tabs:
 2. **Ticker detail:** candlestick with buy/sell markers and optional regime shading, equity vs buy & hold, drawdown, strategy contribution, trade stats, regime table, year by year.
 3. **Trades & export:** trade log, action log, by-side breakdown, CSV downloads.
 4. **Parameter sweep:** heatmap of any two parameters against Sharpe, total return or max drawdown (max 150 cells). Sweeping on the scored period and picking the best cell is overfitting; tune on earlier data, then check on later data.
+5. **Scorecard:** grade one or more strategies on a US stock list with the six checks, compare them in one table, and see past runs saved in the database.
 
 ### Live signals
 
@@ -161,7 +164,7 @@ All settings live in `config.py`.
 
 ```
 StockForge/
-├── stockforge.py                # one command: signals, track, dashboard, doctor, research
+├── stockforge.py                # one command: signals, track, dashboard, scorecard, doctor, research
 ├── main.py                      # original CLI backtest
 ├── dashboard.py                 # Streamlit web dashboard
 ├── config.py                    # all settings
@@ -170,6 +173,7 @@ StockForge/
 │
 ├── data/fetch.py                # yfinance download (adjusted OHLCV)
 ├── data/validate.py             # repairs/flags bad rows (zero opens, short price spikes)
+├── data/universe.py             # US stock lists for the scorecard (us_small, us_large)
 ├── database/db.py               # SQLite cache: create_tables, save_prices, load_prices
 │
 ├── strategies/
@@ -189,10 +193,11 @@ StockForge/
 │   ├── metrics.py               # total/annual return, Sharpe, max drawdown, summary
 │   ├── diagnostics.py           # trade/action logs, trade stats, regime table, yearly table
 │   ├── robustness.py            # bootstrap Sharpe CI, random-timing test, paired Sharpe test
-│   └── walkforward.py            # walk-forward: choose on the past, score on the future
+│   ├── walkforward.py           # walk-forward: choose on the past, score on the future
+│   └── scorecard.py             # six pass/fail checks and the report
 │
 ├── visualisation/plots.py       # matplotlib overview and detail charts (CLI)
-├── research/                    # study scripts (robustness, compare_variants, ...)
+├── research/                    # study scripts (robustness, scorecard, compare_variants, ...)
 ├── live/signals_today.py        # daily paper-trading signals
 ├── live/log.py                  # signal-log reading/writing
 ├── live/track.py                # paper-trading tracker vs buy & hold
@@ -238,6 +243,19 @@ StockForge/
 - `random_timing_test`: keeps your exposure and trade count but shifts positions to random dates. If real timing adds nothing, the actual Sharpe lands inside the shifted distribution (high p-value).
 - `sharpe_diff_ci`: paired bootstrap of Sharpe(strategy) − Sharpe(buy & hold). If the interval includes 0, the difference is indistinguishable from noise.
 
+**Scorecard** (`portfolio/scorecard.py`, run by `research/scorecard.py`). Runs one strategy on a list of US stocks from `--start` (default `EVAL_START`), gives each stock an equal share of the account, uses next-open fills, and grades the combined result with six checks. All six must pass for the verdict QUALIFIES:
+
+| Check | Needed |
+|---|---|
+| Sharpe ratio | at least 1.0 (the goal is 1.2) |
+| Sharpe low estimate (bootstrap, 95%) | above 0 |
+| Number of trades | at least 100 |
+| Random timing p | below 0.05 |
+| Winning years | at least two thirds |
+| Sharpe with doubled costs | above 0 |
+
+Buy & hold Sharpe, worst fall and yearly return are printed next to the strategy for comparison but are not graded. New strategies are added with one function and two dictionary lines in `strategies/registry.py`.
+
 ---
 
 ## What the research found so far
@@ -263,6 +281,7 @@ What this says:
 6. **On the Nifty alone** (`^NSEI`, 2007–now, 5.88% cash) the pattern repeats: Sharpe indistinguishable from buy & hold, and the worst drawdown beats random timing (p ≤ 0.016). In 2007–14, which includes 2008, buy & hold fell about −60% against roughly −15% for the 200-day and 50/100/200 filters. It is one series dominated by one crash, so treat it as supporting evidence, not proof.
 7. **200 days is not a lucky window.** Across windows from 100 to 250 days the diversified portfolio's Sharpe stays between 0.49 and 0.74 and its worst drawdown between −8% and −13% (buy & hold: −42% and −21%). Short windows (50 days) do worse because of whipsaw and costs. Don't retune to the best-looking window of a sweep.
 8. **Walk-forward (out-of-sample) test:** re-choosing the window every year from past data only gave a Sharpe indistinguishable from both the fixed 200-day window and buy & hold (every paired interval includes 0), with about half of buy & hold's drawdown (about −10% vs −21%) and a lower return (8–10% vs 11.5% a year, 2013–2026). Tuning adds nothing provable; the benefit is the trend filter itself.
+9. **Scorecard baseline.** The original regime-gated long-only strategy on 25 large US stocks (from 2023, equal weight, next-open fills, 10 bps costs) scored a Sharpe of 1.23 and passed 5 of 6 checks, but failed the random timing test (p = 0.70): random dates did as well in 70% of tries. The Sharpe comes from market exposure in a strong bull market, not from timing skill. It returned 5.9% a year against 26.6% for buy & hold, with a worst fall of −7.0% against −18.8%. A high Sharpe alone proves nothing, which is why the scorecard has six checks.
 
 ---
 
@@ -273,7 +292,8 @@ What this says:
 - **Data quality:** prices come from Yahoo Finance, which sometimes returns zero opens or short runs of bad prices. `data/validate.py` repairs the unambiguous cases and reports the rest (`[data] ...` lines), but it can't catch everything, for example an unadjusted split. Sanity-check the buy & hold numbers for any new ticker.
 - **The paper tracker is a simulation:** it assumes you trade exactly at the quoted next open and rebalance daily to the logged weights. Real fills, spreads, minimum order sizes and days you skip will differ.
 - **Daily bars only;** fills assume your order executes at the open (or close) price.
-- **Survivorship and hindsight bias in the default universe:** the default tickers are well-known winners. Index/asset-class ETFs are the more honest test set.
+- **Survivorship and hindsight bias in the default universe:** the default tickers are well-known winners. Index/asset-class ETFs are the more honest test set. The scorecard's stock lists (`data/universe.py`) are today's large companies, so they carry the same bias.
+- **Scorecard:** out of sample only means something if the strategy settings were chosen before looking at that period. Its random timing check approximates returns with close-to-close moves, applied equally to the real and the random versions. It grades an equal-weight mix of stocks and has no portfolio-level position sizing yet.
 - **`^NSEI` is an index, not tradable.** India-listed ETFs (e.g. NIFTYBEES.NS, GOLDBEES.NS) have shorter histories and different costs.
 - **Shorting:** retail investors generally can't hold overnight short positions in Indian cash equities; the long+short results are illustrative only.
 - **Taxes and currency** (including buying US ETFs from India) are not modelled. Check the current rules with a tax professional.
@@ -289,7 +309,7 @@ What this says:
 |---|---|---|
 | [yfinance](https://github.com/ranaroussi/yfinance) | Downloading daily price data | `data/fetch.py` |
 | [pandas](https://github.com/pandas-dev/pandas) | Data handling and all backtest maths | everywhere |
-| [numpy](https://github.com/numpy/numpy) | Numerics, bootstrap and luck tests | strategies, `portfolio/robustness.py` |
+| [numpy](https://github.com/numpy/numpy) | Numerics, bootstrap and luck tests | strategies, `portfolio/robustness.py`, `portfolio/scorecard.py` |
 | [matplotlib](https://github.com/matplotlib/matplotlib) | Charts from the CLI | `visualisation/plots.py`, `main.py` |
 | [streamlit](https://github.com/streamlit/streamlit) | Web dashboard | `dashboard.py` |
 | [plotly](https://github.com/plotly/plotly.py) | Interactive dashboard charts | `dashboard.py` |
@@ -324,7 +344,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The suite covers the engine (including both fill models), the pipeline and parameter sweeps, the trend filter, and the robustness statistics. GitHub Actions runs:
+The suite covers the engine (including both fill models), the pipeline and parameter sweeps, the trend filter, the robustness statistics, and the scorecard helpers. GitHub Actions runs:
 
 - **Tests:** `pytest` on every push and pull request (Python 3.12 and the newest 3.x; installs only pandas, numpy and pytest).
 - **SecretShield:** secret scanning on every push and pull request, plus a weekly scheduled scan (Sundays, 00:00 UTC).
@@ -333,7 +353,7 @@ The suite covers the engine (including both fill models), the pipeline and param
 
 ## Contributing
 
-Contributions of strategies, indicators, metrics, data handling, visualisations, tests and docs are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. For larger changes, especially new strategies, open an issue to discuss it before doing significant work. If you add a strategy, evaluate it with `research.robustness` rather than a single-ticker chart.
+Contributions of strategies, indicators, metrics, data handling, visualisations, tests and docs are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. For larger changes, especially new strategies, open an issue to discuss it before doing significant work. If you add a strategy, evaluate it with `research.robustness` and the scorecard rather than a single-ticker chart.
 
 ---
 
