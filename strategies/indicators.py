@@ -37,6 +37,22 @@ def vol_rank(close, window=20, lookback=252):
     vol = close.pct_change().rolling(window).std()
     return vol.rolling(lookback).rank(pct=True)
 
+
+def atr(df, window=14):
+    """Average true range: Wilder-style EWMA of true_range, same smoothing as adx()."""
+    return true_range(df).ewm(alpha=1 / window, adjust=False).mean()
+
+
+def macd(close, fast=12, slow=26, signal_window=9):
+    """MACD line and its signal line (EWMA of the MACD line).
+
+    Returns a (macd_line, signal_line) tuple of Series; the histogram is
+    macd_line - signal_line. The conventional 12/26/9 windows are the
+    defaults, chosen in advance rather than fitted.
+    """
+    line = close.ewm(span=fast, adjust=False).mean() - close.ewm(span=slow, adjust=False).mean()
+    return line, line.ewm(span=signal_window, adjust=False).mean()
+
 def hold_state(long_in, long_out, short_in, short_out):
     pos = 0
     states = []

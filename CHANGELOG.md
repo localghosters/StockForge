@@ -4,6 +4,10 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+### Added
+
+- Filtered SMA crossover (`strategies/sma_crossover.py`): the raw 20/50 crossover gains optional entry filters (ADX trend strength, ATR-based separation of the two averages, RSI(14), MACD and volume confirmation; exits stay unfiltered), new `atr()` and `macd()` indicators, `SMA_ADX_MIN` / `SMA_MIN_GAP_ATR` in `config.py`, and two registry entries (`sma_crossover` raw baseline, `sma_crossover_filtered`) usable with the scorecard. `generate_signals()` keeps its original raw behaviour by default. Synthetic-data tests only; no real-data edge is claimed.
+
 ## [2.0.0] - 2026-12-11
 
 Second major release. Theme: make the product match the evidence and make it usable day to day. Nothing existing breaks: new options default to off or to the previous behaviour. Also merges the scorecard, strategy registry and contributors workflow added by another contributor.
