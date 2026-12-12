@@ -8,12 +8,13 @@ LUCK_P = 0.05
 MIN_GOOD_YEARS = 2 / 3
 
 
-def sharpe(returns):
+def sharpe(returns, rf=0.0):
+    """Annualised Sharpe; rf is an annual cash rate subtracted from the daily returns (default: none)."""
     x = np.asarray(returns, dtype=float)
     x = x[~np.isnan(x)]
     if len(x) < 2 or x.std() == 0:
         return 0.0
-    return x.mean() / x.std() * np.sqrt(252)
+    return (x.mean() - rf / 252) / x.std() * np.sqrt(252)
 
 
 def max_drawdown_from_returns(returns):
@@ -27,7 +28,7 @@ def count_entries(position):
     return int(started.sum())
 
 
-def bootstrap_interval(returns, n=1000, block=20, seed=1):
+def bootstrap_interval(returns, n=1000, block=20, seed=1, rf=0.0):
     rng = np.random.default_rng(seed)
     x = np.asarray(returns, dtype=float)
     x = x[~np.isnan(x)]
@@ -39,34 +40,35 @@ def bootstrap_interval(returns, n=1000, block=20, seed=1):
     for _ in range(n):
         starts = rng.integers(0, size - block + 1, pieces)
         sample = np.concatenate([x[s:s + block] for s in starts])[:size]
-        values.append(sharpe(sample))
+        values.append(sharpe(sample, rf))
     low, high = np.percentile(values, [2.5, 97.5])
     return (low, high)
 
 
-def simple_returns(position, asset_return, fee_rate):
+def simple_returns(position, asset_return, fee_rate, cash_rate=0.0):
     turnover = position.diff().abs().fillna(0)
-    return position * asset_return.fillna(0) - turnover * fee_rate
+    cash = (1 - position.abs()).clip(lower=0) * cash_rate / 252
+    return position * asset_return.fillna(0) - turnover * fee_rate + cash
 
 
-def portfolio_sharpe(parts, fee_rate, rolls=None):
+def portfolio_sharpe(parts, fee_rate, rolls=None, cash_rate=0.0):
     series = []
     for i, (position, asset_return) in enumerate(parts):
         p = position
         if rolls is not None:
             p = pd.Series(np.roll(position.to_numpy(), rolls[i]), index=position.index)
-        series.append(simple_returns(p, asset_return, fee_rate))
+        series.append(simple_returns(p, asset_return, fee_rate, cash_rate))
     combined = pd.concat(series, axis=1).mean(axis=1)
-    return sharpe(combined)
+    return sharpe(combined, cash_rate)
 
 
-def random_timing_p(parts, fee_rate, n=300, seed=7):
+def random_timing_p(parts, fee_rate, n=300, seed=7, cash_rate=0.0):
     rng = np.random.default_rng(seed)
-    real = portfolio_sharpe(parts, fee_rate)
+    real = portfolio_sharpe(parts, fee_rate, cash_rate=cash_rate)
     as_good = 0
     for _ in range(n):
         rolls = [int(rng.integers(20, max(21, len(pos) - 20))) for pos, _ in parts]
-        if portfolio_sharpe(parts, fee_rate, rolls) >= real:
+        if portfolio_sharpe(parts, fee_rate, rolls, cash_rate) >= real:
             as_good += 1
     return as_good / n
 
@@ -80,12 +82,13 @@ def yearly_hits(returns):
     return good, total
 
 
-def grade(net, bench, entries, stressed, parts, fee_rate):
-    s = sharpe(net)
-    low, _ = bootstrap_interval(net)
-    p = random_timing_p(parts, fee_rate)
+def grade(net, bench, entries, stressed, parts, fee_rate, cash_rate=0.0):
+    """Grade a strategy. With cash_rate > 0 every Sharpe here is in excess of it."""
+    s = sharpe(net, cash_rate)
+    low, _ = bootstrap_interval(net, rf=cash_rate)
+    p = random_timing_p(parts, fee_rate, cash_rate=cash_rate)
     good, total = yearly_hits(net)
-    stress = sharpe(stressed)
+    stress = sharpe(stressed, cash_rate)
 
     checks = [
         ("Sharpe ratio", f"{s:.2f}", f"at least {TARGET_SHARPE}", s >= TARGET_SHARPE),
@@ -103,7 +106,7 @@ def grade(net, bench, entries, stressed, parts, fee_rate):
         "years_good": int(good),
         "years_total": int(total),
         "stressed_sharpe": float(stress),
-        "bh_sharpe": float(sharpe(bench)),
+        "bh_sharpe": float(sharpe(bench, cash_rate)),
         "strategy_drawdown": float(max_drawdown_from_returns(net)),
         "bh_drawdown": float(max_drawdown_from_returns(bench)),
         "strategy_annual": float(net.mean() * 252),

@@ -108,7 +108,7 @@ def test_script_runs_end_to_end_and_reports_every_section():
             code = mod.main(["AAA", "BBB"], cash_rate=0.03)
         text = buf.getvalue()
         assert code == 0
-        for needle in ("WINDOW CHOSEN EACH PERIOD", "OUT-OF-SAMPLE COMPARISON", "walk-forward (re-chosen)",
+        for needle in ("RULE CHOSEN EACH PERIOD", "OUT-OF-SAMPLE COMPARISON", "walk-forward (re-chosen)",
                        "fixed 200-day", "buy & hold", "PAIRED BOOTSTRAP", "times chosen"):
             assert needle in text, needle
     finally:
@@ -123,5 +123,31 @@ def test_script_reports_when_history_is_too_short():
         with contextlib.redirect_stdout(buf):
             code = mod.main(["AAA"], min_train_years=8)
         assert code == 1 and "not enough history" in buf.getvalue()
+    finally:
+        _restore(saved)
+
+
+def test_vote_mode_runs_end_to_end_and_includes_the_live_rule():
+    mod, saved = _import_script()
+    try:
+        mod.download_prices = lambda t, s, e=None: _fake_prices(sum(map(ord, t)))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = mod.main(["AAA", "BBB"], cash_rate=0.03, rule="vote")
+        text = buf.getvalue()
+        assert code == 0 and "rule family: vote" in text and "12 candidates" in text
+        for needle in ("fixed 50/100/200 vt10", "fixed 50/100/200 no vt", "RULE CHOSEN EACH PERIOD",
+                       "walk-forward minus", "buy & hold"):
+            assert needle in text, needle
+    finally:
+        _restore(saved)
+
+
+def test_vote_candidates_are_the_documented_twelve_and_the_live_rule_matches_the_config():
+    mod, saved = _import_script()
+    try:
+        cands = mod.vote_candidates()
+        assert len(cands) == 12 and mod.LIVE_LABEL in cands
+        assert mod.LIVE_LABEL == "50/100/200 vt" + str(int(round(__import__("config").LIVE_VOL_TARGET * 100)))
     finally:
         _restore(saved)

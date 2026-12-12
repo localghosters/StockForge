@@ -37,3 +37,4 @@ DETAIL_TICKERS = ["AAPL"]
 LIVE_TICKERS = ["SPY", "QQQ", "EFA", "TLT", "GLD"]
 LIVE_VOL_TARGET = 0.10      # annual volatility target for each asset; 0 or None turns it off
 LIVE_FEE_RATE = 0.001       # cost per unit traded, used by the paper tracker
+LIVE_BAND = 0.0            # rebalance band for the live signals (0 = off); run research.band_study before changing

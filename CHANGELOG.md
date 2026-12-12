@@ -4,8 +4,20 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-11
+
+Second major release. Theme: make the product match the evidence and make it usable day to day. Nothing existing breaks: new options default to off or to the previous behaviour. Also merges the scorecard, strategy registry and contributors workflow added by another contributor.
+
 ### Added
 
+- Rebalance helper (`live/rebalance.py`, `python stockforge.py rebalance`): turns the latest logged targets into amounts and whole-share trades for your capital and holdings, skips trades below a minimum size, estimates the cost, warns about stale prices and unknown holdings. Reads the signal log (no network) and places no orders.
+- Rebalance band: `band` option in `strategies/trend_filter.py` (hysteresis; a full exit is never held back), `LIVE_BAND` in `config.py` (default 0, off), `--band` on `signals`, applied relative to the last logged signal (`apply_live_band`).
+- Band study (`research/band_study.py`, `python stockforge.py bandstudy`): sweeps band widths for the live rule at 10 and 30 bps and reports return, Sharpe, drawdown, exposure, turnover and trade days per year.
+- Walk-forward `--rule vote`: re-chooses among 12 trend-vote rules each year (four lookback sets, three volatility-target settings), compared with the live rule, a no-target vote and buy & hold.
+- Dashboard (Today's signals tab): a rebalance band box and a position-sizing section (portfolio value and optional holdings to amounts and share counts).
+- Scorecard: `--cash-rate` (every Sharpe in excess of cash, buy & hold included), a `live_rule` strategy that mirrors `config.py`, an `etf_assets` stock list (SPY, QQQ, EFA, TLT, GLD), and honesty caveats in the command output and the dashboard tab.
+- `live/log.py`: `read_previous_signals` and `read_latest`.
+- Documentation: the scorecard, band, rebalance and walk-forward vote sections in `documentation/USAGE.md`, `documentation/METHODOLOGY.md` and `documentation/PAPER_TRADING.md`.
 - Scorecard (`research/scorecard.py`, `python stockforge.py scorecard`, logic in `portfolio/scorecard.py`): grades a strategy on a US stock list with six pass or fail checks (out of sample Sharpe, Sharpe confidence range, trade count, random timing test, winning years, doubled costs) and prints one verdict. Equal weight across stocks, next open fills, fee from `config.py`. Buy & hold figures are printed for comparison but not graded.
 - US stock lists (`data/universe.py`): `us_small` (25 large companies) and `us_large` (about 90).
 - Tests for the scorecard helpers (`tests/test_scorecard.py`).
@@ -21,6 +33,9 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Changed
 
+- `research/robustness.py` builds its five variants from `strategies/registry.py` instead of its own copies (output verified identical on identical data).
+- The `scorecard` command returns an exit code, and the dashboard's scorecard tab uses the sidebar cash yield.
+- Version 2.0.0.
 - The README now documents the scorecard (features, usage table, project structure, how it works, limitations).
 - The research log and README now record the first real-data walk-forward results (re-tuning adds nothing provable; drawdown advantage holds out of sample).
 - CI runs on Python 3.12 and the newest 3.x with read-only permissions, and smoke-tests `stockforge.py --version`.

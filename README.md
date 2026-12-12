@@ -46,6 +46,7 @@ paper-trading signal generator.
 - **Robustness tools:** 20-year multi-asset comparison, cost sensitivity, bootstrap Sharpe confidence intervals, a random-timing luck test, and a paired Sharpe-difference test against buy & hold.
 - **Scorecard:** `python stockforge.py scorecard` grades a strategy on a list of US stocks with six pass or fail checks (out of sample Sharpe, Sharpe confidence range, trade count, random timing, winning years, doubled costs) and prints one verdict. The dashboard has a Scorecard tab that does the same and saves every run to the database.
 - **Live signals (paper trading):** `live/signals_today.py` prints and logs next-session target weights for a trend-following basket. It places no orders.
+- **Position sizing and a rebalance band:** `python stockforge.py rebalance --capital N [--holdings file]` turns the latest targets into amounts and whole-share trades for your capital and holdings (no orders are placed). An optional band (`LIVE_BAND`, tested by `research.band_study`) stops tiny daily trades.
 - **Tests and CI:** pytest suite run on every push, plus secret scanning workflows.
 
 ---
@@ -83,11 +84,13 @@ Once installed, the live product is a few commands:
 python stockforge.py doctor       # once: check the installation (add --online to test data access)
 python stockforge.py signals      # every day AFTER the market closes: today's target weights
 python stockforge.py track        # any time: your paper portfolio vs equal-weight buy & hold
+python stockforge.py rebalance --capital 1000000   # what to trade for your capital (add --holdings file.csv)
 python stockforge.py dashboard    # the same things in a web app, plus all the research tools
 ```
 
 - **`signals`** downloads recent prices for the basket in `config.py` (`LIVE_TICKERS`), applies the long-only trend filter (the share of the 50/100/200-day averages the price is above, with an optional volatility target) and prints each asset's target weight. The rest is cash. It logs every run to `results/signals_log.csv` and places no orders.
 - **`track`** follows that log with realistic timing (weights decided at a close take effect at the next open and every change pays the fee) and compares the result with buy & hold of the same assets. It tells you plainly when there are too few days to judge.
+- **`rebalance`** turns the latest logged targets into amounts and whole-share trades for your capital and holdings, skips trades smaller than 0.5% of capital, and estimates the cost. It reads the signal log (no network) and places no orders.
 - **What to expect**, based on the research below: smaller drawdowns than buy & hold and a similar or lower return. It is insurance with a premium, not a way to beat the market. Paper trade for months before considering real money, and read [documentation/PAPER_TRADING.md](documentation/PAPER_TRADING.md).
 
 ---
@@ -98,15 +101,17 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 | What | Command | Notes |
 |---|---|---|
-| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `scorecard`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
+| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `rebalance`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `scorecard`, `bandstudy`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
 | CLI backtest | `python main.py` | Downloads data, saves it to SQLite, prints diagnostics per ticker, opens charts if `SHOW_CHARTS = True`. |
 | Web dashboard | `python stockforge.py dashboard` | Live signals and the paper tracker first; backtests, diagnostics and the parameter sweep on the research tabs. |
 | Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
 | Daily signals | `python stockforge.py signals` | Run once a day **after** the market closes. Basket and vol target come from `config.py`; options: tickers, `--vol-target`, `--no-log`. |
 | Paper tracker | `python stockforge.py track` | Your logged signals vs buy & hold, with next-open timing and fees. Needs a few signal runs first. |
 | Lookback sensitivity | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Sweeps the trend filter's moving-average window to check that 200 days isn't a lucky choice. Needs network. |
-| Walk-forward test | `python -m research.walk_forward [TICKERS...] [--cash-rate R]` | Re-chooses the moving-average window every year using only past data and scores it on the next year, next to fixed windows and buy & hold. Needs network. |
-| Strategy scorecard | `python stockforge.py scorecard [--strategy NAME] [--universe us_small] [--start DATE]` | Grades a strategy on a US stock list with six pass or fail checks (out of sample, equal weight, next-open fills). `--strategy`: any name in `strategies/registry.py`, for example `regime_long`, `trend_filter`, `sma200` or `buy_and_hold`. `--universe`: `us_small` (25 stocks), `us_large` (about 90) or `config`. Downloads missing data on the first run. |
+| Walk-forward test | `python -m research.walk_forward [TICKERS...] [--cash-rate R]` | Re-chooses the moving-average window (`--rule sma`) or the trend-vote rule that `signals` uses (`--rule vote`) every year using only past data and scores it on the next year, next to fixed windows and buy & hold. Needs network. |
+| Band study | `python stockforge.py bandstudy [TICKERS...] [--cash-rate R]` | Does a rebalance band cut trading without hurting results? Sweeps band widths for the live rule at 10 and 30 bps. Needs network. |
+| Rebalance plan | `python stockforge.py rebalance --capital N [--holdings file]` | Amounts and whole-share trades from the latest logged targets. No network, no orders. |
+| Strategy scorecard | `python stockforge.py scorecard [--strategy NAME] [--universe us_small|us_large|etf_assets] [--cash-rate R] [--start DATE]` | Grades a strategy on a US stock list with six pass or fail checks (out of sample, equal weight, next-open fills). `--strategy`: any name in `strategies/registry.py`, for example `regime_long`, `trend_filter`, `sma200` or `buy_and_hold`. `--universe`: `us_small` (25 stocks), `us_large` (about 90) or `config`. Downloads missing data on the first run. |
 | Compare strategy variants | `python -m research.compare_variants` | Reads prices from the local database, so run `main.py` first. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Parameter variants scored on a tune period and a check period. Needs the database too. |
 | Long vs short run | `python -m research.long_vs_short` | Same flow as `main.py`, for comparing long-only against long+short. |
@@ -151,6 +156,7 @@ All settings live in `config.py`.
 | `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD"]` | The live basket used by `stockforge.py signals`, `track` and the dashboard's live tabs. Change it to instruments you can trade, and run the robustness study on them first. |
 | `LIVE_VOL_TARGET` | `0.10` | Annual volatility target per asset for the live signals; `0` or `None` turns it off. |
 | `LIVE_FEE_RATE` | `0.001` | Cost per unit traded, used by the paper tracker. |
+| `LIVE_BAND` | `0.0` | Rebalance band for the live signals: keep last time's logged signal unless the new one moved by more than this (0 = off). Run `research.band_study` before changing it. |
 | `ADX_TREND` / `ADX_RANGE` | `25` / `20` | ADX thresholds for the TREND and RANGE regimes. |
 | `VOL_CAP` | `0.80` | Volatility percentile above which a day is labelled CRISIS (strategies off). |
 | `SHORT_WINDOW` / `LONG_WINDOW` | `20` / `50` | Windows for the legacy SMA crossover. |
@@ -173,7 +179,7 @@ StockForge/
 │
 ├── data/fetch.py                # yfinance download (adjusted OHLCV)
 ├── data/validate.py             # repairs/flags bad rows (zero opens, short price spikes)
-├── data/universe.py             # US stock lists for the scorecard (us_small, us_large)
+├── data/universe.py             # stock lists and the ETF basket for the scorecard (us_small, us_large, etf_assets)
 ├── database/db.py               # SQLite cache: create_tables, save_prices, load_prices
 │
 ├── strategies/
@@ -201,6 +207,7 @@ StockForge/
 ├── live/signals_today.py        # daily paper-trading signals
 ├── live/log.py                  # signal-log reading/writing
 ├── live/track.py                # paper-trading tracker vs buy & hold
+├── live/rebalance.py            # amounts and whole-share trades from the latest targets
 ├── tests/                       # pytest suite
 ├── archive/stockforge_v1/       # original TradingView Pine script and first Python version
 ├── images/                      # screenshots
@@ -244,6 +251,8 @@ StockForge/
 - `sharpe_diff_ci`: paired bootstrap of Sharpe(strategy) − Sharpe(buy & hold). If the interval includes 0, the difference is indistinguishable from noise.
 
 **Scorecard** (`portfolio/scorecard.py`, run by `research/scorecard.py`). Runs one strategy on a list of US stocks from `--start` (default `EVAL_START`), gives each stock an equal share of the account, uses next-open fills, and grades the combined result with six checks. All six must pass for the verdict QUALIFIES:
+
+**Band and rebalance** (`strategies/trend_filter.py`, `live/signals_today.py`, `live/rebalance.py`). With a volatility target the live signal drifts a little every day, which would mean tiny trades daily. A **band** holds the previous position until the target has moved by more than the band; a full exit (target exactly 0) always goes through. In backtests it is `trend_filter.signal(..., band=...)`; live, `apply_live_band` holds the last *logged* signal, so the log stays the record of what you were told to hold. `research.band_study` measures what a band costs in return and risk before you turn it on. The rebalance helper then turns weights into amounts and whole shares at the last logged close.
 
 | Check | Needed |
 |---|---|
@@ -291,6 +300,7 @@ What this says:
 - **Costs are a flat per-turnover fee.** No bid/ask spread, market impact, taxes, or brokerage specifics.
 - **Data quality:** prices come from Yahoo Finance, which sometimes returns zero opens or short runs of bad prices. `data/validate.py` repairs the unambiguous cases and reports the rest (`[data] ...` lines), but it can't catch everything, for example an unadjusted split. Sanity-check the buy & hold numbers for any new ticker.
 - **The paper tracker is a simulation:** it assumes you trade exactly at the quoted next open and rebalance daily to the logged weights. Real fills, spreads, minimum order sizes and days you skip will differ.
+- **The rebalance plan is arithmetic, not advice:** it uses the last logged close, whole shares and one currency, and ignores taxes, lot sizes and broker minimums.
 - **Daily bars only;** fills assume your order executes at the open (or close) price.
 - **Survivorship and hindsight bias in the default universe:** the default tickers are well-known winners. Index/asset-class ETFs are the more honest test set. The scorecard's stock lists (`data/universe.py`) are today's large companies, so they carry the same bias.
 - **Scorecard:** out of sample only means something if the strategy settings were chosen before looking at that period. Its random timing check approximates returns with close-to-close moves, applied equally to the real and the random versions. It grades an equal-weight mix of stocks and has no portfolio-level position sizing yet.

@@ -33,6 +33,14 @@ have watched it behave for a meaningful stretch.
 5. Execute on paper at **the next session's open**. That matches the `next_open` fill
    model the backtests assume. Record the fill price you would have got.
 
+## Turning weights into trades
+
+```bash
+python stockforge.py rebalance --capital 1000000 --holdings holdings.csv
+```
+
+takes the latest logged targets and last closes and prints, for each asset, the amount and whole-share count to hold and the trade to get there from your current holdings (`holdings.csv` has one `TICKER,shares` per line). Trades smaller than 0.5% of your capital are skipped so you don't churn on crumbs, and the plan shows the cash left over and an estimated cost. It uses the last logged close, assumes one currency, and places no orders. The same calculator is in the dashboard's *Today's signals* tab.
+
 ## Tracking it automatically
 
 ```bash
@@ -76,9 +84,7 @@ Check `python stockforge.py track` now and then, and glance at the `last_date` c
 
 ## Practical points
 
-- **Rebalancing:** the backtests rebalance daily. With the vol target, weights drift by tiny
-  amounts each day. In practice you'd likely only trade when a weight changes meaningfully.
-  That is a deviation from what was tested, so check it in paper trading rather than assuming it is equivalent.
+- **Rebalancing:** the backtests rebalance daily to the target weights. With a volatility target the weights drift by tiny amounts each day, so in practice you would trade only on meaningful changes. `LIVE_BAND` holds the last logged signal until the new one has moved by more than the band, and `rebalance` skips trades smaller than 0.5% of your capital. Run `python stockforge.py bandstudy` to see what a band costs in return and risk before turning it on, and check it in paper trading rather than assuming it matches the backtests.
 - **Costs:** the backtests assume 10 bps per unit traded, and the results degrade at 30 bps.
   Real costs depend on your broker, the instrument, and (for non-US assets) local charges.
 - **What you can actually buy:** `^NSEI` is an index, not a product. India-listed ETFs
