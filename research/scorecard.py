@@ -24,10 +24,11 @@ def tickers_for(universe):
     return config.TICKERS if universe == "config" else UNIVERSES[universe]
 
 
-def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=None, progress=None):
+def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=None, progress=None, cash_rate=0.0):
     """Grade one strategy. Returns a dict, or None if no stock could be tested.
 
-    progress is an optional function that receives short status messages.
+    progress is an optional function that receives short status messages. cash_rate is an annual yield on
+    uninvested capital; when set, every Sharpe in the result is in excess of it (buy and hold included).
     """
     start = start or config.EVAL_START
     fee = config.FEE_RATE if fee is None else fee
@@ -50,8 +51,8 @@ def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=No
                 progress(f"  {ticker}: too little data in this period, skipped")
             continue
 
-        base = run_backtest(sig, config.INITIAL_CAPITAL, fee, borrow, fill="next_open")
-        double = run_backtest(sig, config.INITIAL_CAPITAL, fee * 2, borrow, fill="next_open")
+        base = run_backtest(sig, config.INITIAL_CAPITAL, fee, borrow, fill="next_open", cash_rate=cash_rate)
+        double = run_backtest(sig, config.INITIAL_CAPITAL, fee * 2, borrow, fill="next_open", cash_rate=cash_rate)
         asset_return = sig["close"].pct_change()
 
         nets.append(base["strategy_return"].fillna(0))
@@ -67,12 +68,15 @@ def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=No
     stress = pd.concat(stressed, axis=1).mean(axis=1)
     buy_hold = pd.concat(bench, axis=1).mean(axis=1)
 
-    checks, info, passed, values = grade(net, buy_hold, entries, stress, parts, fee)
+    checks, info, passed, values = grade(net, buy_hold, entries, stress, parts, fee, cash_rate)
+    if cash_rate:
+        info.insert(0, ("Cash yield (Sharpe is in excess of it)", f"{cash_rate:.2%}"))
     return {
         "strategy": strategy,
         "universe": universe,
         "start": start,
         "fee": fee,
+        "cash_rate": cash_rate,
         "stocks": len(nets),
         "checks": checks,
         "info": info,
@@ -82,26 +86,35 @@ def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=No
     }
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Grade a strategy with the scorecard")
     parser.add_argument("--strategy", default="regime_long", choices=list(STRATEGIES))
     parser.add_argument("--universe", default="us_small",
                         choices=list(UNIVERSES) + ["config"])
     parser.add_argument("--start", default=config.EVAL_START,
                         help="first day of the out of sample period")
-    args = parser.parse_args()
+    parser.add_argument("--cash-rate", type=float, default=config.CASH_RATE,
+                        help="annual yield on uninvested cash; Sharpe is then in excess of it")
+    args = parser.parse_args(argv)
 
-    result = run_scorecard(args.strategy, args.universe, args.start, progress=print)
+    result = run_scorecard(args.strategy, args.universe, args.start, cash_rate=args.cash_rate, progress=print)
     if result is None:
         print("No stocks could be tested.")
-        return
+        return 1
 
     print(f"\nScorecard: {result['strategy']}")
     print(f"Stocks tested: {result['stocks']}, from {result['start']}, "
           f"next open fills, fee {result['fee']}")
     print("Out of sample only counts if you chose the settings before looking at this period.")
     print_report(result["checks"], result["info"], result["passed"])
+    print("\nHow to read this:")
+    print("  - The scorecard asks whether a strategy has an absolute edge (Sharpe, luck, consistency). "
+          "A trend filter's value is mostly smaller drawdowns; they show above as 'worst fall' but are not graded.")
+    print("  - The us_* stock lists are today's large companies, picked with hindsight, which flatters every "
+          "strategy and buy and hold. Use --universe etf_assets for diversified asset classes.")
+    print("  - Passing means worth paper trading, not will make money. Not financial advice.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

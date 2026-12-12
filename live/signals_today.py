@@ -16,7 +16,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 import config
-from live.log import LOG_COLUMNS, read_previous_weights
+from live.log import LOG_COLUMNS, read_previous_signals, read_previous_weights
 from strategies import trend_filter
 
 LOG = config.BASE_DIR / "results" / "signals_log.csv"
@@ -54,6 +54,31 @@ def build_signals(tickers, vol_target=None, loader=None, today=None):
     return target_weights(data, vol_target)
 
 
+def apply_live_band(out, band=0.0, log_path=None):
+    """Hold last time's logged signal unless the new one has moved by more than `band`.
+
+    Works from the signal log, so it follows what you were told to hold, not a recomputation.
+    A new signal of exactly 0 (a full exit) always goes through. With band 0 (or no log yet)
+    nothing changes. Adds a `band_held` column when a band is in use.
+    """
+    out = out.copy()
+    if not band or band <= 0:
+        return out
+    log_path = log_path or LOG
+    prev = read_previous_signals(log_path) if log_path.exists() else {}
+    n = len(out)
+    held = []
+    for i, row in out.iterrows():
+        p = prev.get(row["ticker"])
+        keep = p is not None and p == p and row["signal"] != 0.0 and abs(row["signal"] - p) <= band
+        if keep:
+            out.at[i, "signal"] = p
+            out.at[i, "weight"] = p / n
+        held.append(bool(keep))
+    out["band_held"] = held
+    return out
+
+
 def log_signals(out, log_path=None, min_change=0.01, run_date=None):
     """Append `out` to the signal log. Returns a copy with prev_weight / changed for display."""
     log_path = log_path or LOG
@@ -75,10 +100,13 @@ def main(argv=None):
                     help="e.g. 0.10 for 10%% annual vol; 0 turns it off (default: LIVE_VOL_TARGET from config.py)")
     ap.add_argument("--min-change", type=float, default=0.01,
                     help="flag a weight as changed only if it moved by more than this (default 0.01 = 1 point)")
+    ap.add_argument("--band", type=float, default=config.LIVE_BAND,
+                    help="rebalance band: keep last time's signal unless it moved by more than this "
+                         "(default: LIVE_BAND from config.py; 0 = off)")
     ap.add_argument("--no-log", action="store_true", help="do not append this run to the signal log")
     args = ap.parse_args(argv)
 
-    out = build_signals(args.tickers, args.vol_target or None)
+    out = apply_live_band(build_signals(args.tickers, args.vol_target or None), args.band)
     shown = out if args.no_log else log_signals(out, min_change=args.min_change)
 
     pd.set_option("display.width", 200)

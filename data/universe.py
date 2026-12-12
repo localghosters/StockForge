@@ -10,9 +10,15 @@ US_LARGE = [
     "CL", "MMM", "BMY", "SBUX", "INTC", "CVS", "TGT", "USB", "PNC", "COF",
 ]
 
+# NOTE: US_LARGE is a list of today's large companies, picked with hindsight. Strategies and buy and hold
+# both look better on it than they would have in real time (survivorship bias).
 US_SMALL = US_LARGE[:25]
+
+# Diversified asset classes: the universe the project's trend-filter evidence is about.
+ETF_ASSETS = ["SPY", "QQQ", "EFA", "TLT", "GLD"]
 
 UNIVERSES = {
     "us_small": US_SMALL,
     "us_large": US_LARGE,
+    "etf_assets": ETF_ASSETS,
 }

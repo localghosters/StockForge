@@ -18,7 +18,8 @@ from strategies import trend_filter
 from backtesting.pipeline import SWEEP_METRICS, SWEEP_PARAMS, run_pipeline, sweep_grid
 from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
-from live.signals_today import build_signals, log_signals
+from live.rebalance import parse_holdings, plan_rebalance
+from live.signals_today import apply_live_band, build_signals, log_signals
 from live.track import run_tracker
 from visualisation.scorecard_tab import render_scorecard_tab
 from stockforge import __version__
@@ -200,13 +201,15 @@ with tab_today:
     live_extra = c1.text_input("Extra tickers (comma separated)", key="live_extra")
     live_vt = c2.number_input("Vol target (0 = off)", 0.0, 0.5, float(config.LIVE_VOL_TARGET or 0.0),
                               step=0.01, format="%.2f", key="live_vt")
+    live_band = c2.number_input("Rebalance band (0 = off)", 0.0, 0.5, float(config.LIVE_BAND),
+                                step=0.05, format="%.2f", key="live_band")
     log_it = st.checkbox("Append to the signal log (needed for the Paper tracking tab)", value=True, key="log_it")
     if st.button("Compute today's signals", type="primary", key="btn_signals"):
         live_tickers = live_pick + [t.strip().upper() for t in live_extra.split(",")
                                     if t.strip() and t.strip().upper() not in live_pick]
         try:
             with st.spinner("Downloading prices..."):
-                res = build_signals(live_tickers, live_vt or None, loader=live_loader)
+                res = apply_live_band(build_signals(live_tickers, live_vt or None, loader=live_loader), live_band)
             st.session_state["live_out"] = (res, log_signals(res) if log_it else res)
         except Exception as e:
             st.error(str(e))
@@ -223,6 +226,23 @@ with tab_today:
         fig = go.Figure(go.Bar(x=res["ticker"], y=res["weight"]))
         fig.update_layout(height=300, yaxis_tickformat=".0%", yaxis_title="target weight", margin=dict(t=20))
         st.plotly_chart(fig, use_container_width=True)
+        st.markdown("**Position sizing** (optional; no orders are placed)")
+        z1, z2 = st.columns(2)
+        sizing_capital = z1.number_input("Portfolio value", 0.0, value=0.0, step=10000.0, key="live_capital")
+        holdings_text = z2.text_area("Current holdings (optional, one TICKER,shares per line)", key="live_holdings")
+        holdings = parse_holdings(holdings_text)
+        if sizing_capital > 0 or holdings:
+            try:
+                plan = plan_rebalance(res, sizing_capital or None, holdings, fee_rate=config.LIVE_FEE_RATE)
+                st.dataframe(plan["table"].round(4), use_container_width=True, hide_index=True)
+                ps = plan["summary"]
+                st.caption(f"Portfolio value {ps['capital']:,.0f} | invested after plan {ps['invested_after']:,.0f} | "
+                           f"cash after {ps['cash_after']:,.0f} | {ps['n_trades']} trade(s), estimated cost {ps['est_cost']:,.0f}. "
+                           "Last-close prices, one currency assumed.")
+                for w in plan["warnings"]:
+                    st.warning(w)
+            except ValueError as e:
+                st.info(str(e))
 
 with tab_paper:
     st.subheader("Paper portfolio vs buy & hold")
@@ -380,4 +400,4 @@ with tab_sweep:
             st.plotly_chart(fig, use_container_width=True)
 
 with tab_card:
-    render_scorecard_tab(eval_start, fee, borrow, adx_trend, adx_range, vol_cap)
+    render_scorecard_tab(eval_start, fee, borrow, adx_trend, adx_range, vol_cap, cash_rate)

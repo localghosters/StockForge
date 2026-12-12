@@ -9,10 +9,10 @@ from strategies.registry import DESCRIPTIONS, STRATEGIES
 
 
 @st.cache_data(show_spinner=False)
-def _grade(strategy, universe, start, fee, borrow, adx_trend, adx_range, vol_cap):
+def _grade(strategy, universe, start, fee, borrow, adx_trend, adx_range, vol_cap, cash_rate=0.0):
     # regime.py reads config values at call time, so these overrides take effect.
     config.ADX_TREND, config.ADX_RANGE, config.VOL_CAP = adx_trend, adx_range, vol_cap
-    return run_scorecard(strategy, universe, start, fee=fee, borrow=borrow)
+    return run_scorecard(strategy, universe, start, fee=fee, borrow=borrow, cash_rate=cash_rate)
 
 
 def _summary_row(name, r):
@@ -38,7 +38,7 @@ def _checks_frame(r):
     ])
 
 
-def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap):
+def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash_rate=0.0):
     create_tables()
     st.subheader("Scorecard")
     st.caption(
@@ -56,8 +56,8 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap):
         "Stock list", list(UNIVERSES), key="card_universe",
         format_func=lambda u: f"{u} ({len(UNIVERSES[u])} stocks)")
     save_it = st.checkbox("Save these runs to the history table", value=True, key="card_save")
-    st.caption(f"Starts {start}, fee {fee:.4f}. The first run downloads prices, so it can take a few minutes; "
-               "later runs are fast.")
+    st.caption(f"Starts {start}, fee {fee:.4f}, cash yield {cash_rate:.2%} (Sharpe is in excess of it). "
+               "The first run downloads prices, so it can take a few minutes; later runs are fast.")
 
     if st.button("Run scorecard", type="primary", key="btn_card"):
         if not chosen:
@@ -67,7 +67,7 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap):
             for name in chosen:
                 try:
                     with st.spinner(f"Grading {name}..."):
-                        r = _grade(name, universe, start, fee, borrow, adx_trend, adx_range, vol_cap)
+                        r = _grade(name, universe, start, fee, borrow, adx_trend, adx_range, vol_cap, cash_rate)
                 except Exception as e:
                     st.error(f"{name}: {e}")
                     continue
@@ -104,6 +104,11 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap):
             "- **Sharpe low estimate** is the bottom of a 95% range for the Sharpe ratio. It must be above 0.\n"
             "- The controls `buy_and_hold` and `sma200` show what the market alone delivers. A real strategy "
             "should beat them.\n"
+            "- **The stock lists `us_small` and `us_large` are today's large companies, picked with hindsight**, "
+            "which flatters every strategy and buy and hold. `etf_assets` (diversified asset classes) is the honest list.\n"
+            "- The scorecard grades an absolute edge. A trend filter's value is mostly smaller drawdowns, which show as "
+            "'worst fall' in the information table but are not graded.\n"
+            "- Passing means worth paper trading, not will make money.\n"
             "- Each run is saved below, so you can compare ideas over time."
         )
 

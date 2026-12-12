@@ -17,8 +17,7 @@ from backtesting.engine import run_backtest
 from data.fetch import download_prices
 from portfolio.metrics import annual_return, max_drawdown, sharpe_ratio
 from portfolio.robustness import random_timing_test, sharpe_ci, sharpe_diff_ci
-from strategies import trend_filter
-from strategies.selector import build_signal
+from strategies.registry import STRATEGIES
 
 HISTORY_START = "2004-01-01"
 PERIODS = {"2006-2014": ("2006-01-01", "2014-12-31"), "2015-now": ("2015-01-01", None)}
@@ -26,14 +25,12 @@ PERIODS = {"2006-2014": ("2006-01-01", "2014-12-31"), "2015-now": ("2015-01-01",
 ASSET_ETFS = ["SPY", "QQQ", "^NSEI", "EFA", "TLT", "GLD"]  # diversified asset classes
 DEFAULT_UNIVERSE = ASSET_ETFS + config.TICKERS
 
-VARIANTS = {
-    "gated long-only": lambda p: build_signal(p, allow_short=False),
-    "gated long+short": lambda p: build_signal(p, allow_short=True),
-    "close > 200d SMA": lambda p: p.assign(
-        signal=(p["close"] > p["close"].rolling(200).mean()).astype(float)),
-    "trend 50/100/200": lambda p: build_signal(p, strategies=[trend_filter]),
-    "trend 50/100/200 + 10% vol": lambda p: build_signal(
-        p, strategies=[trend_filter], params={"trend_filter": {"target_vol": 0.10}}),
+VARIANTS = {   # labels used in the output -> the shared strategy definitions in strategies/registry.py
+    "gated long-only": STRATEGIES["regime_long"],
+    "gated long+short": STRATEGIES["regime_long_short"],
+    "close > 200d SMA": STRATEGIES["sma200"],
+    "trend 50/100/200": STRATEGIES["trend_filter"],
+    "trend 50/100/200 + 10% vol": STRATEGIES["trend_filter_vol10"],
 }
 SETTINGS = {  # name -> (fee per unit traded, fill model)
     "close fill, 10bps": (0.001, "close"),

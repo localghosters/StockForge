@@ -18,17 +18,19 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 ROOT = Path(__file__).resolve().parent
 
 # command -> (module run as __main__, description)
 MODULES = {
     "signals": ("live.signals_today", "today's target weights for your live basket; logs them to results/signals_log.csv"),
     "track": ("live.track", "paper-trading tracker: your logged signals vs equal-weight buy & hold"),
+    "rebalance": ("live.rebalance", "turn the latest targets into amounts and share counts for your capital and holdings"),
     "backtest": ("main", "the original command-line backtest on the tickers in config.py"),
     "robustness": ("research.robustness", "20-year multi-asset study with honest fills, costs and luck tests"),
     "lookback": ("research.lookback_sensitivity", "is the moving-average window a lucky choice?"),
     "walkforward": ("research.walk_forward", "re-choose the window each year from past data only, score it on the next year"),
+    "bandstudy": ("research.band_study", "does a rebalance band help the live rule (fewer trades, same results)?"),
     "scorecard": ("research.scorecard", "grade a strategy on a US stock list with six pass or fail checks"),
 }
 HELP = f"""StockForge {__version__}: research-backed trend-following signals, a paper tracker and a dashboard.
@@ -38,6 +40,7 @@ usage: python stockforge.py <command> [options]
 daily use
   signals      {MODULES['signals'][1]}
   track        {MODULES['track'][1]}
+  rebalance    {MODULES['rebalance'][1]}
   dashboard    the web app (live signals, paper tracker, backtests, parameter sweep)
 
 research
@@ -46,6 +49,7 @@ research
   lookback     {MODULES['lookback'][1]}
   scorecard    {MODULES['scorecard'][1]}
   walkforward  {MODULES['walkforward'][1]}
+  bandstudy    {MODULES['bandstudy'][1]}
 
 setup
   doctor       check Python, packages, folders and (with --online) data access
