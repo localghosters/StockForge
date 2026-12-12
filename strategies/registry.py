@@ -1,5 +1,5 @@
 import config
-from strategies import trend_filter
+from strategies import sma_crossover, trend_filter
 from strategies.selector import build_signal
 
 
@@ -26,6 +26,21 @@ def live_rule(prices):
         "target_vol": config.LIVE_VOL_TARGET or None, "band": config.LIVE_BAND}})
 
 
+def sma_crossover_raw(prices):
+    """The legacy naked 20/50 crossover, kept as the baseline to beat."""
+    return build_signal(prices, strategies=[sma_crossover], params={"sma_crossover": {
+        "short_window": config.SHORT_WINDOW, "long_window": config.LONG_WINDOW,
+        "adx_min": None, "min_gap_atr": 0, "use_rsi": False,
+        "use_macd": False, "use_volume": False}})
+
+
+def sma_crossover_filtered(prices):
+    """20/50 crossover with ADX, ATR-separation, RSI, MACD and volume entry filters."""
+    return build_signal(prices, strategies=[sma_crossover], params={"sma_crossover": {
+        "short_window": config.SHORT_WINDOW, "long_window": config.LONG_WINDOW,
+        "adx_min": config.SMA_ADX_MIN, "min_gap_atr": config.SMA_MIN_GAP_ATR}})
+
+
 def sma200(prices):
     return prices.assign(signal=(prices["close"] > prices["close"].rolling(200).mean()).astype(float))
 
@@ -42,6 +57,8 @@ STRATEGIES = {
     "trend_filter": trend_filter_basic,
     "trend_filter_vol10": trend_filter_vol10,
     "live_rule": live_rule,
+    "sma_crossover": sma_crossover_raw,
+    "sma_crossover_filtered": sma_crossover_filtered,
     "sma200": sma200,
     "buy_and_hold": buy_and_hold,
 }
@@ -52,6 +69,8 @@ DESCRIPTIONS = {
     "trend_filter": "long only 50/100/200 day trend vote",
     "trend_filter_vol10": "trend vote with a 10% volatility target",
     "live_rule": "the rule `signals` uses (vote + LIVE_VOL_TARGET + LIVE_BAND from config.py)",
+    "sma_crossover": "raw 20/50 day SMA crossover, no filters (baseline)",
+    "sma_crossover_filtered": "20/50 crossover with ADX, ATR separation, RSI, MACD and volume entry filters",
     "sma200": "hold when the close is above the 200 day average",
     "buy_and_hold": "control: always invested",
 }

@@ -10,6 +10,14 @@ END_DATE = None
 SHORT_WINDOW = 20
 LONG_WINDOW = 50
 
+# Filtered SMA crossover (strategies/sma_crossover.py, registry name
+# "sma_crossover_filtered"): entries also need ADX at or above this and the
+# two averages separated by at least this many ATRs. Conventional round
+# numbers fixed in advance, not fitted; the raw crossover is still
+# available as "sma_crossover" for comparison.
+SMA_ADX_MIN = 20.0
+SMA_MIN_GAP_ATR = 0.5
+
 INITIAL_CAPITAL = 100000
 FEE_RATE = 0.001
 

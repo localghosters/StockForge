@@ -39,7 +39,7 @@ paper-trading signal generator.
 
 - **Daily workflow:** `python stockforge.py signals` gives today's target weights for a trend-following basket after each market close; `python stockforge.py track` compares your paper portfolio with buy & hold. One entry point, `doctor` to check the install.
 - **Data pipeline:** downloads split/dividend-adjusted daily OHLCV via `yfinance`, caches it in a local SQLite database.
-- **Strategies:** regime-gated trend breakout and mean reversion (original), a long-only multi-lookback **trend filter** with optional volatility targeting, and a legacy SMA crossover.
+- **Strategies:** regime-gated trend breakout and mean reversion (original), a long-only multi-lookback **trend filter** with optional volatility targeting, and the legacy SMA crossover in raw and entry-filtered (ADX, ATR separation, RSI, MACD, volume) forms.
 - **Backtest engine:** next-bar execution, fees on turnover, short borrow cost, and two fill models: `close` (optimistic) and `next_open` (realistic).
 - **Diagnostics:** trade log, action log, trade statistics, regime table, per-strategy contribution, year-by-year table.
 - **Web dashboard (Streamlit + Plotly):** candlestick chart with buy/sell markers and regime shading, equity vs buy & hold, drawdown, diagnostics, CSV export, and a parameter-sweep heatmap.
@@ -159,7 +159,8 @@ All settings live in `config.py`.
 | `LIVE_BAND` | `0.0` | Rebalance band for the live signals: keep last time's logged signal unless the new one moved by more than this (0 = off). Run `research.band_study` before changing it. |
 | `ADX_TREND` / `ADX_RANGE` | `25` / `20` | ADX thresholds for the TREND and RANGE regimes. |
 | `VOL_CAP` | `0.80` | Volatility percentile above which a day is labelled CRISIS (strategies off). |
-| `SHORT_WINDOW` / `LONG_WINDOW` | `20` / `50` | Windows for the legacy SMA crossover. |
+| `SHORT_WINDOW` / `LONG_WINDOW` | `20` / `50` | Windows for the SMA crossover (`sma_crossover`, `sma_crossover_filtered`). |
+| `SMA_ADX_MIN` / `SMA_MIN_GAP_ATR` | `20.0` / `0.5` | Entry gates for `sma_crossover_filtered`: minimum ADX and minimum separation between the two averages, in ATRs. |
 | `SAVE_FILES` | `False` | Write per-ticker CSVs and the overview chart to `results/`. |
 | `SHOW_CHARTS` / `DETAIL_TICKERS` | `True` / `["AAPL"]` | Show matplotlib charts from `main.py`, and for which tickers. |
 | `DB_PATH` | `database/stockforge.db` | SQLite price cache (created on first run). |
@@ -188,7 +189,7 @@ StockForge/
 │   ├── trend_breakout.py        # Donchian-style breakout (TREND regime)
 │   ├── mean_reversion.py        # RSI(2) mean reversion (RANGE regime)
 │   ├── trend_filter.py          # long-only 50/100/200 trend filter + optional vol target
-│   ├── sma_crossover.py         # legacy SMA crossover
+│   ├── sma_crossover.py         # SMA crossover: raw baseline + optional ADX/ATR/RSI/MACD/volume entry filters
 │   └── selector.py              # build_signal(): runs and combines strategies
 │
 ├── backtesting/
@@ -235,6 +236,7 @@ StockForge/
 - `trend_breakout`: enter when the close breaks above the prior 20-day high, exit below the prior 10-day low (mirrored for shorts). Allowed in TREND only.
 - `mean_reversion`: enter when RSI(2) < 10, exit when the close is back above its 5-day average. Allowed in RANGE only.
 - `trend_filter`: position = fraction of the 50/100/200-day moving averages that the close is above (0, ⅓, ⅔ or 1). Optional `target_vol` scales exposure down, never above 1×. Long-only, always on.
+- `sma_crossover` / `sma_crossover_filtered` (`strategies/sma_crossover.py`): the legacy 20/50 crossover, raw or with entry-only confirmation filters (ADX at least `SMA_ADX_MIN`, averages separated by at least `SMA_MIN_GAP_ATR` ATRs, RSI(14) and MACD on the trade side, volume at or above its 20-day average). Filters never delay an exit. They refuse entries in chop and accept later entries in trends; the lagging nature of moving averages is traded, not cured. No real-data result is claimed yet: grade it with the scorecard against the raw baseline before believing it.
 - `build_signal` zeroes a strategy's signal outside its allowed regimes and averages the active strategies.
 
 **Engine** (`backtesting/engine.py`).
