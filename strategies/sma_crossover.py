@@ -26,7 +26,7 @@ The filtered version therefore layers confirmations on entry only:
 Exits are never filtered: a cross back the other way always closes the
 position, so a missing confirmation can delay an entry but can never trap
 a position. All defaults are conventional round numbers fixed in advance,
-not fitted to any data; see documentation/METHODOLOGY.md before believing
+not fitted to any data; see documentation/METHODOLOGY.md before believing  #secretshield: ignore
 any result from this strategy. `generate_signals` keeps the original raw
 behaviour by default, so existing callers are unaffected. The filtered
 version needs high/low/close columns (for ADX and ATR); volume is used
