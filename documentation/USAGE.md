@@ -109,7 +109,8 @@ Everything lives in `config.py`. These are the settings you're most likely to ch
 | `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD"]` | The basket for `stockforge.py signals`, `track` and the dashboard's live tabs. Change it to instruments you can actually trade, and run `research.robustness` on them first. |
 | `LIVE_VOL_TARGET` | `0.10` | Annual volatility target per asset for the live signals. `0` or `None` turns it off (`--vol-target 0` does it for one run). |
 | `LIVE_FEE_RATE` | `0.001` | Cost per unit traded, used by the paper tracker. |
-| `LIVE_BAND` | `0.0` | Rebalance band for the live signals (0 = off): keep last time's logged signal unless the new one moved by more than this. Run `research.band_study` before changing it. |
+| `LIVE_BAND` | `0.05` | Rebalance band for the live signals (0 = off): keep last time's logged signal unless the new one moved by more than this. On real data 0.05 cut trade days by about 80% with no measurable cost. |
+| `LIVE_LOOKBACKS` | `(50, 100, 200)` | Moving-average lookbacks of the live trend vote. Change only deliberately: walk-forward favoured the slower `(100, 150, 200)`, but not conclusively (see `METHODOLOGY.md`). |
 | `ADX_TREND`, `ADX_RANGE`, `VOL_CAP` | `25`, `20`, `0.80` | Regime thresholds for the original strategy. |
 | `SAVE_FILES` | `False` | Write CSVs and the overview chart to `results/`. |
 | `SHOW_CHARTS` | `True` | Open matplotlib charts from `main.py`. |
@@ -357,7 +358,7 @@ Reads the latest targets and last closes from `results/signals_log.csv` (no netw
 
 ### The rebalance band
 
-Set `LIVE_BAND` in `config.py` (or pass `--band` to `signals`) to hold the last *logged* signal until the new one moves by more than the band. A full exit always goes through, and the logged value is the held one, so the tracker follows what you were actually told to hold. The default is 0 (off) until `bandstudy` shows what a band costs.
+Set `LIVE_BAND` in `config.py` (or pass `--band` to `signals`) to hold the last *logged* signal until the new one moves by more than the band. A full exit always goes through, and the logged value is the held one, so the tracker follows what you were actually told to hold. The default is 0.05: on real data `bandstudy` showed it cuts trade days per ticker by about 80% with no measurable cost (see [METHODOLOGY.md](METHODOLOGY.md)). Set it to 0 to turn the band off.
 
 ---
 

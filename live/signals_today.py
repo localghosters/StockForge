@@ -27,7 +27,7 @@ def target_weights(prices_by_ticker, vol_target=None):
     n = len(prices_by_ticker)
     rows = []
     for t, df in prices_by_ticker.items():
-        sig = trend_filter.signal(df, target_vol=vol_target).iloc[-1]
+        sig = trend_filter.signal(df, lookbacks=config.LIVE_LOOKBACKS, target_vol=vol_target).iloc[-1]
         rows.append({"ticker": t, "last_date": df.index[-1].date(), "close": df["close"].iloc[-1],
                      "sma200_gap": df["close"].iloc[-1] / df["close"].rolling(200).mean().iloc[-1] - 1,
                      "signal": sig, "weight": sig / n})

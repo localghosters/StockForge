@@ -21,9 +21,10 @@ def trend_filter_vol10(prices):
 
 
 def live_rule(prices):
-    """The rule `stockforge.py signals` uses: the 50/100/200 vote with LIVE_VOL_TARGET and LIVE_BAND from config.py."""
+    """The rule `stockforge.py signals` uses: the trend vote with LIVE_LOOKBACKS, LIVE_VOL_TARGET and LIVE_BAND from config.py."""
     return build_signal(prices, strategies=[trend_filter], params={"trend_filter": {
-        "target_vol": config.LIVE_VOL_TARGET or None, "band": config.LIVE_BAND}})
+        "lookbacks": tuple(config.LIVE_LOOKBACKS), "target_vol": config.LIVE_VOL_TARGET or None,
+        "band": config.LIVE_BAND}})
 
 
 def sma_crossover_raw(prices):

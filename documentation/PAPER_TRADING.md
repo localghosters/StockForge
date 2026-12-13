@@ -84,7 +84,7 @@ Check `python stockforge.py track` now and then, and glance at the `last_date` c
 
 ## Practical points
 
-- **Rebalancing:** the backtests rebalance daily to the target weights. With a volatility target the weights drift by tiny amounts each day, so in practice you would trade only on meaningful changes. `LIVE_BAND` holds the last logged signal until the new one has moved by more than the band, and `rebalance` skips trades smaller than 0.5% of your capital. Run `python stockforge.py bandstudy` to see what a band costs in return and risk before turning it on, and check it in paper trading rather than assuming it matches the backtests.
+- **Rebalancing:** the backtests rebalance daily to the target weights. With a volatility target the weights drift by tiny amounts each day, so in practice you would trade only on meaningful changes. `LIVE_BAND` holds the last logged signal until the new one has moved by more than the band, and `rebalance` skips trades smaller than 0.5% of your capital. `LIVE_BAND` defaults to 0.05: on real data `bandstudy` showed it cuts trade days by about 80% with no measurable cost. Check it in paper trading rather than assuming it matches the backtests, and set it to 0 to turn it off.
 - **Costs:** the backtests assume 10 bps per unit traded, and the results degrade at 30 bps.
   Real costs depend on your broker, the instrument, and (for non-US assets) local charges.
 - **What you can actually buy:** `^NSEI` is an index, not a product. India-listed ETFs

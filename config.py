@@ -45,4 +45,9 @@ DETAIL_TICKERS = ["AAPL"]
 LIVE_TICKERS = ["SPY", "QQQ", "EFA", "TLT", "GLD"]
 LIVE_VOL_TARGET = 0.10      # annual volatility target for each asset; 0 or None turns it off
 LIVE_FEE_RATE = 0.001       # cost per unit traded, used by the paper tracker
-LIVE_BAND = 0.0            # rebalance band for the live signals (0 = off); run research.band_study before changing
+LIVE_BAND = 0.05           # rebalance band for the live signals (0 = off). research.band_study on real data: 0.05 cut trade
+                           # days per ticker from about 175-185 a year to about 40 with no measurable cost; wider bands
+                           # trade less but react later and the evidence for them is mixed
+LIVE_LOOKBACKS = (50, 100, 200)   # moving-average lookbacks of the trend vote. Walk-forward (research.walk_forward --rule vote)
+                           # preferred the slower (100, 150, 200), directionally but not conclusively; the default is
+                           # unchanged on purpose, because switching to a sweep's winner is hindsight retuning

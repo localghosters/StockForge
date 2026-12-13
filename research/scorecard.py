@@ -70,7 +70,7 @@ def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=No
 
     checks, info, passed, values = grade(net, buy_hold, entries, stress, parts, fee, cash_rate)
     if cash_rate:
-        info.insert(0, ("Cash yield (Sharpe is in excess of it)", f"{cash_rate:.2%}"))
+        info.insert(0, ("Cash yield", f"{cash_rate:.2%} (Sharpe is in excess of it)"))
     return {
         "strategy": strategy,
         "universe": universe,
