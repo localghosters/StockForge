@@ -10,5 +10,6 @@ Thank you to everyone who has contributed to this project!
 - [@dependabot[bot]](https://github.com/apps/dependabot)
 - [@github-actions[bot]](https://github.com/apps/github-actions)
 - [@localghosting](https://github.com/localghosting)
+- [@flaviomartil](https://github.com/flaviomartil)
 - [@iamgod0001](https://github.com/iamgod0001)
 - [@publishgit](https://github.com/publishgit)
