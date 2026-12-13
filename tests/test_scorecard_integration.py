@@ -52,7 +52,8 @@ def test_a_pure_cash_yield_does_not_create_a_sharpe_edge():
 def test_registry_has_the_live_rule_and_it_matches_the_config():
     assert "live_rule" in STRATEGIES and "live_rule" in DESCRIPTIONS
     prices = _prices(3)
-    expected = trend_filter.signal(prices, target_vol=config.LIVE_VOL_TARGET or None, band=config.LIVE_BAND)
+    expected = trend_filter.signal(prices, lookbacks=tuple(config.LIVE_LOOKBACKS),
+                                   target_vol=config.LIVE_VOL_TARGET or None, band=config.LIVE_BAND)
     assert STRATEGIES["live_rule"](prices)["signal"].equals(expected)
     assert set(STRATEGIES) == set(DESCRIPTIONS)
 
@@ -87,7 +88,7 @@ def test_scorecard_runs_end_to_end_on_the_etf_universe_with_a_cash_rate():
         res = {s: mod.run_scorecard(s, "etf_assets", "2024-01-01", cash_rate=0.03) for s in ("buy_and_hold", "live_rule", "regime_long")}
         for name, r in res.items():
             assert r is not None and r["total"] == 6 and r["stocks"] == 5 and r["cash_rate"] == 0.03, name
-            assert any("Cash yield" in m for m, _ in r["info"])
+            assert any(m == "Cash yield" and v.startswith("3.00%") for m, v in r["info"])
         random_row = [c for c in res["buy_and_hold"]["checks"] if c[0] == "Random timing p"][0]
         assert random_row[3] is False                                  # buy and hold has no timing skill
         zero = mod.run_scorecard("live_rule", "etf_assets", "2024-01-01", cash_rate=0.0)
@@ -108,3 +109,27 @@ def test_scorecard_cli_prints_the_honesty_caveats_and_returns_zero():
         assert code == 0 and "picked with hindsight" in out and "worth paper trading" in out and "Cash yield" in out
     finally:
         _restore(saved)
+
+
+def test_report_lines_keep_a_space_between_label_and_value():
+    from portfolio.scorecard import print_report
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        print_report([("Sharpe ratio", "0.63", "at least 1.0", False)], [("Cash yield", "3.00% (Sharpe is in excess of it)")], 0)
+    line = [l for l in buf.getvalue().splitlines() if l.startswith("Cash yield")][0]
+    assert line.startswith("Cash yield ") and "3.00%" in line
+
+
+def test_live_lookbacks_and_band_defaults_are_sane_and_used():
+    import live.signals_today as sg
+    assert tuple(config.LIVE_LOOKBACKS) == (50, 100, 200) and 0 <= config.LIVE_BAND <= 0.3
+    prices = _prices(5)
+    saved = config.LIVE_LOOKBACKS
+    try:
+        config.LIVE_LOOKBACKS = (50,)
+        w = sg.target_weights({"AAA": prices}, vol_target=None)
+        assert w["signal"].iloc[0] == trend_filter.signal(prices, lookbacks=(50,)).iloc[-1]
+        assert STRATEGIES["live_rule"](prices)["signal"].equals(
+            trend_filter.signal(prices, lookbacks=(50,), target_vol=config.LIVE_VOL_TARGET or None, band=config.LIVE_BAND))
+    finally:
+        config.LIVE_LOOKBACKS = saved

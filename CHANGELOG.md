@@ -4,9 +4,23 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
+First release shaped by real-data results (the band study, the walk-forward on the live rule and the scorecard on the live rule), plus the filtered SMA crossover from another contributor.
+
 ### Added
 
+- `LIVE_LOOKBACKS` in `config.py` (default `(50, 100, 200)`): the trend vote's lookbacks, used by `signals`, the dashboard and the `live_rule` strategy. Walk-forward favoured the slower `(100, 150, 200)`, directionally but not conclusively, so the default is unchanged.
 - Filtered SMA crossover (`strategies/sma_crossover.py`): the raw 20/50 crossover gains optional entry filters (ADX trend strength, ATR-based separation of the two averages, RSI(14), MACD and volume confirmation; exits stay unfiltered), new `atr()` and `macd()` indicators, `SMA_ADX_MIN` / `SMA_MIN_GAP_ATR` in `config.py`, and two registry entries (`sma_crossover` raw baseline, `sma_crossover_filtered`) usable with the scorecard. `generate_signals()` keeps its original raw behaviour by default. Synthetic-data tests only; no real-data edge is claimed.
+
+### Changed
+
+- **Behaviour change:** `LIVE_BAND` now defaults to `0.05` (was `0`, off). On real data a 0.05 band cut trade days per ticker from about 175 to 185 a year to about 40 with no measurable cost. Set `LIVE_BAND = 0` to restore the previous behaviour.
+- The scorecard report prints the cash line as `Cash yield  3.00% (Sharpe is in excess of it)` (the label ran into the value before).
+
+### Documentation
+
+- Recorded the real-data results of the band study, the walk-forward on the live rule and the scorecard on the live rule in `documentation/METHODOLOGY.md` and the README findings, and updated the roadmap (next checks: the slower lookbacks on assets outside the basket, and the band on another basket).
 
 ## [2.0.0] - 2026-12-11
 

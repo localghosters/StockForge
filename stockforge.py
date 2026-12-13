@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 ROOT = Path(__file__).resolve().parent
 
 # command -> (module run as __main__, description)

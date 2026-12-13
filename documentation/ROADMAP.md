@@ -3,7 +3,8 @@
 Ideas, not promises. A star marks what would most increase trust in the results.
 
 ## Evidence
-- ★ **Run and record the new studies on real data:** `python stockforge.py bandstudy`, `python stockforge.py walkforward --rule vote`, and `python stockforge.py scorecard --strategy live_rule --universe etf_assets --cash-rate R`. The scripts exist and are tested on synthetic data; their real-data results are not in the research log yet.
+- ★ **Check the slower lookback set on assets outside the basket.** Walk-forward preferred 100/150/200 over the live 50/100/200, but on the same assets and years the sweeps used. Run `python stockforge.py walkforward --rule vote IEF EEM VNQ DBC --cash-rate 0.03` (or any diversified set not in the basket) before deciding whether to change `LIVE_LOOKBACKS`: different assets are the closest thing to fresh data available.
+- ★ **Repeat the band study on a different basket and at your real costs** to confirm that 0.05 is not specific to this one.
 - ★ **A better data source for India-tradable instruments.** Yahoo's history for the Indian ETFs tried (NIFTYBEES, GOLDBEES, BANKBEES) was short (from 2009) and had bad prices around 2019-12-19, so no conclusion could be drawn from them. Exchange or fund-house price/NAV history would settle it.
 - ★ **Point-in-time stock lists for the scorecard.** `us_small` and `us_large` are today's large companies chosen with hindsight, which flatters every strategy and buy & hold. Historical index constituents would remove that bias.
 - A graded drawdown or benchmark-relative check in the scorecard, so risk-control strategies such as the trend filter are judged on what they are for.
