@@ -1,5 +1,5 @@
 import config
-from strategies import sma_crossover, trend_filter
+from strategies import sma_crossover, trend_filter, trend_breakout, mean_reversion, momentum
 from strategies.selector import build_signal
 
 
@@ -50,6 +50,24 @@ def buy_and_hold(prices):
     return prices.assign(signal=1.0)
 
 
+def donchian_breakout(prices):
+    """Direct long-only Donchian breakout, useful as a transparent baseline."""
+    return build_signal(prices, strategies=[trend_breakout],
+                        gated=False, allow_short=False)
+
+
+def rsi2_mean_reversion(prices):
+    """Direct RSI(2) mean-reversion strategy."""
+    return build_signal(prices, strategies=[mean_reversion],
+                        gated=False, allow_short=False)
+
+
+def momentum_12_1(prices):
+    """12-month momentum with a 1-month skip, long only."""
+    return build_signal(prices, strategies=[momentum],
+                        gated=False, allow_short=False)
+
+
 # To add a strategy: write a function that takes prices and returns a table
 # with a "signal" column, then add it to both dictionaries below.
 STRATEGIES = {
@@ -62,6 +80,9 @@ STRATEGIES = {
     "sma_crossover_filtered": sma_crossover_filtered,
     "sma200": sma200,
     "buy_and_hold": buy_and_hold,
+    "donchian_breakout": donchian_breakout,
+    "rsi2_mean_reversion": rsi2_mean_reversion,
+    "momentum_12_1": momentum_12_1,
 }
 
 DESCRIPTIONS = {
@@ -74,4 +95,7 @@ DESCRIPTIONS = {
     "sma_crossover_filtered": "20/50 crossover with ADX, ATR separation, RSI, MACD and volume entry filters",
     "sma200": "hold when the close is above the 200 day average",
     "buy_and_hold": "control: always invested",
+    "donchian_breakout": "Donchian 20/10 day breakout, direct and long only",
+    "rsi2_mean_reversion": "RSI(2) mean reversion, direct and long only",
+    "momentum_12_1": "12-month momentum with a 1-month skip, long only",
 }

@@ -1,4 +1,5 @@
 import sqlite3
+import math
 import pandas as pd
 from config import DB_PATH
 
@@ -45,11 +46,15 @@ def create_tables():
 
 
 def save_prices(ticker, df):
-    rows = [
-        (ticker, row.Index.strftime("%Y-%m-%d"),
-         row.open, row.high, row.low, row.close, int(row.volume))
-        for row in df.itertuples()
-    ]
+    rows = []
+    for row in df.itertuples():
+        volume = getattr(row, "volume", None)
+        try:
+            volume = int(volume) if pd.notna(volume) and math.isfinite(float(volume)) else None
+        except (TypeError, ValueError, OverflowError):
+            volume = None
+        rows.append((ticker, row.Index.strftime("%Y-%m-%d"),
+                     row.open, row.high, row.low, row.close, volume))
     with get_connection() as conn:
         conn.executemany(
             "INSERT OR REPLACE INTO prices VALUES (?, ?, ?, ?, ?, ?, ?)",

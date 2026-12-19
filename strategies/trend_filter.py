@@ -38,6 +38,16 @@ def apply_band(signal, band):
 
 def signal(df, lookbacks=(50, 100, 200), target_vol=None, vol_window=60,
            allow_short=False, band=0.0):  # allow_short accepted for selector compatibility; ignored
+    if not lookbacks:
+        raise ValueError("lookbacks must contain at least one positive window")
+    if any(not isinstance(n, int) or n <= 0 for n in lookbacks):
+        raise ValueError("lookbacks must contain positive integers")
+    if target_vol is not None and (not np.isfinite(target_vol) or target_vol < 0):
+        raise ValueError("target_vol must be finite and non-negative")
+    if vol_window <= 0:
+        raise ValueError("vol_window must be positive")
+    if band < 0:
+        raise ValueError("band cannot be negative")
     close = df["close"]
     votes = sum((close > close.rolling(n).mean()).astype(float) for n in lookbacks) / len(lookbacks)
     if target_vol:

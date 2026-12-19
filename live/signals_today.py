@@ -11,6 +11,7 @@ session and logs them to results/signals_log.csv so you can see what changed (an
 before real money. Not financial advice; backtests do not guarantee future results.
 """
 import argparse
+import math
 from datetime import date, timedelta
 
 import pandas as pd
@@ -24,6 +25,8 @@ LOG = config.BASE_DIR / "results" / "signals_log.csv"
 
 def target_weights(prices_by_ticker, vol_target=None):
     """Equal weight across assets; each asset's share scales with its trend votes."""
+    if vol_target is not None and (not math.isfinite(vol_target) or vol_target < 0):
+        raise ValueError("vol_target must be non-negative")
     n = len(prices_by_ticker)
     rows = []
     for t, df in prices_by_ticker.items():
