@@ -21,10 +21,12 @@ from database.db import create_tables, save_prices, load_prices
 from live.rebalance import parse_holdings, plan_rebalance
 from live.signals_today import apply_live_band, build_signals, log_signals
 from live.track import run_tracker
+from visualisation.help_ui import field, heading, inject_css, inline, metric, note
 from visualisation.scorecard_tab import render_scorecard_tab
 from stockforge import __version__
 
 st.set_page_config(page_title="StockForge", page_icon="📈", layout="wide")
+inject_css()
 
 BUY_ACTIONS = {"BUY", "COVER and BUY", "COVER"}
 SELL_ACTIONS = {"SELL", "SHORT", "SELL and SHORT"}
@@ -137,38 +139,44 @@ def live_loader(ticker, start, end=None):
 # ----------------------------------------------------------------- sidebar
 st.sidebar.title("📈 StockForge")
 st.sidebar.caption("These settings drive the research tabs (Overview to Parameter sweep). The live tabs use config.py.")
-picked = st.sidebar.multiselect("Tickers", config.TICKERS, default=config.TICKERS)
-extra = st.sidebar.text_input("Extra tickers (comma separated)", placeholder="TCS.NS, NVDA")
-tickers = picked + [t.strip().upper() for t in extra.split(",")
-                    if t.strip() and t.strip().upper() not in picked]
+with st.sidebar:
+    picked = field("Tickers", "tickers", st.multiselect, config.TICKERS, default=config.TICKERS)
+    extra = field("Extra tickers (comma separated)", "extra_tickers", st.text_input, placeholder="TCS.NS, NVDA")
+    tickers = picked + [t.strip().upper() for t in extra.split(",")
+                        if t.strip() and t.strip().upper() not in picked]
 
-eval_start = st.sidebar.date_input("Scored from", pd.to_datetime(config.EVAL_START).date()).isoformat()
-capital = st.sidebar.number_input("Starting capital", 1000.0, value=float(config.INITIAL_CAPITAL), step=1000.0)
-fee = st.sidebar.number_input("Fee rate", 0.0, 0.05, float(config.FEE_RATE), step=0.0005, format="%.4f")
-short = st.sidebar.toggle("Allow shorting", bool(config.ALLOW_SHORT))
-strategy_name = st.sidebar.selectbox("Strategy", list(STRATEGY_CHOICES))
-fill_label = st.sidebar.selectbox("Fill model", ["Close (optimistic)", "Next open (realistic)"])
-fill = "next_open" if fill_label.startswith("Next") else "close"
-cash_rate = st.sidebar.number_input("Cash yield (annual)", 0.0, 0.25, float(config.CASH_RATE),
-                                    step=0.005, format="%.3f")
-borrow = st.sidebar.number_input("Short borrow rate", 0.0, 1.0, float(config.SHORT_BORROW_RATE),
-                                 step=0.005, format="%.3f", disabled=not short)
+    eval_start = field("Scored from", "scored_from", st.date_input,
+                       pd.to_datetime(config.EVAL_START).date()).isoformat()
+    capital = field("Starting capital", "capital", st.number_input, 1000.0,
+                    value=float(config.INITIAL_CAPITAL), step=1000.0)
+    fee = field("Fee rate", "fee", st.number_input, 0.0, 0.05, float(config.FEE_RATE),
+                step=0.0005, format="%.4f")
+    short = inline("shorting", st.toggle, "Allow shorting", bool(config.ALLOW_SHORT))
+    strategy_name = field("Strategy", "strategy", st.selectbox, list(STRATEGY_CHOICES))
+    fill_label = field("Fill model", "fill", st.selectbox, ["Close (optimistic)", "Next open (realistic)"])
+    fill = "next_open" if fill_label.startswith("Next") else "close"
+    cash_rate = field("Cash yield (annual)", "cash_yield", st.number_input, 0.0, 0.25,
+                      float(config.CASH_RATE), step=0.005, format="%.3f")
+    borrow = field("Short borrow rate", "borrow", st.number_input, 0.0, 1.0,
+                   float(config.SHORT_BORROW_RATE), step=0.005, format="%.3f", disabled=not short)
 
-with st.sidebar.expander("Regime thresholds"):
-    adx_trend = st.slider("ADX trend", 10, 50, int(config.ADX_TREND))
-    adx_range = st.slider("ADX range", 5, 40, int(config.ADX_RANGE))
-    vol_cap = st.slider("Volatility cap (percentile)", 0.5, 1.0, float(config.VOL_CAP), 0.01)
-with st.sidebar.expander("Strategy parameters"):
-    entry_w = st.slider("Breakout entry window", 5, 100, 20)
-    exit_w = st.slider("Breakout exit window", 3, 60, 10)
-    rsi_entry = st.slider("Mean-reversion RSI entry", 1, 30, 10)
-    mr_exit = st.slider("Mean-reversion exit window", 2, 20, 5)
-strategy_params = {"trend_breakout": {"entry_window": entry_w, "exit_window": exit_w},
-                   "mean_reversion": {"rsi_entry": rsi_entry, "exit_window": mr_exit}}
-run = st.sidebar.button("Run backtest", type="primary", use_container_width=True)
+    with st.expander("Regime thresholds"):
+        note("How days are labelled TREND, RANGE or CRISIS.", "regime_thresholds")
+        adx_trend = field("ADX trend", "adx_trend", st.slider, 10, 50, int(config.ADX_TREND))
+        adx_range = field("ADX range", "adx_range", st.slider, 5, 40, int(config.ADX_RANGE))
+        vol_cap = field("Volatility cap (percentile)", "vol_cap", st.slider, 0.5, 1.0,
+                        float(config.VOL_CAP), 0.01)
+    with st.expander("Strategy parameters"):
+        entry_w = field("Breakout entry window", "entry_window", st.slider, 5, 100, 20)
+        exit_w = field("Breakout exit window", "exit_window", st.slider, 3, 60, 10)
+        rsi_entry = field("Mean-reversion RSI entry", "rsi_entry", st.slider, 1, 30, 10)
+        mr_exit = field("Mean-reversion exit window", "mr_exit", st.slider, 2, 20, 5)
+    strategy_params = {"trend_breakout": {"entry_window": entry_w, "exit_window": exit_w},
+                       "mean_reversion": {"rsi_entry": rsi_entry, "exit_window": mr_exit}}
+    run = inline("run_backtest", st.button, "Run backtest", type="primary", stretch=True)
 
 # --------------------------------------------------------------------- run
-st.title("StockForge")
+heading("StockForge", "app_start", level="title")
 st.caption(f"v{__version__}  |  research-backed trend-following signals, paper tracking and backtests  |  "
            "not financial advice")
 if run:
@@ -192,19 +200,21 @@ tab_today, tab_paper, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st
     ["Today's signals", "Paper tracking", "Scorecard", "Overview", "Ticker detail", "Trades & export", "Parameter sweep"])
 
 with tab_today:
-    st.subheader("Today's target weights")
+    heading("Today's target weights", "today_tab")
     st.caption("Long-only trend filter on a diversified basket. Each asset gets up to an equal share, scaled by how many "
                "of its 50/100/200-day averages the price is above; the rest is cash. Run it after the market closes. "
                "No orders are placed.")
     c1, c2 = st.columns([3, 1])
-    live_pick = c1.multiselect("Basket", list(config.LIVE_TICKERS), default=list(config.LIVE_TICKERS), key="live_pick")
-    live_extra = c1.text_input("Extra tickers (comma separated)", key="live_extra")
-    live_vt = c2.number_input("Vol target (0 = off)", 0.0, 0.5, float(config.LIVE_VOL_TARGET or 0.0),
-                              step=0.01, format="%.2f", key="live_vt")
-    live_band = c2.number_input("Rebalance band (0 = off)", 0.0, 0.5, float(config.LIVE_BAND),
-                                step=0.05, format="%.2f", key="live_band")
-    log_it = st.checkbox("Append to the signal log (needed for the Paper tracking tab)", value=True, key="log_it")
-    if st.button("Compute today's signals", type="primary", key="btn_signals"):
+    live_pick = field("Basket", "basket", st.multiselect, list(config.LIVE_TICKERS),
+                      default=list(config.LIVE_TICKERS), key="live_pick", container=c1)
+    live_extra = field("Extra tickers (comma separated)", "live_extra", st.text_input, key="live_extra", container=c1)
+    live_vt = field("Vol target (0 = off)", "vol_target", st.number_input, 0.0, 0.5,
+                    float(config.LIVE_VOL_TARGET or 0.0), step=0.01, format="%.2f", key="live_vt", container=c2)
+    live_band = field("Rebalance band (0 = off)", "band", st.number_input, 0.0, 0.5, float(config.LIVE_BAND),
+                      step=0.05, format="%.2f", key="live_band", container=c2)
+    log_it = inline("log_it", st.checkbox, "Append to the signal log (needed for the Paper tracking tab)",
+                    value=True, key="log_it")
+    if inline("compute_signals", st.button, "Compute today's signals", type="primary", key="btn_signals"):
         live_tickers = live_pick + [t.strip().upper() for t in live_extra.split(",")
                                     if t.strip() and t.strip().upper() not in live_pick]
         try:
@@ -220,13 +230,15 @@ with tab_today:
         if (date.today() - latest).days > 4:
             st.warning("The latest price is more than 4 days old: the data provider may be behind, or the market was closed.")
         m1, m2 = st.columns(2)
-        m1.metric("Invested", f"{res['weight'].sum():.1%}")
-        m2.metric("Cash", f"{1 - res['weight'].sum():.1%}")
+        metric("Invested", f"{res['weight'].sum():.1%}", "m_invested", container=m1)
+        metric("Cash", f"{1 - res['weight'].sum():.1%}", "m_cash", container=m2)
+        heading("Target weights", "signals_table", level="bold")
         st.dataframe(shown.round(4), use_container_width=True, hide_index=True)
+        heading("Weight by asset", "weights_chart", level="bold")
         fig = go.Figure(go.Bar(x=res["ticker"], y=res["weight"]))
         fig.update_layout(height=300, yaxis_tickformat=".0%", yaxis_title="target weight", margin=dict(t=20))
         st.plotly_chart(fig, use_container_width=True)
-        st.markdown("**Position sizing** (optional; no orders are placed)")
+        heading("Position sizing (optional; no orders are placed)", "sizing", level="bold")
         z1, z2 = st.columns(2)
         sizing_capital = z1.number_input("Portfolio value", 0.0, value=0.0, step=10000.0, key="live_capital")
         holdings_text = z2.text_area("Current holdings (optional, one TICKER,shares per line)", key="live_holdings")
@@ -245,15 +257,16 @@ with tab_today:
                 st.info(str(e))
 
 with tab_paper:
-    st.subheader("Paper portfolio vs buy & hold")
+    heading("Paper portfolio vs buy & hold", "paper_tab")
     st.caption("Follows your logged signals with realistic timing (weights decided at a close take effect at the next open, "
                "and every change pays the fee) and compares the result with equal-weight buy & hold of the same assets. "
                "Judge over months, not days.")
     p1, p2 = st.columns(2)
-    p_fee = p1.number_input("Fee rate", 0.0, 0.05, float(config.LIVE_FEE_RATE), step=0.0005, format="%.4f", key="p_fee")
-    p_cash = p2.number_input("Cash yield (annual)", 0.0, 0.25, float(config.CASH_RATE), step=0.005,
-                             format="%.3f", key="p_cash")
-    if st.button("Update tracker", type="primary", key="btn_track"):
+    p_fee = field("Fee rate", "p_fee", st.number_input, 0.0, 0.05, float(config.LIVE_FEE_RATE), step=0.0005,
+                  format="%.4f", key="p_fee", container=p1)
+    p_cash = field("Cash yield (annual)", "p_cash", st.number_input, 0.0, 0.25, float(config.CASH_RATE),
+                   step=0.005, format="%.3f", key="p_cash", container=p2)
+    if inline("update_tracker", st.button, "Update tracker", type="primary", key="btn_track"):
         try:
             with st.spinner("Simulating..."):
                 st.session_state["track"] = run_tracker(fee_rate=p_fee, cash_rate=p_cash, loader=live_loader)
@@ -267,10 +280,12 @@ with tab_paper:
             st.warning(w)
         pct = lambda x: "n/a" if x != x else f"{x:.1%}"
         k = st.columns(4)
-        k[0].metric("Paper total return", pct(s_["paper_total"]), delta=f"{s_['paper_total'] - s_['bh_total']:+.1%} vs buy & hold")
-        k[1].metric("Buy & hold total", pct(s_["bh_total"]))
-        k[2].metric("Paper max drawdown", pct(s_["paper_max_dd"]))
-        k[3].metric("Buy & hold max drawdown", pct(s_["bh_max_dd"]))
+        metric("Paper total return", pct(s_["paper_total"]), "m_paper_total", container=k[0],
+               delta=f"{s_['paper_total'] - s_['bh_total']:+.1%} vs buy & hold")
+        metric("Buy & hold total", pct(s_["bh_total"]), "m_bh_total", container=k[1])
+        metric("Paper max drawdown", pct(s_["paper_max_dd"]), "m_paper_dd", container=k[2])
+        metric("Buy & hold max drawdown", pct(s_["bh_max_dd"]), "m_bh_dd", container=k[3])
+        heading("Equity and drawdown", "paper_chart", level="bold")
         fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.7, 0.3], vertical_spacing=0.05,
                             subplot_titles=("Equity (start = 1)", "Drawdown"))
         fig.add_trace(go.Scatter(x=sim.index, y=sim["paper_equity"], name="Paper"), row=1, col=1)
@@ -281,48 +296,55 @@ with tab_paper:
         fig.update_layout(height=520, hovermode="x unified", margin=dict(t=40))
         fig.update_yaxes(tickformat=".0%", row=2, col=1)
         st.plotly_chart(fig, use_container_width=True)
-        st.caption(f"{s_['days']} trading days ({s_['start']} to {s_['end']}), {tr['signal_dates']} logged signal dates, "
-                   f"average invested {s_['avg_invested']:.0%}, turnover {s_['turnover_per_year']:.1f} per year.")
-        st.markdown("**Current target weights**")
+        note(f"{s_['days']} trading days ({s_['start']} to {s_['end']}), {tr['signal_dates']} logged signal dates, "
+             f"average invested {s_['avg_invested']:.0%}, turnover {s_['turnover_per_year']:.1f} per year.",
+             "paper_line")
+        heading("Current target weights", "paper_weights", level="bold")
         st.dataframe(tr["weights"].round(4), use_container_width=True)
 
 with tab_over:
+    heading("Summary", "overview_summary")
     if not out:
         st.info(NEED_RUN)
     else:
-        st.subheader("Summary")
         st.dataframe(pd.DataFrame({t: {k: fmt(k, v) for k, v in o["summary"].items()}
                                    for t, o in out.items()}).T, use_container_width=True)
         left, right = st.columns(2)
+        heading("Strategy equity", "overview_equity", level="bold", container=left)
         left.plotly_chart(overview_figure(out), use_container_width=True)
+        heading("Strategy vs buy & hold", "overview_compare", level="bold", container=right)
         right.plotly_chart(compare_figure(out), use_container_width=True)
 
 with tab_detail:
+    heading("Ticker detail", "detail_tab")
     if not out:
         st.info(NEED_RUN)
     else:
         t = st.selectbox("Ticker", list(out))
         o = out[t]
+        metric_help = {"buy_hold_return": "m_bh_return", "buy_hold_drawdown": "m_bh_drawdown"}
         for c, (k, v) in zip(st.columns(len(o["summary"])), o["summary"].items()):
-            c.metric(k.replace("_", " "), fmt(k, v))
-        show_regimes = st.checkbox("Shade regimes (green trend, blue range, red crisis)", True)
+            metric(k.replace("_", " "), fmt(k, v), metric_help.get(k, f"m_{k}"), container=c)
+        show_regimes = inline("shade_regimes", st.checkbox, "Shade regimes (green trend, blue range, red crisis)", True)
+        heading("Price, equity and drawdown", "detail_chart", level="bold")
         st.plotly_chart(detail_figure(o["result"], o["actions"], show_regimes), use_container_width=True)
 
         left, right = st.columns(2)
         with left:
-            st.markdown("**Strategy return before fees**")
+            heading("Strategy return before fees", "contrib", level="bold")
             contrib = pd.Series(o["contrib"])
             st.plotly_chart(go.Figure(go.Bar(x=contrib.index, y=contrib.values))
                             .update_layout(height=280, yaxis_tickformat=".0%"), use_container_width=True)
-            st.markdown("**Trade statistics**")
+            heading("Trade statistics", "trade_stats", level="bold")
             st.dataframe(pd.Series(o["stats"]).round(3).rename("value"), use_container_width=True)
         with right:
-            st.markdown("**Regime table** (stock = what the stock did on those days)")
+            heading("Regime table (stock = what the stock did on those days)", "regime_table", level="bold")
             st.dataframe(o["regimes"].round(4), use_container_width=True)
-            st.markdown("**Year by year**")
+            heading("Year by year", "yearly", level="bold")
             st.dataframe(o["yearly"].round(3), use_container_width=True)
 
 with tab_trades:
+    heading("Trades & export", "trades_tab")
     if not out:
         st.info(NEED_RUN)
     else:
@@ -330,31 +352,35 @@ with tab_trades:
         o = out[t]
         trades = o["trades"]
         if len(trades):
-            st.markdown("**By side (return per trade)**")
+            heading("By side (return per trade)", "by_side", level="bold")
             st.dataframe(trades.groupby("side")["return"]
                          .agg(trades="count", avg="mean", best="max", worst="min").round(4),
                          use_container_width=True)
-        st.markdown("**Trade log**")
+        heading("Trade log", "trade_log", level="bold")
         st.dataframe(trades, use_container_width=True, hide_index=True)
-        st.markdown("**Action log**")
+        heading("Action log", "action_log", level="bold")
         st.dataframe(o["actions"], use_container_width=True, hide_index=True)
         d1, d2 = st.columns(2)
-        d1.download_button("Download trades CSV", trades.to_csv(index=False), f"{t}_trades.csv", "text/csv")
-        d2.download_button("Download daily CSV", o["result"].to_csv(), f"{t}_daily.csv", "text/csv")
+        inline("dl_trades", st.download_button, "Download trades CSV", trades.to_csv(index=False),
+               f"{t}_trades.csv", "text/csv", container=d1)
+        inline("dl_daily", st.download_button, "Download daily CSV", o["result"].to_csv(),
+               f"{t}_daily.csv", "text/csv", container=d2)
 
 with tab_sweep:
+    heading("Parameter sweep", "sweep_tab")
     if not out:
         st.info(NEED_RUN)
     else:
         st.caption("Runs one backtest per cell using the sidebar settings for everything not swept. "
                    "Sweeping on the scored period and picking the best cell is overfitting: tune on "
                    "earlier data (move 'Scored from' back), then check on later data.")
-        t = st.selectbox("Ticker  ", list(out), key="sweep_ticker")
+        t = field("Ticker  ", "sweep_ticker", st.selectbox, list(out), key="sweep_ticker")
         names = list(SWEEP_PARAMS)
         c1, c2, c3 = st.columns(3)
-        x_name = c1.selectbox("X axis", names, index=0)
-        y_name = c2.selectbox("Y axis", names, index=names.index("ADX trend threshold"))
-        metric = c3.selectbox("Metric", list(SWEEP_METRICS))
+        x_name = field("X axis", "sweep_axes", st.selectbox, names, index=0, container=c1, suffix="_x")
+        y_name = field("Y axis", "sweep_axes", st.selectbox, names, index=names.index("ADX trend threshold"),
+                       container=c2, suffix="_y")
+        sweep_metric = field("Metric", "sweep_metric", st.selectbox, list(SWEEP_METRICS), container=c3)
 
         def axis_inputs(label, default):
             lo, hi, step = default
@@ -363,6 +389,7 @@ with tab_sweep:
                     b.number_input(f"{label} to", value=float(hi), key=f"{label}hi"),
                     c.number_input(f"{label} step", value=float(step), min_value=0.001, key=f"{label}st"))
 
+        heading("Values to test (from, to, step)", "sweep_ranges", level="bold")
         xa = axis_inputs("X", (10, 60, 10))
         ya = axis_inputs("Y", (15, 35, 5))
 
@@ -381,16 +408,17 @@ with tab_sweep:
             st.warning("Pick two different parameters.")
         elif len(xs) * len(ys) > 150:
             st.warning("Grid too large (max 150 cells). Widen the step.")
-        elif st.button("Run sweep", type="primary"):
+        elif inline("run_sweep", st.button, "Run sweep", type="primary"):
             config.ADX_TREND, config.ADX_RANGE, config.VOL_CAP = adx_trend, adx_range, vol_cap
             prices = load_ticker(t, config.START_DATE, config.END_DATE)
             with st.spinner("Sweeping..."):
-                st.session_state["sweep"] = (t, metric, sweep_grid(
+                st.session_state["sweep"] = (t, sweep_metric, sweep_grid(
                     prices, eval_start, capital, fee, borrow, short,
-                    x_name, xs, y_name, ys, metric, strategy_params, cash_rate))
+                    x_name, xs, y_name, ys, sweep_metric, strategy_params, cash_rate))
         if "sweep" in st.session_state:
             st_t, st_metric, grid = st.session_state["sweep"]
             fmt_z = ".0%" if st_metric != "Sharpe" else ".2f"
+            heading("Sweep heatmap", "sweep_heatmap", level="bold")
             fig = go.Figure(go.Heatmap(
                 z=grid.values, x=[str(c) for c in grid.columns], y=[str(i) for i in grid.index],
                 colorscale="RdYlGn", zmid=0, texttemplate="%{z:" + fmt_z + "}",

@@ -1,0 +1,773 @@
+"""Text for the dashboard's contextual help popovers (the small ? icons).
+
+Pure data: no Streamlit import, so it can be tested on its own (tests/test_help_text.py).
+Every entry describes what the code in this repository actually does. Defaults and
+thresholds are read from config.py and the scorecard constants, so the text follows them if
+they change. Entries explain terms; none of them is investment advice.
+
+Each entry has a title, what the thing is or does, optionally a list of terms (for tables),
+why you would use it (or how to read it, for metrics) and anything worth knowing.
+"""
+from dataclasses import dataclass
+
+import config
+from data.universe import UNIVERSES
+from portfolio import scorecard as sc
+
+
+@dataclass(frozen=True)
+class Help:
+    title: str
+    what: str
+    why: str = ""
+    note: str = ""
+    terms: tuple = ()          # ((term, explanation), ...) shown as a short list
+    why_label: str = "Why use it"
+
+
+def _metric(title, what, read, note=""):
+    return Help(title, what, read, note, why_label="How to read it")
+
+
+_LOOKBACKS = "/".join(str(n) for n in config.LIVE_LOOKBACKS)
+_UNI = {k: len(v) for k, v in UNIVERSES.items()}
+
+HELP = {
+    # ------------------------------------------------------------------ whole app
+    "app_start": Help(
+        "Where to start",
+        "StockForge has two kinds of tabs. Today's signals and Paper tracking are for day-to-day use: they "
+        "use the basket in config.py (LIVE_TICKERS) and their own controls. Overview, Ticker detail, Trades "
+        "& export and Parameter sweep are research tabs: they show backtests (a replay of a rule on past "
+        "prices) and stay empty until you press Run backtest in the sidebar. The Scorecard has its own "
+        "stock list and uses a few sidebar settings.",
+        "Click any ? icon for a short explanation of the control, number or table next to it.",
+        "Nothing here places orders, and past results do not guarantee future results. This is not financial advice.",
+    ),
+
+    # -------------------------------------------------------------------- sidebar
+    "tickers": Help(
+        "Tickers",
+        "The stocks to backtest on the research tabs. The list comes from TICKERS in config.py "
+        "(Yahoo Finance symbols; NSE-listed stocks end in .NS).",
+        "Each ticker is backtested on its own, so you can compare how the same rules behave on different stocks.",
+        f"Prices are downloaded from {config.START_DATE} and stored in a local database. Prices are adjusted "
+        "for splits and dividends.",
+    ),
+    "extra_tickers": Help(
+        "Extra tickers",
+        "Additional Yahoo Finance symbols, separated by commas, added to the tickers picked above "
+        "(for example TCS.NS, NVDA). They are converted to upper case and duplicates are ignored.",
+        "Test a stock that is not in the default list without editing config.py.",
+        "A symbol with no data is skipped with a warning when you run the backtest.",
+    ),
+    "scored_from": Help(
+        "Scored from",
+        "The first day that counts in the results. Data before this date is still used, but only to warm up "
+        "indicators such as the 200-day average, so the rule has enough history on day one.",
+        "Choose the period you want to judge. Results are measured only from here to the latest price.",
+        "A strategy only counts as tested out of sample if you chose its settings before looking at this "
+        "period. Adjusting settings until this period looks good is overfitting. The Scorecard tab also "
+        "starts here.",
+    ),
+    "capital": Help(
+        "Starting capital",
+        "The amount the equity curve starts from, in whatever currency the stock trades in.",
+        "Only changes how the equity numbers look.",
+        "Positions are fractions of the portfolio and fees are percentages, so changing this does not change "
+        "returns, Sharpe or drawdowns.",
+    ),
+    "fee": Help(
+        "Fee rate",
+        "The cost charged on every change in position, as a fraction of the amount traded. "
+        "0.001 means 0.1%. Moving from fully invested to flat pays it once; flipping from long to short "
+        "pays it on both legs.",
+        "A rough allowance for commissions, spreads and slippage. Active rules trade often, so costs can "
+        "turn a good-looking result into a poor one.",
+        "It is a flat rate, not a model of your own broker or taxes. Try doubling it to see how fragile a result is.",
+    ),
+    "shorting": Help(
+        "Allow shorting",
+        "Lets the original regime-gated strategy bet on a price falling (a short position, shown as "
+        "-1) as well as rising.",
+        "Shows whether the original strategy does better or worse when it can profit from declines.",
+        "It only affects the original strategy. The trend filters are long-only and ignore it. A short can "
+        "lose more than the amount invested, and it pays the short borrow rate below.",
+    ),
+    "strategy": Help(
+        "Strategy",
+        "The rule that decides how much to hold each day. It applies to Overview, Ticker detail and "
+        "Trades & export.",
+        "",
+        "",
+        terms=(
+            ("Regime-gated (original)",
+             "Detects the market regime from the stock's own prices. In a TREND regime it uses a breakout rule; "
+             "in a RANGE regime it uses a mean-reversion rule; in other regimes it stays out."),
+            ("Trend filter 50/100/200",
+             "Long-only. The position is the share of the 50, 100 and 200-day averages the price is above "
+             "(0, one third, two thirds or fully invested)."),
+            ("Trend filter + 10% vol target",
+             "The same trend vote, scaled down when the stock's recent volatility is above 10% a year. It "
+             "never goes above fully invested."),
+        ),
+    ),
+    "fill": Help(
+        "Fill model",
+        "The price at which the simulated trades happen after a signal.",
+        "Decides how realistic the backtest is.",
+        "",
+        terms=(
+            ("Close (optimistic)",
+             "Trades at the same close that produced the signal. In real life you only know that close once "
+             "the market has shut, so this flatters the result."),
+            ("Next open (realistic)",
+             "Trades at the next day's opening price, which is what you could actually do after seeing the close."),
+        ),
+    ),
+    "cash_yield": Help(
+        "Cash yield (annual)",
+        "The yearly interest earned on the part of the portfolio that is not invested. "
+        "0.03 means 3%.",
+        "Fair comparison for strategies that sit in cash often. Buy & hold is always fully invested, so it "
+        "earns no cash yield.",
+        "Sharpe is then measured in excess of this rate. The default is CASH_RATE in config.py. "
+        "Use a short-term rate for the stock's own currency.",
+    ),
+    "borrow": Help(
+        "Short borrow rate",
+        "The yearly cost of holding a short position, charged daily on the size of the short.",
+        "Short sellers borrow shares and pay to do so, so it is a real drag.",
+        "Only available when Allow shorting is on.",
+    ),
+    "regime_thresholds": Help(
+        "Regime thresholds",
+        "The rules that label every day as a regime. TREND: ADX at or above the trend threshold. "
+        "RANGE: ADX at or below the range threshold. CRISIS: volatility at or above the cap, which overrides "
+        "the others. Days in between are NEUTRAL, and the first days are WARMUP.",
+        "Regimes switch strategies on and off in the original strategy and colour the price chart.",
+        "They also colour the chart and fill the regime table for the trend-filter strategies, which "
+        "do not use them to trade. Keep the range threshold below the trend threshold.",
+    ),
+    "adx_trend": Help(
+        "ADX trend",
+        "ADX (Average Directional Index, 14 days) is a 0 to 100 measure of how strong a trend is, whatever its "
+        "direction. A day is labelled TREND when ADX is at or above this number.",
+        "Raise it to call fewer days a trend and be pickier; lower it to allow weaker trends.",
+        "The breakout strategy only trades in TREND regimes. ADX says nothing about whether the trend is up or down.",
+    ),
+    "adx_range": Help(
+        "ADX range",
+        "A day is labelled RANGE (sideways market) when ADX is at or below this number.",
+        "The mean-reversion strategy only trades in RANGE regimes.",
+        "Days with ADX between the two thresholds are NEUTRAL and the original strategy holds nothing.",
+    ),
+    "vol_cap": Help(
+        "Volatility cap (percentile)",
+        "Volatility is the size of the stock's recent daily moves. Each day's 20-day volatility is ranked "
+        "against the past year (252 trading days). If the rank is at or above this cap, the day is labelled "
+        "CRISIS. At 0.80, the days when volatility is among the highest 20% of the past year are CRISIS.",
+        "Keeps the original strategy out when markets are unusually turbulent.",
+        "It is a relative ranking against the stock's own recent history, not a fixed volatility level. "
+        "CRISIS overrides TREND and RANGE.",
+    ),
+    "entry_window": Help(
+        "Breakout entry window",
+        "In a TREND regime the rule buys when the close rises above the highest high of the previous N days "
+        "(and shorts below the lowest low when shorting is allowed). This sets N in trading days.",
+        "A longer window waits for a bigger breakout, so it trades less and enters later.",
+        "Original strategy only.",
+    ),
+    "exit_window": Help(
+        "Breakout exit window",
+        "A breakout long position is closed when the close falls below the lowest low of the previous N days. "
+        "This sets N in trading days.",
+        "A shorter window exits faster and protects gains sooner, but is shaken out more easily.",
+        "Original strategy only. A change of regime can also close the position.",
+    ),
+    "rsi_entry": Help(
+        "Mean-reversion RSI entry",
+        "In a RANGE regime the rule buys after a sharp dip: when the 2-day RSI (a 0 to 100 gauge of very "
+        "recent buying versus selling pressure) falls below this number. With shorting it sells when RSI "
+        "is above 100 minus this number.",
+        "Lower values wait for a deeper dip, so there are fewer but more extreme entries.",
+        "Original strategy only.",
+    ),
+    "mr_exit": Help(
+        "Mean-reversion exit window",
+        "A mean-reversion long position is closed when the close rises above its average of the last N days.",
+        "A short window takes small bounces quickly; a longer one waits for a fuller recovery.",
+        "Original strategy only.",
+    ),
+    "run_backtest": Help(
+        "Run backtest",
+        "Runs the strategy on every selected ticker with the current sidebar settings and fills the "
+        "Overview, Ticker detail, Trades & export and Parameter sweep tabs.",
+        "",
+        "Changing a setting does nothing until you press this. The first run for a ticker downloads its "
+        "prices, which can take a while. Each press replaces the previous results.",
+    ),
+
+    # ---------------------------------------------------------- Today's signals
+    "today_tab": Help(
+        "Today's target weights",
+        "For each asset in the basket the dashboard checks whether its price is above its moving averages "
+        f"({_LOOKBACKS} days by default). The share of averages it is above becomes the asset's trend score "
+        "(0 to 1) and each asset gets up to an equal share of the portfolio, scaled by that score. "
+        "What is not invested is cash.",
+        "Gives a rule-based target allocation to follow on paper.",
+        "Run it after the market closes. No orders are placed.",
+    ),
+    "basket": Help(
+        "Basket",
+        "The assets the signals are computed for. The default (LIVE_TICKERS in config.py) is five ETFs, "
+        "each standing for a different kind of asset: SPY (large US stocks), QQQ (large US tech-heavy "
+        "stocks), EFA (stocks in other developed countries), TLT (long-term US government bonds) and GLD (gold).",
+        "A basket of different asset types is what the trend-filter research in this project is based on.",
+        "Each asset gets an equal share of the portfolio, so adding or removing assets changes every weight.",
+    ),
+    "live_extra": Help(
+        "Extra tickers",
+        "More Yahoo Finance symbols, separated by commas, added to the basket for this run.",
+        "Include an instrument you trade that is not in the default basket.",
+        "A ticker needs about a year of price history (250 trading days), otherwise it is skipped.",
+    ),
+    "vol_target": Help(
+        "Vol target (0 = off)",
+        "Volatility is how much an asset's price swings. A volatility target of 0.10 aims for about 10% a "
+        "year. If an asset has been more volatile than the target over the last 60 days, its score is scaled "
+        "down in proportion.",
+        "Holds less of assets that have become jumpy.",
+        "It only ever reduces exposure and never goes above fully invested. Enter 0 to switch it off. "
+        "The default is LIVE_VOL_TARGET in config.py.",
+    ),
+    "band": Help(
+        "Rebalance band (0 = off)",
+        "Without a band the score can drift by tiny amounts every day. With a band, the score logged last "
+        "time is kept unless the new score has moved by more than this amount (on the 0 to 1 scale).",
+        "Cuts small trades and the fees that come with them.",
+        "It works from your signal log, so it needs earlier logged runs. A full exit (score 0) always goes "
+        "through. Held assets are marked in the band_held column. The default is LIVE_BAND in config.py.",
+    ),
+    "log_it": Help(
+        "Append to the signal log",
+        "Saves each asset's result for this run to results/signals_log.csv, with the date.",
+        "The Paper tracking tab follows this log, so signals have to be logged to be tracked. It also adds the "
+        "prev_weight and changed columns.",
+        "Every press of Compute adds rows, so running it several times a day logs it several times "
+        "(the tracker uses the latest run for each date).",
+    ),
+    "compute_signals": Help(
+        "Compute today's signals",
+        "Downloads about two years of recent prices for each asset, computes the trend scores and target "
+        "weights, and optionally logs them.",
+        "",
+        "Prices are cached for 15 minutes. Run it after the market closes, otherwise the latest price may "
+        "be from the previous day.",
+    ),
+    "m_invested": _metric(
+        "Invested",
+        "The part of the portfolio the rule wants in assets, which is the sum of all target weights.",
+        "100% means fully invested. A lower number means the rule is holding back, because some assets are "
+        "below their averages or have been volatile.",
+    ),
+    "m_cash": _metric(
+        "Cash",
+        "The part of the portfolio left uninvested: 100% minus Invested.",
+        "A high figure means many assets are below their trend averages.",
+    ),
+    "signals_table": Help(
+        "Target weights table",
+        "One row per asset.",
+        "",
+        "",
+        terms=(
+            ("ticker", "The instrument."),
+            ("last_date", "The date of the newest price used."),
+            ("close", "The last closing price."),
+            ("sma200_gap", "How far the close is above (positive) or below (negative) its 200-day average, "
+                           "as a fraction. 0.05 means 5% above."),
+            ("signal", "The trend score from 0 to 1 (after any volatility target and band)."),
+            ("weight", "The target share of the whole portfolio: signal divided by the number of assets."),
+            ("prev_weight", "The weight in the previous logged run. Shown when logging is on."),
+            ("changed", "True if the weight moved by more than 1 point since the previous run."),
+            ("band_held", "True if the rebalance band kept last time's score."),
+        ),
+    ),
+    "weights_chart": Help(
+        "Target weights chart",
+        "A bar for each asset showing its target weight.",
+        "A quick view of where the rule wants the portfolio.",
+        "The bars add up to the Invested figure, not 100%.",
+    ),
+    "sizing": Help(
+        "Position sizing",
+        "Turns the target weights into money amounts and whole-share trades. Enter your portfolio value "
+        "(cash plus holdings) and optionally what you hold now, one TICKER,shares per line.",
+        "Shows roughly what moving to the targets would involve.",
+        "Uses last-close prices and assumes one currency for every ticker. Shares are rounded down to whole "
+        "shares, trades smaller than 0.5% of the portfolio are ignored, and the cost estimate uses "
+        "the live fee rate in config.py. If you give holdings but no value, the value is worked out from the holdings. "
+        "Holdings that are not in the basket are left out of the plan. No orders are placed.",
+        terms=(
+            ("target_weight / target_amount", "The target share and its money value."),
+            ("current_shares / current_weight", "What you hold now and its share of the portfolio."),
+            ("target_shares", "Whole shares needed to match the target."),
+            ("trade_shares / trade_amount", "Shares and money to buy (positive) or sell (negative)."),
+            ("action", "BUY, SELL, hold, or below min trade."),
+        ),
+    ),
+
+    # ----------------------------------------------------------- Paper tracking
+    "paper_tab": Help(
+        "Paper portfolio vs buy & hold",
+        "Replays the signals you have logged as if you had followed them, and compares the result with "
+        "equal-weight buy & hold of the same assets.",
+        "Shows how the rule does on data it has not seen, with no money at risk.",
+        "Weights decided at a close take effect at the next open, and every change pays the fee. Days when "
+        "you did not log signals keep the previous weights. A few weeks of results say almost nothing, so "
+        "judge over months.",
+    ),
+    "p_fee": Help(
+        "Fee rate (tracker)",
+        "The cost charged on every change in weights in the paper simulation, as a fraction of the amount "
+        "traded. 0.001 means 0.1%.",
+        "Keeps the paper result honest about trading costs.",
+        "Separate from the sidebar fee, which belongs to the backtest tabs. The default is LIVE_FEE_RATE in config.py.",
+    ),
+    "p_cash": Help(
+        "Cash yield (tracker)",
+        "The yearly interest the simulation credits on the uninvested part of the paper portfolio.",
+        "Fairer when the rule holds a lot of cash.",
+        "Buy & hold is always fully invested and earns none. Separate from the sidebar setting.",
+    ),
+    "update_tracker": Help(
+        "Update tracker",
+        "Reads your signal log, downloads prices since the first logged signal and runs the paper simulation.",
+        "",
+        "It needs a signal log, so run Compute today's signals with logging on first.",
+    ),
+    "m_paper_total": _metric(
+        "Paper total return",
+        "How much the paper portfolio gained or lost since the first logged signal, after fees. "
+        "The small number underneath is the difference from buy & hold, in percentage points.",
+        "Positive means a gain. Compare it with buy & hold, but only over a long enough period.",
+    ),
+    "m_bh_total": _metric(
+        "Buy & hold total",
+        "The return of holding all the same assets in equal weights over the same days, rebalanced daily.",
+        "The yardstick for the paper return. A trend rule often earns less in a rising market and tries to lose less in a falling one.",
+    ),
+    "m_paper_dd": _metric(
+        "Paper max drawdown",
+        "The biggest fall of the paper portfolio from a previous high point to a later low.",
+        "-10% means at worst it was 10% below its best value so far. Smaller falls are easier to live with.",
+        "A short history may not include a real market fall.",
+    ),
+    "m_bh_dd": _metric(
+        "Buy & hold max drawdown",
+        "The same measure for equal-weight buy & hold.",
+        "Compare it with the paper drawdown. Limiting drawdowns is the main aim of a trend filter.",
+    ),
+    "paper_chart": Help(
+        "Equity and drawdown chart",
+        "The top panel shows the value of the paper portfolio and of buy & hold, both starting at 1. "
+        "The bottom panel shows how far each is below its previous high.",
+        "Shows when and how deeply each one fell.",
+        "Hover for exact values. Click a legend name to hide or show a line. Drag to zoom and double-click "
+        "to reset.",
+    ),
+    "paper_line": Help(
+        "Summary line",
+        "A short recap under the chart.",
+        "",
+        "",
+        terms=(
+            ("trading days", "Days in the simulation, from the first signal to the latest price."),
+            ("logged signal dates", "Number of different dates in your signal log."),
+            ("average invested", "The average share of the portfolio held in assets, the rest being cash."),
+            ("turnover per year", "The total of all weight changes per year. 1.0 means the equivalent of "
+                                  "trading the whole portfolio once a year; higher means more trading and more fees."),
+        ),
+    ),
+    "paper_weights": Help(
+        "Current target weights",
+        "The latest target weight for each asset in your signal log.",
+        "The allocation the paper portfolio is following now.",
+        "It is a record of the last logged run, not a new calculation.",
+    ),
+
+    # ---------------------------------------------------------------- Scorecard
+    "card_tab": Help(
+        "Scorecard",
+        "Grades a strategy with six pass or fail checks across a list of US stocks. Every stock gets an "
+        "equal share, trades happen at the next open, and results are measured from the Scored from date "
+        "in the sidebar. The sidebar fee, borrow rate, cash yield and regime thresholds apply.",
+        "A stricter test than one backtest, asking whether a result looks like skill or luck.",
+        "Passing means a strategy is worth paper trading, not that it will make money.",
+    ),
+    "card_strategies": Help(
+        "Strategies to grade",
+        "The rules to test. Choose several to compare them side by side.",
+        "",
+        "buy_and_hold and sma200 are controls: if a strategy cannot beat them it adds little.",
+        terms=(
+            ("regime_long / regime_long_short",
+             "The original regime-gated strategy, without and with shorting."),
+            ("trend_filter", "Long-only vote across the 50, 100 and 200-day averages."),
+            ("trend_filter_vol10", "The same vote scaled down by a 10% volatility target."),
+            ("live_rule", "The rule the live tabs use, with the lookbacks, volatility target and "
+                          "rebalance band from config.py."),
+            ("sma_crossover", "Raw 20/50-day moving-average crossover with no filters. A baseline to beat."),
+            ("sma_crossover_filtered", "The same crossover with extra entry filters (ADX, gap between the "
+                                       "averages, RSI, MACD and volume)."),
+            ("sma200", "Hold while the close is above its 200-day average."),
+            ("buy_and_hold", "Always fully invested."),
+        ),
+    ),
+    "card_universe": Help(
+        "Stock list",
+        "The group of instruments the strategy is graded on, all given equal weight.",
+        "",
+        "us_small and us_large are today's large companies, picked with hindsight, which flatters every "
+        "strategy and buy & hold. etf_assets is the more honest list.",
+        terms=(
+            ("us_small", f"{_UNI['us_small']} large US stocks (the first {_UNI['us_small']} of us_large)."),
+            ("us_large", f"{_UNI['us_large']} large US stocks."),
+            ("etf_assets", f"{_UNI['etf_assets']} funds covering different asset classes (the live basket)."),
+        ),
+    ),
+    "card_save": Help(
+        "Save these runs to the history table",
+        "Stores each graded run in the local database.",
+        "Lets you compare ideas over time in the Past scorecard runs table at the bottom.",
+        "Saved runs record the results, not the sidebar regime thresholds.",
+    ),
+    "run_scorecard": Help(
+        "Run scorecard",
+        "Grades each selected strategy on every stock in the chosen list.",
+        "",
+        "The first run downloads prices for every stock, which can take a few minutes. Later runs are faster "
+        "because prices are stored locally. It does not use the sidebar tickers or the Run backtest button.",
+    ),
+    "card_comparison": Help(
+        "Comparison table",
+        "One row per graded strategy.",
+        "",
+        "Each result is explained under the checks below. The verdict is QUALIFIES only if all six pass.",
+        terms=(
+            ("stocks", "How many stocks were tested."),
+            ("sharpe", "Return earned per unit of up-and-down risk, per year."),
+            ("sharpe low", "Lower end of a 95% range for the Sharpe."),
+            ("trades", "Total trades entered across all stocks."),
+            ("random p", "Share of random timings that did as well. Lower is better."),
+            ("winning years", "Years with a positive return."),
+            ("sharpe, costs x2", "Sharpe if fees were doubled."),
+            ("checks passed", "How many of the six checks passed."),
+            ("verdict", "QUALIFIES or NOT YET."),
+        ),
+    ),
+    "card_checks": Help(
+        "The six checks",
+        "Each is pass or fail against a fixed threshold, and the strategy's results are averaged "
+        "across the stocks with equal weights.",
+        "",
+        "Thresholds were fixed in advance, not fitted. The scorecard measures an absolute edge; a trend "
+        "filter's main benefit, smaller falls, is shown below but not graded.",
+        terms=(
+            ("Sharpe ratio", f"Return per unit of risk, annualised, must be at least {sc.TARGET_SHARPE}. "
+                             "Higher means a smoother ride for the return."),
+            ("Sharpe low estimate", "The Sharpe is re-estimated 1,000 times on reshuffled 20-day blocks of "
+                                    "the results. The lowest 2.5% edge must still be above 0, so the "
+                                    "result is not just a fluke of one path."),
+            ("Number of trades", f"At least {sc.MIN_TRADES} entries across all stocks, because a handful of "
+                                 "trades proves little."),
+            ("Random timing p", "The strategy's positions are shifted randomly in time 300 times, which keeps "
+                                "how much and how long it is invested but destroys the timing. p is the share "
+                                f"of random versions that did at least as well. It must be below {sc.LUCK_P}, "
+                                "otherwise the timing shows no skill."),
+            ("Winning years", "Calendar years with at least 60 trading days that ended in profit: "
+                              "at least two thirds must."),
+            ("Sharpe, costs doubled", "The Sharpe after doubling the fee must still be above 0, so "
+                                      "thin edges that vanish with costs fail."),
+        ),
+    ),
+    "card_info": Help(
+        "Compared with buy and hold",
+        "Information only, not graded.",
+        "Shows what the market alone delivered over the same period.",
+        "A real strategy should be judged against these figures.",
+        terms=(
+            ("Buy and hold Sharpe", "The Sharpe of simply holding the same stocks equally."),
+            ("Worst fall", "The largest drop from a previous high, for the strategy and for buy & hold."),
+            ("Return per year", "Average daily return times 252 trading days: a simple, not compounded, estimate."),
+            ("Cash yield", "Shown when a yield is set; the Sharpe figures are then in excess of it."),
+        ),
+    ),
+    "card_history": Help(
+        "Past scorecard runs",
+        "The latest 50 saved scorecard runs, newest first (times are UTC).",
+        "Compare how different strategies, stock lists or start dates scored.",
+        "Only runs saved with Save these runs to the history table appear here. Each row shows the "
+        "settings and the main results (stocks, sharpe, sharpe_low, trades, random_p, checks passed).",
+    ),
+
+    # ------------------------------------------------------------------ Overview
+    "overview_summary": Help(
+        "Summary table",
+        "One row per backtested ticker, measured from the Scored from date, with fees applied.",
+        "",
+        "Percentages are shown for everything except Sharpe.",
+        terms=(
+            ("total return", "Gain or loss of the strategy over the whole period."),
+            ("annual return", "The same, expressed as a steady yearly growth rate (compounded)."),
+            ("sharpe", "Return per unit of risk, annualised. Higher is better; below 0 means it lost money "
+                       "relative to cash. Only meaningful over a long period."),
+            ("max drawdown", "Biggest fall from a previous high. -30% means the strategy at worst "
+                             "lost 30% from its peak."),
+            ("buy hold return", "What holding the stock the whole time returned."),
+            ("buy hold drawdown", "Biggest fall for buy & hold, to compare with the strategy's."),
+        ),
+    ),
+    "overview_equity": Help(
+        "Strategy equity chart",
+        "The value of the strategy for each ticker, rebased so that every line starts at 100.",
+        "Lets you compare tickers with different prices on the same scale.",
+        "It shows the strategy, not the stock. Click a legend name to hide a line.",
+    ),
+    "overview_compare": Help(
+        "Strategy vs buy & hold chart",
+        "Bars comparing each ticker's strategy total return with its buy & hold total return.",
+        "Shows where the strategy beat or trailed simply holding the stock.",
+        "Total return alone ignores risk. Check the drawdowns in the summary table too.",
+    ),
+
+    # ------------------------------------------------------------ Ticker detail
+    "detail_tab": Help(
+        "Ticker detail",
+        "A closer look at the backtest of one ticker: key numbers, a price chart with the strategy's trades, "
+        "and tables that break the result down.",
+        "Understand why a ticker's result looks the way it does.",
+        "Pick another ticker to switch. The numbers come from the last Run backtest.",
+    ),
+    "m_total_return": _metric(
+        "Total return",
+        "The strategy's gain or loss over the scored period, after fees.",
+        "+25% means 100 became 125. It says nothing about the risk taken.",
+    ),
+    "m_annual_return": _metric(
+        "Annual return",
+        "The total return expressed as a steady yearly rate (compounded, assuming 252 trading days a year).",
+        "Lets you compare periods of different length.",
+        "Over a short period it can look very large or small.",
+    ),
+    "m_sharpe": _metric(
+        "Sharpe",
+        "Annualised average daily return per unit of daily ups and downs. If a cash yield is set it is "
+        "in excess of it.",
+        "Higher is better. Below 0 is a loss; around 1 is often considered decent; much higher over a "
+        "short period is often luck.",
+        "It treats upside and downside swings alike, and needs a long history to mean much.",
+    ),
+    "m_max_drawdown": _metric(
+        "Max drawdown",
+        "The largest fall of the strategy from a previous peak to a later low.",
+        "-20% means at worst the strategy was 20% below its best value. A smaller (less negative) number is easier to hold through.",
+        "It is the worst case in this period, not a limit on what could happen.",
+    ),
+    "m_bh_return": _metric(
+        "Buy hold return",
+        "What buying the stock at the start and holding to the end would have returned. Prices are "
+        "adjusted for splits and dividends.",
+        "The benchmark the strategy has to beat to be worthwhile.",
+    ),
+    "m_bh_drawdown": _metric(
+        "Buy hold drawdown",
+        "The largest fall of buy & hold from a previous peak.",
+        "Compare with the strategy's drawdown to see whether it cushioned the falls.",
+    ),
+    "shade_regimes": Help(
+        "Shade regimes",
+        "Tints the price chart by market regime: green for TREND, blue for RANGE, red for CRISIS. "
+        "NEUTRAL and warm-up days are not tinted.",
+        "Shows what kind of market the strategy was in when it traded.",
+        "The thresholds come from the Regime thresholds in the sidebar.",
+    ),
+    "detail_chart": Help(
+        "Price, equity and drawdown chart",
+        "Three linked panels over the same dates.",
+        "",
+        "Hover for exact values. Drag to zoom, double-click to reset, click a legend "
+        "name to hide a line. The toolbar appears when you hover over the chart.",
+        terms=(
+            ("Price & actions", "Daily candles (open, high, low, close). Green up-triangles mark buys and "
+                                "covers of a short; red down-triangles mark sells and shorts. Partial "
+                                "adds and reductions are not marked: see the Action log."),
+            ("Equity vs buy & hold", "The strategy's value (solid) against holding the stock (dotted)."),
+            ("Drawdown", "How far each is below its previous high. Deeper means a bigger fall."),
+        ),
+    ),
+    "contrib": Help(
+        "Strategy return before fees",
+        "How much each part of the strategy would have returned on its own share of the portfolio, "
+        "before fees and borrow costs.",
+        "Shows which part of the strategy did the work, such as breakouts or mean reversion.",
+        "Because fees are excluded, the bars will not add up to the total return.",
+    ),
+    "trade_stats": Help(
+        "Trade statistics",
+        "Summary numbers for all trades. Fractions: 0.1 means 10%.",
+        "",
+        "",
+        terms=(
+            ("trades", "Number of separate trades."),
+            ("time_in_market", "Share of days with an open position."),
+            ("fees_drag", "Total fees paid, as a share of the portfolio."),
+            ("borrow_drag", "Total short borrow cost, as a share of the portfolio."),
+            ("win_rate", "Share of trades that made money."),
+            ("avg_win / avg_loss", "Average result of winning and losing trades."),
+            ("avg_days_held", "Average trading days per trade."),
+        ),
+    ),
+    "regime_table": Help(
+        "Regime table",
+        "Results grouped by the regime on the previous day, which is when the position was decided.",
+        "Shows in which kinds of market the strategy made or lost money.",
+        "",
+        terms=(
+            ("days", "Number of days in that regime."),
+            ("in_market", "Share of those days the strategy held a position."),
+            ("strategy", "The strategy's compounded return on those days."),
+            ("stock", "What simply holding the stock did on the same days."),
+            ("fees", "Fees paid on those days, as a share of the portfolio."),
+        ),
+    ),
+    "yearly": Help(
+        "Year by year",
+        "The strategy's and buy & hold's return for each calendar year.",
+        "Shows whether results were steady or came from one lucky year.",
+        "The first and last years may be partial.",
+    ),
+
+    # ----------------------------------------------------------- Trades & export
+    "trades_tab": Help(
+        "Trades & export",
+        "Every trade and position change of the backtest for one ticker, plus CSV downloads.",
+        "Check individual trades or analyse the results in a spreadsheet.",
+        "The numbers come from the last Run backtest.",
+    ),
+    "by_side": Help(
+        "By side",
+        "Trades grouped into LONG (betting on a rise) and SHORT (betting on a fall).",
+        "Shows whether one side earned the results.",
+        "Per-trade return as a fraction: 0.05 means 5%.",
+        terms=(
+            ("trades", "Number of trades on that side."),
+            ("avg / best / worst", "Average, best and worst trade return."),
+        ),
+    ),
+    "trade_log": Help(
+        "Trade log",
+        "One row per completed or open trade.",
+        "",
+        "Return counts the days the position was held, including the entry fee, but not the exit "
+        "fee, which is charged the next day.",
+        terms=(
+            ("entry / exit", "First and last day the position was held."),
+            ("side", "LONG or SHORT."),
+            ("days", "Trading days held."),
+            ("return", "Compounded return over the holding period."),
+            ("regime_at_entry", "The market regime when the trade was decided."),
+            ("strategy_at_entry", "Which sub-strategy opened it."),
+        ),
+    ),
+    "action_log": Help(
+        "Action log",
+        "Every change in the position, including partial ones from the trend filters.",
+        "",
+        "price is the close on the day the signal was generated, which is the day before the date shown. "
+        "With the Next open fill model the simulated trade happens at the following open, so it differs.",
+        terms=(
+            ("action", "BUY, SELL, SHORT, COVER (close a short), ADD or REDUCE."),
+            ("from / to", "Position before and after: 1 is fully long, 0 flat, -1 fully short."),
+            ("regime", "The regime when the decision was made."),
+        ),
+    ),
+    "dl_trades": Help(
+        "Download trades CSV",
+        "Saves the trade log as a CSV file.",
+        "",
+        "",
+    ),
+    "dl_daily": Help(
+        "Download daily CSV",
+        "Saves the full day-by-day backtest as a CSV file: prices, indicators, regime, signals, position, "
+        "costs, strategy return, equity and buy & hold.",
+        "Analyse every day in a spreadsheet or your own code.",
+        "It is a large table.",
+    ),
+
+    # ----------------------------------------------------------- Parameter sweep
+    "sweep_tab": Help(
+        "Parameter sweep",
+        "Runs a backtest for every combination of two settings and shows the results as a heatmap.",
+        "See how sensitive the result is to a setting. A result that holds across a neighbourhood of "
+        "values is more believable than a single lucky cell.",
+        "Choosing the best-looking cell on the scored period is overfitting: tune on earlier data, then "
+        "check on later data. The sweep always tests the original regime-gated strategy with close fills, "
+        "whatever Strategy and Fill model are chosen in the sidebar.",
+    ),
+    "sweep_ticker": Help(
+        "Sweep ticker",
+        "Which backtested ticker the sweep runs on.",
+        "",
+        "Other settings come from the sidebar (period, fee, shorting, borrow, cash yield and the "
+        "regime and strategy parameters).",
+    ),
+    "sweep_axes": Help(
+        "X axis, Y axis",
+        "The two settings to vary. X runs across the columns and Y down the rows.",
+        "",
+        "Pick two different settings. The one not swept keeps its sidebar value.",
+        terms=(
+            ("Breakout entry / exit window", "Days used by the breakout rule."),
+            ("Mean-reversion RSI entry / exit window", "Settings of the mean-reversion rule."),
+            ("ADX trend / range threshold", "The regime thresholds."),
+            ("Volatility cap", "The CRISIS cutoff, as a percentile (0 to 1)."),
+        ),
+    ),
+    "sweep_metric": Help(
+        "Metric",
+        "The number shown in each cell.",
+        "",
+        "Pick one that matches what you care about. Sharpe is risk-adjusted; the others are not.",
+        terms=(
+            ("Sharpe", "Return per unit of risk."),
+            ("Total return", "Gain or loss over the period."),
+            ("Max drawdown", "Largest fall from a peak (closer to 0 is better)."),
+        ),
+    ),
+    "sweep_ranges": Help(
+        "From, to, step",
+        "For each axis, the first and last value to try and the gap between them. A grid of 4 by 3 runs "
+        "12 backtests.",
+        "A small step gives more detail but more runs.",
+        "The count is shown under the inputs; more than 150 is refused. Values are rounded to whole numbers, "
+        "except the volatility cap, which keeps 3 decimals.",
+    ),
+    "run_sweep": Help(
+        "Run sweep",
+        "Runs one backtest per cell of the grid.",
+        "",
+        "Large grids can take a while.",
+    ),
+    "sweep_heatmap": Help(
+        "Sweep heatmap",
+        "One cell per combination: the colour and the number are the chosen metric. Green is above 0, "
+        "red below. Max drawdown is always 0 or negative, so the cells shade from red towards yellow "
+        "and the least negative number is the best.",
+        "Look for broad green regions rather than one isolated bright cell.",
+        "Hover for exact values. It reflects the settings of the run that produced it, not the "
+        "current inputs.",
+    ),
+}

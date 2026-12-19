@@ -221,6 +221,17 @@ The sidebar controls drive the research tabs (Overview to Parameter sweep). The 
 
 ---
 
+### Built-in help
+
+Most controls, metrics, tables and charts have a small circled **?** next to them. Click (or tap) it to see
+what the item does, why you would use it or how to read it, and anything worth knowing. Click it again, click
+elsewhere, or press Escape to close it. The icons can be reached with the keyboard (Tab, then Enter).
+
+The text lives in `visualisation/help_text.py` and is shown by the helpers in `visualisation/help_ui.py`.
+To document a new control, add an entry to `HELP` and wrap the control with `field(...)`, `inline(...)`,
+`heading(...)`, `note(...)` or `metric(...)`. `tests/test_help_text.py` checks that every topic used has text,
+that no entry is unused, and that input widgets are not left without help. The icons need Streamlit 1.50 or newer.
+
 ## 6. Research scripts
 
 Run these from the repository root.

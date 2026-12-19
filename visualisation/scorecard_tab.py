@@ -6,6 +6,7 @@ from data.universe import UNIVERSES
 from database.db import create_tables, load_scorecard_runs, save_scorecard_run
 from research.scorecard import run_scorecard
 from strategies.registry import DESCRIPTIONS, STRATEGIES
+from visualisation.help_ui import field, heading, inline
 
 
 @st.cache_data(show_spinner=False)
@@ -40,7 +41,7 @@ def _checks_frame(r):
 
 def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash_rate=0.0):
     create_tables()
-    st.subheader("Scorecard")
+    heading("Scorecard", "card_tab")
     st.caption(
         "Grades each strategy with six pass or fail checks on a list of US stocks. Every stock gets an equal "
         "share, trades happen at the next open, and the period starts at the 'Scored from' date in the sidebar. "
@@ -49,17 +50,17 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash
 
     left, right = st.columns([3, 2])
     names = list(STRATEGIES)
-    chosen = left.multiselect(
-        "Strategies to grade", names, default=[names[0]], key="card_strategies",
-        format_func=lambda n: f"{n}: {DESCRIPTIONS[n]}")
-    universe = right.selectbox(
-        "Stock list", list(UNIVERSES), key="card_universe",
-        format_func=lambda u: f"{u} ({len(UNIVERSES[u])} stocks)")
-    save_it = st.checkbox("Save these runs to the history table", value=True, key="card_save")
+    chosen = field(
+        "Strategies to grade", "card_strategies", st.multiselect, names, default=[names[0]], key="card_strategies",
+        format_func=lambda n: f"{n}: {DESCRIPTIONS[n]}", container=left)
+    universe = field(
+        "Stock list", "card_universe", st.selectbox, list(UNIVERSES), key="card_universe",
+        format_func=lambda u: f"{u} ({len(UNIVERSES[u])} stocks)", container=right)
+    save_it = inline("card_save", st.checkbox, "Save these runs to the history table", value=True, key="card_save")
     st.caption(f"Starts {start}, fee {fee:.4f}, cash yield {cash_rate:.2%} (Sharpe is in excess of it). "
                "The first run downloads prices, so it can take a few minutes; later runs are fast.")
 
-    if st.button("Run scorecard", type="primary", key="btn_card"):
+    if inline("run_scorecard", st.button, "Run scorecard", type="primary", key="btn_card"):
         if not chosen:
             st.info("Pick at least one strategy.")
         else:
@@ -81,7 +82,7 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash
 
     results = st.session_state.get("card_results", {})
     if results:
-        st.markdown("**Comparison**")
+        heading("Comparison", "card_comparison", level="bold")
         st.dataframe(pd.DataFrame([_summary_row(n, r) for n, r in results.items()]),
                      use_container_width=True, hide_index=True)
         for name, r in results.items():
@@ -92,8 +93,10 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash
                     st.success("All checks passed. The next step is paper trading.")
                 else:
                     st.warning(f"Passed {r['passed']} of {r['total']} checks.")
+                heading("The six checks", "card_checks", level="bold", suffix=f"_{name}")
                 st.dataframe(_checks_frame(r), use_container_width=True, hide_index=True)
-                st.markdown("Compared with buy and hold (information only, not graded)")
+                heading("Compared with buy and hold (information only, not graded)", "card_info",
+                        level="bold", suffix=f"_{name}")
                 st.dataframe(pd.DataFrame(r["info"], columns=["Measure", "Value"]),
                              use_container_width=True, hide_index=True)
 
@@ -112,7 +115,7 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash
             "- Each run is saved below, so you can compare ideas over time."
         )
 
-    st.markdown("**Past scorecard runs**")
+    heading("Past scorecard runs", "card_history", level="bold")
     history = load_scorecard_runs()
     if history.empty:
         st.info("No saved runs yet.")
