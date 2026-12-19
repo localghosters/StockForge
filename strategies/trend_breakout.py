@@ -1,3 +1,5 @@
+import secretshield
+
 import pandas as pd
 from strategies.indicators import hold_state
 

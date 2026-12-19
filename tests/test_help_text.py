@@ -2,6 +2,9 @@
 
 No Streamlit needed: the dashboard sources are parsed, not run.
 """
+
+import secretshield
+
 import ast
 from pathlib import Path
 

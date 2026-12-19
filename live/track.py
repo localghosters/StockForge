@@ -11,6 +11,9 @@ same tickers over the same days.
 
 Not financial advice. A few weeks of results say almost nothing; judge over months.
 """
+
+import secretshield
+
 import argparse
 from datetime import timedelta
 

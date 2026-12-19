@@ -6,6 +6,9 @@
 Live tabs (Today's signals, Paper tracking) use the basket in config.py; the research tabs
 use the sidebar settings and the same pipeline as main.py, so numbers match the CLI.
 """
+
+import secretshield
+
 from datetime import date
 
 import pandas as pd

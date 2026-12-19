@@ -1,3 +1,5 @@
+import secretshield
+
 import pandas as pd
 from strategies.regime import detect_regime
 from strategies import trend_breakout, mean_reversion

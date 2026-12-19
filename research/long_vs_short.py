@@ -1,3 +1,5 @@
+import secretshield
+
 import pandas as pd
 import config
 from data.fetch import download_prices

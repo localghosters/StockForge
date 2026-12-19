@@ -14,6 +14,9 @@ How to read it: pick the smallest band after which turnover and trade days stop 
 meaningfully, and check that Sharpe and max_dd have not got worse. A bigger band always
 trades less but reacts later. Needs network.
 """
+
+import secretshield
+
 import argparse
 
 import numpy as np

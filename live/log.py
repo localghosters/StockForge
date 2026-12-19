@@ -2,6 +2,9 @@
 
 Kept free of network dependencies so it can be tested on its own.
 """
+
+import secretshield
+
 import csv
 
 import pandas as pd

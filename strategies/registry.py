@@ -1,3 +1,5 @@
+import secretshield
+
 import config
 from strategies import sma_crossover, trend_filter, trend_breakout, mean_reversion, momentum
 from strategies.selector import build_signal

@@ -19,6 +19,9 @@ How to read it: if walk-forward is no better than the fixed reference rule, re-t
 nothing and the benefit comes from the trend filter itself. If it is worse, tuning to the past is
 chasing noise. Next-open fills and 10 bps costs throughout. Needs network.
 """
+
+import secretshield
+
 import argparse
 
 import numpy as np

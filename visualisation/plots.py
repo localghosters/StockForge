@@ -1,3 +1,5 @@
+import secretshield
+
 import matplotlib.pyplot as plt
 
 STYLES = {

@@ -7,6 +7,9 @@ before that year, then applied to the year itself, which the choice has never se
 Stitching those out-of-sample years together shows what an adaptive "re-tune every year"
 procedure would really have delivered.
 """
+
+import secretshield
+
 import numpy as np
 import pandas as pd
 

@@ -17,6 +17,9 @@ Texts live in visualisation/help_text.py. Use these helpers, passing plain st.* 
 
 Needs Streamlit 1.50 or newer (horizontal containers, so the ? stays beside its label on phones).
 """
+
+import secretshield
+
 import streamlit as st
 
 from visualisation.help_text import HELP

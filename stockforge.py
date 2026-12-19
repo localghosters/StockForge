@@ -12,6 +12,9 @@ Everything after the command is passed through, e.g.
 
 Not financial advice. Backtests are hypothetical and do not guarantee future results.
 """
+
+import secretshield
+
 import importlib.metadata as metadata
 import runpy
 import subprocess

@@ -1,3 +1,5 @@
+import secretshield
+
 import tempfile
 from pathlib import Path
 

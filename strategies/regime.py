@@ -1,3 +1,5 @@
+import secretshield
+
 import pandas as pd
 import config
 from strategies.indicators import adx, vol_rank

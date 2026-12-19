@@ -1,4 +1,7 @@
 """Is the result skill or luck? Two cheap, honest checks."""
+
+import secretshield
+
 import numpy as np
 
 from portfolio.metrics import max_drawdown, sharpe_ratio

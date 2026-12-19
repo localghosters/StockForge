@@ -9,6 +9,9 @@ Optional rebalance band: with volatility targeting the target drifts a little ev
 which would mean tiny trades daily. A band holds the previous position unless the new target
 has moved by more than `band` (in position units, 0 to 1). A full exit is never held back.
 """
+
+import secretshield
+
 import numpy as np
 import pandas as pd
 

@@ -10,6 +10,9 @@ session and logs them to results/signals_log.csv so you can see what changed (an
 `python -m live.track` can follow them). It places no orders. Paper trade it for months
 before real money. Not financial advice; backtests do not guarantee future results.
 """
+
+import secretshield
+
 import argparse
 import math
 from datetime import date, timedelta

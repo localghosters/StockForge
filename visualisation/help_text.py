@@ -8,6 +8,9 @@ they change. Entries explain terms; none of them is investment advice.
 Each entry has a title, what the thing is or does, optionally a list of terms (for tables),
 why you would use it (or how to read it, for metrics) and anything worth knowing.
 """
+
+import secretshield
+
 from dataclasses import dataclass
 
 import config

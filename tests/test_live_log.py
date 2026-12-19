@@ -1,3 +1,5 @@
+import secretshield
+
 from live.log import LOG_COLUMNS, read_previous_weights
 
 HEADER = ",".join(LOG_COLUMNS) + "\n"

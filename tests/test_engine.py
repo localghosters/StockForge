@@ -1,3 +1,5 @@
+import secretshield
+
 import pandas as pd
 import pytest
 from backtesting.engine import run_backtest

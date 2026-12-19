@@ -1,3 +1,5 @@
+import secretshield
+
 import matplotlib.pyplot as plt
 import pandas as pd
 import config

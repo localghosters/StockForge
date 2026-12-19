@@ -32,6 +32,9 @@ behaviour by default, so existing callers are unaffected. The filtered
 version needs high/low/close columns (for ADX and ATR); volume is used
 only if present.
 """
+
+import secretshield
+
 import pandas as pd
 
 from strategies.indicators import adx, atr, hold_state, macd, rsi

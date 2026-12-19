@@ -11,6 +11,9 @@ How to read it: look for a broad PLATEAU, where neighbouring windows give simila
 If only one window (say 200) looks good and its neighbours don't, the result is fragile
 and probably luck. Needs network.
 """
+
+import secretshield
+
 import sys
 
 import numpy as np

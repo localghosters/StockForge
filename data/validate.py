@@ -5,6 +5,9 @@ spikes (up to a few days long) that snap back. One bad row can wreck a whole stu
 returns, fake -90% drawdowns, NaN Sharpe ratios), so we repair what is unambiguous and
 only *report* the rest. Real events (crashes, splits) are never removed.
 """
+
+import secretshield
+
 import numpy as np
 import pandas as pd
 

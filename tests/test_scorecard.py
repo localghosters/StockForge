@@ -1,3 +1,5 @@
+import secretshield
+
 import numpy as np
 import pandas as pd
 from portfolio.scorecard import sharpe, count_entries, grade

@@ -3,6 +3,9 @@
 Pure pandas: no network, no database, no plotting. main.py and dashboard.py
 can both call this so the numbers always agree.
 """
+
+import secretshield
+
 import pandas as pd
 
 import config

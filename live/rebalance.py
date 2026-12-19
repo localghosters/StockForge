@@ -11,6 +11,9 @@ whole shares, ignores trades smaller than --min-trade of your capital, and estim
 Prices are the last logged close, so real fills will differ. One currency is assumed for every
 ticker. It places no orders: you decide what to do. Not financial advice.
 """
+
+import secretshield
+
 import argparse
 import io
 import math

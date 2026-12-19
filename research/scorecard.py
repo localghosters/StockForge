@@ -1,3 +1,5 @@
+import secretshield
+
 import argparse
 import pandas as pd
 import config

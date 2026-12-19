@@ -7,6 +7,9 @@
 Needs network (downloads ~20 years of daily bars via yfinance). Nothing is
 tuned here: every variant uses the parameters already in config.py.
 """
+
+import secretshield
+
 import sys
 
 import numpy as np

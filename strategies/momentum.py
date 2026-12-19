@@ -1,4 +1,7 @@
 """Simple 12-month momentum with a 1-month skip, fixed in advance."""
+
+import secretshield
+
 import pandas as pd
 
 NAME = "momentum_12_1"
