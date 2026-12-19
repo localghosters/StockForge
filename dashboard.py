@@ -17,7 +17,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 import config
-from strategies import trend_filter
+from strategies import trend_filter, trend_breakout, mean_reversion, momentum
 from backtesting.pipeline import SWEEP_METRICS, SWEEP_PARAMS, run_pipeline, sweep_grid
 from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
@@ -36,10 +36,13 @@ SELL_ACTIONS = {"SELL", "SHORT", "SELL and SHORT"}
 REGIME_COLORS = {"TREND": "rgba(46,160,67,0.10)", "RANGE": "rgba(56,139,253,0.10)",
                  "CRISIS": "rgba(248,81,73,0.15)"}
 PCT_KEYS_EXCLUDED = {"sharpe"}
-STRATEGY_CHOICES = {  # label -> (strategy modules or None for the original pair, params)
-    "Regime-gated (original)": (None, None),
-    "Trend filter 50/100/200": ([trend_filter], {}),
-    "Trend filter + 10% vol target": ([trend_filter], {"trend_filter": {"target_vol": 0.10}}),
+STRATEGY_CHOICES = {  # label -> (strategy modules, parameter override, regime gating)
+    "Regime-gated (original)": (None, None, True),
+    "Trend filter 50/100/200": ([trend_filter], {}, True),
+    "Trend filter + 10% vol target": ([trend_filter], {"trend_filter": {"target_vol": 0.10}}, True),
+    "Donchian breakout (20/10)": ([trend_breakout], None, False),
+    "RSI(2) mean reversion": ([mean_reversion], None, False),
+    "12-1 month momentum": ([momentum], {}, False),
 }
 
 
@@ -62,10 +65,10 @@ def run_one(ticker, eval_start, capital, fee, borrow, short,
     prices = load_ticker(ticker, config.START_DATE, config.END_DATE)
     if prices is None:
         return None
-    modules, override = STRATEGY_CHOICES.get(strategy_name, (None, None))
+    modules, override, gated = STRATEGY_CHOICES.get(strategy_name, (None, None, True))
     params = strategy_params if override is None else override
     return run_pipeline(prices, eval_start, capital, fee, borrow, short, params, fill, modules,
-                        cash_rate=cash_rate)
+                        cash_rate=cash_rate, gated=gated)
 
 
 def fmt(key, value):
@@ -156,6 +159,22 @@ with st.sidebar:
                 step=0.0005, format="%.4f")
     short = inline("shorting", st.toggle, "Allow shorting", bool(config.ALLOW_SHORT))
     strategy_name = field("Strategy", "strategy", st.selectbox, list(STRATEGY_CHOICES))
+    strategy_notes = {
+        "Donchian breakout (20/10)": (
+            "Standalone breakout using the windows below. Shorting follows the Allow shorting toggle. "
+            "Experimental; not robustness-validated."
+        ),
+        "RSI(2) mean reversion": (
+            "Standalone mean reversion using the RSI and exit settings below. Shorting follows the Allow shorting toggle. "
+            "Experimental; not robustness-validated."
+        ),
+        "12-1 month momentum": (
+            "Long-only 12-month momentum with the most recent month skipped. "
+            "Experimental; not robustness-validated."
+        ),
+    }
+    if strategy_name in strategy_notes:
+        st.caption(strategy_notes[strategy_name])
     fill_label = field("Fill model", "fill", st.selectbox, ["Close (optimistic)", "Next open (realistic)"])
     fill = "next_open" if fill_label.startswith("Next") else "close"
     cash_rate = field("Cash yield (annual)", "cash_yield", st.number_input, 0.0, 0.25,

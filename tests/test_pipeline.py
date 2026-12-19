@@ -1,8 +1,10 @@
-import secretshield
+from types import SimpleNamespace
 
+import secretshield
 import numpy as np
 import pandas as pd
 import pytest
+
 from backtesting.pipeline import run_pipeline
 
 
@@ -41,6 +43,20 @@ def test_strategy_params_change_results():
     b = run_pipeline(prices, "2021-01-01", 1000, 0.001,
                      strategy_params={"trend_breakout": {"entry_window": 60}})["summary"]
     assert a != b
+
+
+def test_pipeline_can_disable_regime_gating_for_standalone_strategies():
+    prices = synthetic_prices()
+    always_on = SimpleNamespace(
+        NAME="test_always_on",
+        REGIMES=[],
+        signal=lambda frame, allow_short=False: pd.Series(1.0, index=frame.index),
+    )
+    gated = run_pipeline(prices, "2021-01-01", 1000, 0.0, strategies=[always_on])
+    standalone = run_pipeline(prices, "2021-01-01", 1000, 0.0,
+                              strategies=[always_on], gated=False)
+    assert gated["result"]["signal"].eq(0.0).all()
+    assert standalone["result"]["signal"].eq(1.0).all()
 
 
 def test_sweep_grid_shape_and_config_restored():

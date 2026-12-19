@@ -119,7 +119,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 ### Dashboard
 
-Sidebar controls: tickers (plus extra comma-separated ones), scored-from date, starting capital, fee rate, shorting and borrow rate, cash yield, **strategy** (original regime-gated / trend filter / trend filter + 10% vol target), **fill model** (close or next open), regime thresholds, and strategy parameters.
+Sidebar controls: tickers (plus extra comma-separated ones), scored-from date, starting capital, fee rate, shorting and borrow rate, cash yield, **strategy** (original regime-gated / trend filter / Donchian breakout / RSI(2) mean reversion / 12-1 month momentum), **fill model** (close or next open), regime thresholds, and strategy parameters. The Donchian, RSI(2), and momentum choices are standalone research baselines, not validated recommendations.
 
 Tabs:
 
