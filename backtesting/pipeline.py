@@ -20,9 +20,9 @@ from strategies.selector import build_signal
 
 def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
                  allow_short=False, strategy_params=None, fill="close",
-                 strategies=None, cash_rate=0.0):
+                 strategies=None, cash_rate=0.0, gated=True):
     signals = build_signal(prices, strategies=strategies, allow_short=allow_short,
-                           params=strategy_params)
+                           params=strategy_params, gated=gated)
     signals = signals.loc[eval_start:]
     result = run_backtest(signals, capital, fee, borrow, fill, cash_rate)
     trades = trade_log(result)

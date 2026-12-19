@@ -178,12 +178,12 @@ A browser tab opens (normally http://localhost:8501). To use another port: `stre
 | **Extra tickers** | Comma-separated Yahoo symbols, e.g. `TCS.NS, NVDA, SPY`. |
 | **Scored from** | Start of the scored period (earlier data is warm-up). |
 | **Starting capital**, **Fee rate** | As in `config.py`. |
-| **Allow shorting**, **Short borrow rate** | Shorting applies only to the original strategy. The trend filter is long-only. |
+| **Allow shorting**, **Short borrow rate** | Shorting applies to the original, Donchian, and RSI(2) strategies. Trend filters and momentum are long-only. |
 | **Cash yield (annual)** | Yield on the part of the portfolio that isn't invested. Default from `config.CASH_RATE`. Affects the strategy only (buy & hold is fully invested) and the Sharpe shown is in excess of it. |
-| **Strategy** | *Regime-gated (original)*, *Trend filter 50/100/200*, or *Trend filter + 10% vol target*. |
+| **Strategy** | *Regime-gated (original)*, either trend filter, *Donchian breakout (20/10)*, *RSI(2) mean reversion*, or *12-1 month momentum*. The last three are standalone experimental baselines; they are not robustness-validated recommendations. |
 | **Fill model** | *Close (optimistic)* or *Next open (realistic)*. Prefer next open. |
 | **Regime thresholds** | ADX trend/range and the volatility cap. They change the original strategy and the regime shading on the chart. |
-| **Strategy parameters** | Breakout windows and mean-reversion settings. Original strategy only. |
+| **Strategy parameters** | Breakout windows and mean-reversion settings; these affect the original strategy and their respective standalone choices. |
 | **Run backtest** | Runs everything with the current settings. |
 
 > **Changing a control does nothing until you press "Run backtest".**
