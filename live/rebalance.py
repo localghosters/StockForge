@@ -33,7 +33,9 @@ def parse_holdings(text):
         if len(parts) < 2 or not parts[0]:
             continue
         try:
-            out[parts[0].upper()] = float(parts[1])
+            shares = float(parts[1])
+            if math.isfinite(shares) and shares >= 0:
+                out[parts[0].upper()] = shares
         except ValueError:
             continue                                   # header or junk
     return out
@@ -48,6 +50,14 @@ def plan_rebalance(targets, capital=None, holdings=None, cash=0.0, fee_rate=0.00
     Returns {"table", "summary", "warnings"}.
     """
     t = targets.set_index("ticker")
+    if "close" not in t.columns or "weight" not in t.columns:
+        raise ValueError("targets need ticker, close and weight columns")
+    if not (t["close"].map(lambda x: math.isfinite(float(x)) and float(x) > 0)).all():
+        raise ValueError("all target prices must be finite and positive")
+    if not (t["weight"].map(lambda x: math.isfinite(float(x)) and 0 <= float(x) <= 1)).all():
+        raise ValueError("target weights must be finite values from 0 to 1")
+    if float(t["weight"].sum()) > 1.0 + 1e-12:
+        raise ValueError("target weights cannot sum to more than 1")
     holdings = {k.upper(): float(v) for k, v in (holdings or {}).items()}
     warnings = []
     held_value = sum(holdings[k] * t.loc[k, "close"] for k in holdings if k in t.index)
@@ -110,7 +120,11 @@ def main(argv=None):
     if targets.empty:
         print("Cannot plan yet: the signal log has no usable rows.")
         return 1
-    holdings = parse_holdings(Path(a.holdings).read_text()) if a.holdings else None
+    try:
+        holdings = parse_holdings(Path(a.holdings).read_text()) if a.holdings else None
+    except OSError as e:
+        print(f"Cannot plan yet: could not read holdings file {a.holdings}: {e}")
+        return 1
     fee = config.LIVE_FEE_RATE if a.fee_rate is None else a.fee_rate
     try:
         plan = plan_rebalance(targets, a.capital, holdings, a.cash, fee, a.min_trade)
