@@ -61,7 +61,15 @@ def plan_rebalance(targets, capital=None, holdings=None, cash=0.0, fee_rate=0.00
         raise ValueError("target weights must be finite values from 0 to 1")
     if float(t["weight"].sum()) > 1.0 + 1e-12:
         raise ValueError("target weights cannot sum to more than 1")
+    if not math.isfinite(float(cash)) or float(cash) < 0:
+        raise ValueError("cash must be finite and non-negative")
+    if not math.isfinite(float(fee_rate)) or float(fee_rate) < 0:
+        raise ValueError("fee_rate must be finite and non-negative")
+    if not math.isfinite(float(min_trade_frac)) or float(min_trade_frac) < 0:
+        raise ValueError("min_trade must be finite and non-negative")
     holdings = {k.upper(): float(v) for k, v in (holdings or {}).items()}
+    if any(not math.isfinite(v) or v < 0 for v in holdings.values()):
+        raise ValueError("holdings must contain finite, non-negative share counts")
     warnings = []
     held_value = sum(holdings[k] * t.loc[k, "close"] for k in holdings if k in t.index)
     if capital is None:
@@ -113,6 +121,7 @@ def main(argv=None):
     ap.add_argument("--fee-rate", type=float, default=None, help="cost per unit traded (default: config.LIVE_FEE_RATE)")
     ap.add_argument("--min-trade", type=float, default=0.005, help="ignore trades smaller than this fraction of capital (default 0.005)")
     ap.add_argument("--log", default=None, help="signal log (default results/signals_log.csv)")
+    ap.add_argument("--output", default=None, help="optional CSV path for the rebalance plan")
     a = ap.parse_args(argv)
 
     log = Path(a.log) if a.log else LOG
@@ -147,6 +156,15 @@ def main(argv=None):
         print(f"\nNote: {w}")
     print("\nPrices are the last logged close and fills will differ; one currency is assumed. "
           "No orders are placed. Not financial advice.")
+    if a.output:
+        try:
+            output = Path(a.output)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            plan["table"].to_csv(output, index=False)
+            print(f"\nPlan saved to {output}")
+        except OSError as e:
+            print(f"Could not save plan to {a.output}: {e}")
+            return 1
     return 0
 
 

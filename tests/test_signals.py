@@ -61,3 +61,16 @@ def test_main_respects_no_log_and_zero_vol_target_means_off():
         assert seen["vol"] is None and not p.exists() and "Invested:" in buf.getvalue()
     finally:
         sig.build_signals, sig.LOG = old_build, old_log
+
+
+def test_build_signals_reports_loader_errors_and_skips_invalid_tickers():
+    def loader(t, start, end=None):
+        if t == "BAD":
+            raise RuntimeError("offline")
+        return _uptrend()
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        out = sig.build_signals(["AAA", "BAD"], loader=loader)
+    assert list(out["ticker"]) == ["AAA"]
+    assert "download failed: offline" in buf.getvalue()

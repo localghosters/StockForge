@@ -4,21 +4,30 @@ import numpy as np
 
 
 def total_return(equity):
+    if equity is None or len(equity) == 0:
+        return 0.0
     return equity.iloc[-1] / equity.iloc[0] - 1
 
 
 def annual_return(equity):
+    if equity is None or len(equity) < 2:
+        return 0.0
     years = len(equity) / 252
+    if years <= 0:
+        return 0.0
     return (equity.iloc[-1] / equity.iloc[0]) ** (1 / years) - 1
 
 
 def sharpe_ratio(returns, rf=0.0):
     """Annualised Sharpe. rf is an annual risk-free (cash) rate subtracted from the
     daily returns; the default 0.0 gives the plain mean/std version."""
-    std = returns.std()
+    r = returns.dropna()
+    if len(r) < 2:
+        return 0.0
+    std = r.std()
     if std == 0:
         return 0.0
-    return (returns.mean() - rf / 252) / std * np.sqrt(252)
+    return (r.mean() - rf / 252) / std * np.sqrt(252)
 
 
 def max_drawdown(equity):

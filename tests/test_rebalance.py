@@ -91,3 +91,17 @@ def test_cli_end_to_end_and_friendly_errors():
     with contextlib.redirect_stdout(buf):
         assert main(["--log", str(log)]) == 1                               # neither capital nor holdings
     assert "Cannot plan" in buf.getvalue()
+
+
+def test_cli_can_export_the_plan_as_csv():
+    d = Path(tempfile.mkdtemp())
+    log = d / "log.csv"
+    log.write_text(",".join(LOG_COLUMNS) + "\n"
+                   "A,2026-11-27,100,0.1,1.0,0.5,2026-11-28\n")
+    output = d / "exports" / "rebalance.csv"
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = main(["--capital", "1000", "--log", str(log), "--output", str(output)])
+    assert code == 0 and output.exists()
+    exported = pd.read_csv(output)
+    assert "trade_shares" in exported.columns

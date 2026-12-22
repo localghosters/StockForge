@@ -7,8 +7,15 @@ from data.validate import validate_prices
 
 
 def download_prices(ticker, start, end=None):
-    df = yf.download(ticker, start=start, end=end,
-                     auto_adjust=True, progress=False)
+    ticker = str(ticker).strip().upper()
+    if not ticker:
+        return pd.DataFrame()
+    try:
+        df = yf.download(ticker, start=start, end=end,
+                         auto_adjust=True, progress=False)
+    except Exception as exc:
+        print(f"[data] {ticker}: download failed: {exc}")
+        return pd.DataFrame()
     if df.empty:
         return df
     if isinstance(df.columns, pd.MultiIndex):
