@@ -14,6 +14,8 @@ be, the protocol to follow before trusting a result, and a log of what has been 
 | **Bad data** | `data/validate.py` repairs unambiguous bad rows from Yahoo (zero opens, NaNs, price spikes that revert within 5 days) and prints what it did. Real crashes and splits are never removed, only flagged. Read the `[data]` messages and sanity-check buy & hold numbers before trusting a study. |
 | **Idle cash** | `cash_rate` credits the uninvested part of the portfolio with a yield (default 0). Whenever it is set, Sharpe is measured **in excess of it** (for the strategy and buy & hold alike); otherwise a mostly-cash strategy would look good purely from interest. Buy & hold is always fully invested. |
 | **Luck** | `sharpe_ci`, `random_timing_test` and `sharpe_diff_ci` in `portfolio/robustness.py` (see below). |
+| **Portfolio lookahead** | Portfolio targets are estimated from return rows strictly before the row where they are applied. Price series use the union of observed dates and carry a prior close on non-observation dates; price gaps longer than 10 calendar days are rejected. |
+| **Portfolio trading costs** | Rebalances trade against drifted holdings and charge the configured fee on the sum of absolute risky-weight changes. Equal weight is rebalanced at the selected frequency; buy & hold is initialized equal-weighted and then allowed to drift. |
 
 ## Evaluation protocol
 
@@ -28,6 +30,56 @@ Follow this order before believing a result:
 7. **Run the luck tests** (below). A good-looking Sharpe whose confidence interval includes 0 is not evidence.
 8. **Look at drawdown and exposure, not just return.** A strategy that is invested 24% of the time can't be judged on the same terms as buy & hold.
 9. **Paper trade** (see [PAPER_TRADING.md](PAPER_TRADING.md)) before risking real money.
+
+## Portfolio construction and risk
+
+`portfolio.allocation.allocate_weights()` supports equal weight, inverse volatility,
+minimum variance, maximum Sharpe and equal-risk-contribution (risk parity). All are
+long-only. Bounds are checked per asset and outputs are normalized to the largest
+feasible risky allocation; `cash_reserve` can reserve cash explicitly, and if the sum of
+asset maximums is below the remaining budget the extra is also cash. Infeasible constraints
+are rejected rather than silently relaxed.
+
+- **Equal weight** divides the feasible allocation evenly, then respects per-asset bounds.
+- **Inverse volatility** allocates proportional to inverse sample standard deviation over
+  the trailing complete observations; a zero-volatility estimate is rejected because
+  inverse volatility is undefined.
+- **Minimum variance** minimizes `w' Σ w` with constrained SLSQP, using sample covariance
+  and a small diagonal ridge for singular or nearly singular matrices. A zero-volatility
+  asset is rejected rather than being mistaken for riskless cash.
+- **Maximum Sharpe** maximizes `(μ' w - cash_rate / 252) / sqrt(w' Σ w)` with constrained
+  SLSQP from several deterministic starting allocations. `μ` is the arithmetic mean of
+  the trailing daily returns; the method errors if no asset's estimated return is above
+  the configured flat cash rate, or if a zero-volatility asset has positive estimated
+  excess return. This estimate is particularly noisy and can overfit.
+- **Risk parity** minimizes the squared deviation of each asset's share of portfolio
+  variance from equal contributions, subject to the same bounds. If the estimated
+  covariance does not support positive contributions for all assets, or an asset has
+  zero estimated volatility, it errors rather than reporting misleading parity.
+
+The return-only backtest makes a decision at the previous period's close using only
+history through that close, then applies the target to the next indexed close-to-close
+return. It cannot model next-open execution, spreads, market impact or intraday price
+paths. Turnover is `sum(abs(target weight - drifted weight))` over risky assets; the fee
+is charged per traded notional at each rebalance. Residual cash earns a flat annual rate.
+The equal-weight benchmark uses the same rebalance schedule and costs. Buy & hold starts
+equal-weighted at the scored period and incurs initial transaction costs, then drifts
+without further trades.
+
+Price-to-return conversion aligns adjusted close series to the union of observation dates.
+When an asset has no close on a date (for example a market holiday), its prior close is a
+stale mark; gaps or trailing stale periods longer than 10 calendar days are rejected.
+This assumes shorter gaps are market closures rather than feed failures, so inspect the
+source data. For callers supplying
+returns directly, rows missing any asset return are excluded and all benchmarks share the
+same observations. Performance and risk calculations are historical descriptions, not
+forecasts: annualized volatility uses sample standard deviation, drawdown includes initial
+capital as a peak, Sharpe and Sortino use the configured cash rate, Calmar divides CAGR
+by absolute maximum drawdown, and risk contributions use sample covariance at the latest
+available trailing window (percent shares are undefined for a zero-risk all-cash portfolio).
+Asset return means/covariances may be unstable, correlation
+does not imply diversification in a crisis, and no optimized allocation is evidence of
+future superiority.
 
 ## The luck tests
 
@@ -55,8 +107,14 @@ How it relates to the protocol:
 | `total_return` / `annual_return` | Growth of equity over the scored period, total and annualised. |
 | `sharpe` | Mean daily return ÷ its standard deviation × √252. Plain total-return Sharpe by default. If a cash yield is set (`CASH_RATE` / `--cash-rate`), it is computed in excess of that rate. |
 | `max_drawdown` | Worst peak-to-trough fall in equity. |
+| `current_drawdown` | Latest equity relative to its highest historical level, including initial capital. |
+| `annualized_volatility` | Sample standard deviation of daily portfolio returns × √252. Historical, not forecast volatility. |
+| `sortino` | Annualized mean return in excess of cash divided by downside deviation of excess returns. |
+| `calmar` | Annualized compound return divided by absolute maximum drawdown. |
 | `exposure` | Average absolute position, i.e. the share of time (and size) you are invested. |
 | `turnover/yr` | Total position change per year; multiply by the fee rate for the annual cost drag. |
+| `risk_contribution` | Asset's marginal contribution `wᵢ(Σw)ᵢ / σₚ`; contributions sum to portfolio volatility. |
+| `concentration_hhi` | Sum of squared risky-asset weights; `1 / HHI` is the effective number of equally weighted assets. |
 | `buy_hold_*` | The same metrics for simply holding the asset over the same period. |
 
 ## Research log

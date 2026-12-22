@@ -4,6 +4,11 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+### Added
+
+- Portfolio construction and risk subsystem: equal-weight, inverse-volatility, constrained minimum-variance, maximum-Sharpe and risk-parity allocations; rolling portfolio backtests with turnover costs, explicit cash reserves, equal-weight and buy-and-hold benchmarks; historical risk analytics; `python stockforge.py portfolio`; and a Portfolio Research dashboard tab.
+- Deterministic tests and documentation for optimization assumptions, return timing, common-date handling, fee methodology and historical-risk limitations. SciPy is now used for the constrained optimizers.
+
 ## [2.1.0] - 2026-12-12
 
 First release shaped by real-data results (the band study, the walk-forward on the live rule and the scorecard on the live rule), plus the filtered SMA crossover from another contributor.

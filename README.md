@@ -41,6 +41,7 @@ paper-trading signal generator.
 - **Data pipeline:** downloads split/dividend-adjusted daily OHLCV via `yfinance`, caches it in a local SQLite database.
 - **Strategies:** regime-gated trend breakout and mean reversion (original), a long-only multi-lookback **trend filter** with optional volatility targeting, and the legacy SMA crossover in raw and entry-filtered (ADX, ATR separation, RSI, MACD, volume) forms.
 - **Backtest engine:** next-bar execution, fees on turnover, short borrow cost, and two fill models: `close` (optimistic) and `next_open` (realistic).
+- **Portfolio research:** `python stockforge.py portfolio` constructs long-only portfolios using equal weight, inverse volatility, minimum variance, maximum Sharpe or risk parity; rolling estimates, rebalancing fees, cash, risk analytics and equal-weight/buy-and-hold comparisons are included.
 - **Diagnostics:** trade log, action log, trade statistics, regime table, per-strategy contribution, year-by-year table.
 - **Web dashboard (Streamlit + Plotly):** candlestick chart with buy/sell markers and regime shading, equity vs buy & hold, drawdown, diagnostics, CSV export, and a parameter-sweep heatmap.
 - **Robustness tools:** 20-year multi-asset comparison, cost sensitivity, bootstrap Sharpe confidence intervals, a random-timing luck test, and a paired Sharpe-difference test against buy & hold.
@@ -101,7 +102,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 | What | Command | Notes |
 |---|---|---|
-| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `rebalance`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `scorecard`, `bandstudy`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
+| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `rebalance`, `portfolio`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `scorecard`, `bandstudy`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
 | CLI backtest | `python main.py` | Downloads data, saves it to SQLite, prints diagnostics per ticker, opens charts if `SHOW_CHARTS = True`. |
 | Web dashboard | `python stockforge.py dashboard` | Live signals and the paper tracker first; backtests, diagnostics and the parameter sweep on the research tabs. |
 | Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
@@ -111,6 +112,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 | Walk-forward test | `python -m research.walk_forward [TICKERS...] [--cash-rate R]` | Re-chooses the moving-average window (`--rule sma`) or the trend-vote rule that `signals` uses (`--rule vote`) every year using only past data and scores it on the next year, next to fixed windows and buy & hold. Needs network. |
 | Band study | `python stockforge.py bandstudy [TICKERS...] [--cash-rate R]` | Does a rebalance band cut trading without hurting results? Sweeps band widths for the live rule at 10 and 30 bps. Needs network. |
 | Rebalance plan | `python stockforge.py rebalance --capital N [--holdings file] [--output plan.csv]` | Amounts and whole-share trades from the latest logged targets. `--output` saves the plan as CSV. No network, no orders. |
+| Portfolio research | `python stockforge.py portfolio SPY QQQ TLT --method risk_parity --cash-reserve 0.10 --lookback 126 --rebalance monthly --start 2023-01-01` | Downloads/caches adjusted prices, estimates target weights from trailing data, charges turnover fees, and compares with rebalanced equal weight and buy & hold. Methods: `equal_weight`, `inverse_volatility`, `minimum_variance`, `maximum_sharpe`, `risk_parity`. |
 | Strategy scorecard | `python stockforge.py scorecard [--strategy NAME] [--universe us_small|us_large|etf_assets] [--cash-rate R] [--start DATE]` | Grades a strategy on a US stock list with six pass or fail checks (out of sample, equal weight, next-open fills). `--strategy`: any name in `strategies/registry.py`, for example `regime_long`, `trend_filter`, `sma200` or `buy_and_hold`. `--universe`: `us_small` (25 stocks), `us_large` (about 90) or `config`. Downloads missing data on the first run. |
 | Compare strategy variants | `python -m research.compare_variants` | Reads prices from the local database, so run `main.py` first. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Parameter variants scored on a tune period and a check period. Needs the database too. |
@@ -126,8 +128,9 @@ Tabs:
 1. **Overview:** summary table, rebased equity curves, strategy vs buy & hold bars.
 2. **Ticker detail:** candlestick with buy/sell markers and optional regime shading, equity vs buy & hold, drawdown, strategy contribution, trade stats, regime table, year by year.
 3. **Trades & export:** trade log, action log, by-side breakdown, CSV downloads.
-4. **Parameter sweep:** heatmap of any two parameters against Sharpe, total return or max drawdown (max 150 cells). Sweeping on the scored period and picking the best cell is overfitting; tune on earlier data, then check on later data.
-5. **Scorecard:** grade one or more strategies on a US stock list with the six checks, compare them in one table, and see past runs saved in the database.
+4. **Portfolio research:** select assets, allocation method, lookback, rebalancing frequency, bounds, costs and cash yield. Inspect allocations, historical risk contributions, correlations, equity/drawdown curves, benchmarks and rebalance history.
+5. **Parameter sweep:** heatmap of any two parameters against Sharpe, total return or max drawdown (max 150 cells). Sweeping on the scored period and picking the best cell is overfitting; tune on earlier data, then check on later data.
+6. **Scorecard:** grade one or more strategies on a US stock list with the six checks, compare them in one table, and see past runs saved in the database.
 
 ### Live signals
 
@@ -198,6 +201,9 @@ StockForge/
 │   └── pipeline.py              # run_pipeline(), sweep_grid(): shared by CLI and dashboard
 │
 ├── portfolio/
+│   ├── allocation.py            # constrained long-only allocation methods
+│   ├── backtest.py              # rolling allocation, rebalance costs and benchmarks
+│   ├── risk.py                  # historical portfolio risk, exposure and contributions
 │   ├── metrics.py               # total/annual return, Sharpe, max drawdown, summary
 │   ├── diagnostics.py           # trade/action logs, trade stats, regime table, yearly table
 │   ├── robustness.py            # bootstrap Sharpe CI, random-timing test, paired Sharpe test
@@ -205,7 +211,7 @@ StockForge/
 │   └── scorecard.py             # six pass/fail checks and the report
 │
 ├── visualisation/plots.py       # matplotlib overview and detail charts (CLI)
-├── research/                    # study scripts (robustness, scorecard, compare_variants, ...)
+├── research/                    # study scripts (portfolio, robustness, scorecard, ...)
 ├── live/signals_today.py        # daily paper-trading signals
 ├── live/log.py                  # signal-log reading/writing
 ├── live/track.py                # paper-trading tracker vs buy & hold
@@ -246,6 +252,14 @@ StockForge/
 - `fill="close"` assumes you trade at the close that produced the signal (optimistic). `fill="next_open"` trades at the next day's open: the old position earns the overnight gap, the new one earns open→close.
 - Fees are charged on turnover; short positions pay `SHORT_BORROW_RATE / 252` per day; the uninvested part of the portfolio (`1 − |position|`) earns `CASH_RATE / 252` per day (0 by default). Buy & hold is always fully invested, so it earns no cash yield.
 - Outputs `equity`, `buy_hold`, `strategy_return`, `position`, `trade`, and the signal/regime columns.
+
+**Portfolio research** (`portfolio/allocation.py`, `portfolio/backtest.py`, `portfolio/risk.py`).
+
+- `python stockforge.py portfolio --help` exposes the same engine used by the dashboard and Python API. It uses adjusted close-to-close returns; allocation decisions for each scored period use only complete observations strictly before that period.
+- The default is long-only. Maximum weights below 1 can leave residual cash; minimum/maximum bounds are checked and infeasible bounds fail. Covariance-based optimizers use a small diagonal ridge for numerical stability and fail explicitly if the constrained solver does not converge.
+- Rebalancing compares target weights with drifted holdings, charges the configured fee on absolute asset weight changes, and credits residual cash with the flat annual cash rate. The equal-weight benchmark rebalances at the selected frequency; buy & hold begins equal-weighted and does not rebalance.
+- Price series are aligned to the union of observed trading dates. A prior close is carried as a stale mark on dates when an asset's market is closed; price-history gaps or trailing stale periods longer than 10 calendar days are rejected. The return simulator drops incomplete rows from direct return inputs and applies every benchmark to the same observations.
+- Risk outputs are historical estimates, not predictions: annualized volatility, drawdowns, Sharpe, Sortino, Calmar, concentration, exposures, correlation and covariance-based asset risk contributions.
 
 **Robustness tools** (`portfolio/robustness.py`, used by `research/robustness.py`).
 
@@ -304,6 +318,7 @@ What this says:
 
 - **Cash yield is a flat assumption.** `CASH_RATE` defaults to 0, which understates strategies that sit in cash a lot. Set it to a realistic short-term rate (the robustness script takes `--cash-rate`); real rates vary by country and over time, and a time-varying rate isn't modelled yet. Whenever a cash yield is set, Sharpe is measured in excess of it, otherwise idle cash would inflate it.
 - **Costs are a flat per-turnover fee.** No bid/ask spread, market impact, taxes, or brokerage specifics.
+- **Portfolio execution is return-only.** The portfolio simulator uses close-to-close returns with a one-period lag, not separate next-open and intraday fills. Missing dates for any selected asset are excluded from the common simulation window. Covariance and mean-return estimates can be unstable and historical optimization is not evidence of future superiority.
 - **Data quality:** prices come from Yahoo Finance, which sometimes returns zero opens or short runs of bad prices. `data/validate.py` repairs the unambiguous cases and reports the rest (`[data] ...` lines), but it can't catch everything, for example an unadjusted split. Sanity-check the buy & hold numbers for any new ticker.
 - **The paper tracker is a simulation:** it assumes you trade exactly at the quoted next open and rebalance daily to the logged weights. Real fills, spreads, minimum order sizes and days you skip will differ.
 - **The rebalance plan is arithmetic, not advice:** it uses the last logged close, whole shares and one currency, and ignores taxes, lot sizes and broker minimums.
@@ -326,6 +341,7 @@ What this says:
 | [yfinance](https://github.com/ranaroussi/yfinance) | Downloading daily price data | `data/fetch.py` |
 | [pandas](https://github.com/pandas-dev/pandas) | Data handling and all backtest maths | everywhere |
 | [numpy](https://github.com/numpy/numpy) | Numerics, bootstrap and luck tests | strategies, `portfolio/robustness.py`, `portfolio/scorecard.py` |
+| [scipy](https://github.com/scipy/scipy) | Constrained optimization for minimum variance, maximum Sharpe and risk parity | `portfolio/allocation.py` |
 | [matplotlib](https://github.com/matplotlib/matplotlib) | Charts from the CLI | `visualisation/plots.py`, `main.py` |
 | [streamlit](https://github.com/streamlit/streamlit) | Web dashboard | `dashboard.py` |
 | [plotly](https://github.com/plotly/plotly.py) | Interactive dashboard charts | `dashboard.py` |
@@ -334,7 +350,7 @@ What this says:
 
 **Standard library only:** `sqlite3` (price cache), `argparse`, `pathlib`, `datetime`, `random`, `sys`.
 
-> `scipy`, `statsmodels` and `sqlalchemy` were previously listed in `requirements.txt` but are not imported anywhere in the codebase, so they have been removed.
+`scipy` is now a runtime dependency for the constrained portfolio optimizers; other portfolio calculations use NumPy and pandas.
 
 These projects are distributed under their respective licenses.
 

@@ -1,0 +1,234 @@
+import secretshield
+
+import numpy as np
+import pandas as pd
+import pytest
+from types import SimpleNamespace
+
+import portfolio.allocation as allocation
+from portfolio.allocation import AllocationError, allocate_weights
+from portfolio.backtest import backtest_portfolio
+from portfolio.risk import analyze_portfolio, drawdown_series, risk_contributions
+
+
+def synthetic_returns(n=420, seed=41):
+    rng = np.random.default_rng(seed)
+    index = pd.bdate_range("2018-01-02", periods=n)
+    common = rng.normal(0.0002, 0.006, n)
+    return pd.DataFrame({
+        "steady": 0.0007 + common + rng.normal(0, 0.006, n),
+        "low_vol": 0.0005 + common * 0.45 + rng.normal(0, 0.003, n),
+        "volatile": 0.0004 + rng.normal(0, 0.014, n),
+    }, index=index)
+
+
+@pytest.mark.parametrize(
+    "method",
+    ["equal_weight", "inverse_volatility", "minimum_variance", "maximum_sharpe", "risk_parity"],
+)
+def test_allocation_methods_return_long_only_normalized_weights(method):
+    weights = allocate_weights(synthetic_returns(), method, min_observations=60)
+    assert weights.index.tolist() == ["steady", "low_vol", "volatile"]
+    assert np.isfinite(weights.to_numpy()).all()
+    assert (weights >= 0).all()
+    assert weights.sum() == pytest.approx(1.0)
+
+
+def test_allocation_respects_bounds_and_reports_residual_cash():
+    returns = synthetic_returns()[["steady", "low_vol"]]
+    weights = allocate_weights(
+        returns, "equal_weight", min_observations=30, min_weight=0.1, max_weight=0.3
+    )
+    assert weights.between(0.1, 0.3).all()
+    assert weights.sum() == pytest.approx(0.6)
+    assert 1 - weights.sum() == pytest.approx(0.4)
+    reserved = allocate_weights(
+        returns, "equal_weight", min_observations=30, cash_reserve=0.2
+    )
+    assert reserved.sum() == pytest.approx(0.8)
+    all_cash = allocate_weights(
+        returns, "minimum_variance", min_observations=30, cash_reserve=1.0
+    )
+    assert all_cash.sum() == 0.0
+    with pytest.raises(AllocationError, match="cash_reserve"):
+        allocate_weights(returns, min_observations=30, cash_reserve=1.1)
+
+
+def test_infeasible_bounds_and_insufficient_or_invalid_history_fail_clearly():
+    returns = synthetic_returns(40)
+    with pytest.raises(AllocationError, match="minimum weight bounds"):
+        allocate_weights(returns, min_observations=20, min_weight=0.5)
+    with pytest.raises(AllocationError, match="complete return observations"):
+        allocate_weights(returns.iloc[:10], min_observations=20)
+    invalid = returns.copy()
+    invalid.iloc[0, 0] = np.inf
+    with pytest.raises(AllocationError, match="infinite"):
+        allocate_weights(invalid, min_observations=20)
+    invalid = invalid.astype(object)
+    invalid.iloc[0, 0] = "not-a-return"
+    with pytest.raises(AllocationError, match="non-numeric"):
+        allocate_weights(invalid, min_observations=20)
+
+
+def test_covariance_regularization_handles_singular_assets():
+    source = synthetic_returns()[["steady"]]
+    returns = pd.concat([source, source.rename(columns={"steady": "copy"})], axis=1)
+    weights = allocate_weights(returns, "minimum_variance", min_observations=60)
+    assert np.isfinite(weights.to_numpy()).all()
+    assert weights.sum() == pytest.approx(1.0)
+
+
+def test_optimization_handles_single_asset_and_rejects_zero_volatility_inputs():
+    returns = synthetic_returns()[["low_vol"]]
+    for method in ("equal_weight", "minimum_variance", "maximum_sharpe", "risk_parity"):
+        weights = allocate_weights(returns, method, min_observations=60)
+        assert weights.iloc[0] == pytest.approx(1.0)
+
+    flat = pd.DataFrame({"flat": np.full(80, 0.001), "variable": np.linspace(-0.02, 0.02, 80)})
+    assert allocate_weights(flat, "equal_weight", min_observations=30).sum() == pytest.approx(1.0)
+    for method in ("inverse_volatility", "minimum_variance", "risk_parity"):
+        with pytest.raises(AllocationError, match="zero-volatility"):
+            allocate_weights(flat, method, min_observations=30)
+    with pytest.raises(AllocationError, match="undefined for a zero-volatility"):
+        allocate_weights(flat, "maximum_sharpe", min_observations=30)
+
+
+def test_risk_parity_balances_asset_risk_contributions():
+    rng = np.random.default_rng(8)
+    returns = pd.DataFrame({
+        "low_vol": rng.normal(0.0005, 0.01, 1000),
+        "high_vol": rng.normal(0.0005, 0.03, 1000),
+    })
+    weights = allocate_weights(returns, "risk_parity", min_observations=60)
+    covariance = returns.cov().to_numpy()
+    contributions = weights.to_numpy() * (covariance @ weights.to_numpy())
+    shares = contributions / contributions.sum()
+    assert shares == pytest.approx([0.5, 0.5], abs=1e-4)
+
+
+def test_optimizer_nonconvergence_is_not_silently_accepted(monkeypatch):
+    monkeypatch.setattr(
+        allocation,
+        "minimize",
+        lambda *args, **kwargs: SimpleNamespace(success=False, message="not converged"),
+    )
+    with pytest.raises(AllocationError, match="not converged"):
+        allocate_weights(synthetic_returns(), "minimum_variance", min_observations=60)
+
+
+def test_maximum_sharpe_refuses_nonpositive_estimated_excess_returns():
+    returns = -0.001 + synthetic_returns()[["steady", "low_vol"]].sub(0.0007)
+    with pytest.raises(AllocationError, match="positive estimated return"):
+        allocate_weights(returns, "maximum_sharpe", min_observations=60)
+
+
+def test_risk_metrics_and_drawdown_use_initial_capital_as_a_peak():
+    returns = pd.Series([0.1, -0.1], index=pd.date_range("2024-01-01", periods=2))
+    metrics = analyze_portfolio(returns, periods_per_year=2)
+    assert metrics["annualized_volatility"] == pytest.approx(0.2)
+    assert metrics["max_drawdown"] == pytest.approx(-0.1)
+    assert metrics["current_drawdown"] == pytest.approx(-0.1)
+    assert drawdown_series(pd.Series([-0.05])).iloc[0] == pytest.approx(-0.05)
+    with pytest.raises(ValueError, match="numeric range"):
+        analyze_portfolio(pd.Series([1e308, 1e308]))
+
+
+def test_risk_contributions_and_concentration_are_portfolio_level():
+    returns = synthetic_returns()[["steady", "low_vol"]]
+    weights = pd.Series({"steady": 0.5, "low_vol": 0.5})
+    contributions = risk_contributions(returns, weights)
+    total_volatility = np.sqrt(weights.to_numpy() @ returns.cov().to_numpy() @ weights.to_numpy())
+    assert contributions["risk_contribution"].sum() == pytest.approx(total_volatility)
+    assert contributions["risk_contribution_pct"].sum() == pytest.approx(1.0)
+
+    metrics = analyze_portfolio(
+        returns.iloc[:, 0] * 0 + 0.001,
+        weights=pd.Series({"steady": 0.5, "low_vol": 0.5, "cash": 0.0}),
+        asset_returns=returns,
+    )
+    assert metrics["concentration_hhi"] == pytest.approx(0.5)
+    assert metrics["effective_number_of_assets"] == pytest.approx(2.0)
+    assert metrics["invested_exposure"] == pytest.approx(1.0)
+    assert set(metrics["correlation"].columns) == {"steady", "low_vol"}
+
+
+def test_backtest_weights_are_lagged_and_future_returns_cannot_change_them():
+    returns = synthetic_returns()
+    start = returns.index[100]
+    changed = returns.copy()
+    changed.loc[start:, "volatile"] += 0.2
+    first = backtest_portfolio(
+        returns, method="minimum_variance", lookback=60, min_observations=30,
+        rebalance="monthly", start=start,
+    )
+    second = backtest_portfolio(
+        changed, method="minimum_variance", lookback=60, min_observations=30,
+        rebalance="monthly", start=start,
+    )
+    pd.testing.assert_series_equal(first["weights"].iloc[0], second["weights"].iloc[0])
+
+
+def test_backtest_accounts_for_costs_cash_and_compares_benchmarks():
+    returns = synthetic_returns()
+    start = returns.index[100]
+    no_cost = backtest_portfolio(
+        returns, lookback=60, min_observations=30, rebalance="daily",
+        fee_rate=0, max_weight=0.2, cash_rate=0.03, start=start,
+    )
+    with_cost = backtest_portfolio(
+        returns, lookback=60, min_observations=30, rebalance="daily",
+        fee_rate=0.01, max_weight=0.2, cash_rate=0.03, start=start,
+    )
+    assert no_cost["weights"]["cash"].min() >= 0.4 - 1e-8
+    assert with_cost["daily"]["portfolio_return"].iloc[0] < no_cost["daily"]["portfolio_return"].iloc[0]
+    assert with_cost["daily"]["portfolio_transaction_cost"].iloc[0] > 0
+    assert "portfolio_gross_return" in with_cost["daily"]
+    assert with_cost["metrics"]["portfolio"]["cash_exposure"] >= 0.4 - 1e-8
+    assert with_cost["metrics"]["portfolio"]["average_cash_exposure"] >= 0.4 - 1e-8
+    assert with_cost["metrics"]["portfolio"]["turnover_per_year"] > 0
+    assert set(with_cost["metrics"]) == {"portfolio", "equal_weight", "buy_hold"}
+    assert len(with_cost["buy_hold_rebalances"]) == 1
+    assert with_cost["daily"]["buy_hold_equity"].index.equals(with_cost["daily"].index)
+
+
+def test_backtest_respects_explicit_cash_reserve():
+    returns = synthetic_returns()
+    result = backtest_portfolio(
+        returns, lookback=60, min_observations=30, cash_reserve=0.25,
+        start=returns.index[100],
+    )
+    assert (result["rebalances"]["cash_weight"] >= 0.25 - 1e-8).all()
+
+
+def test_backtest_excludes_incomplete_dates_and_rejects_insufficient_training():
+    returns = synthetic_returns()
+    returns.iloc[105, 0] = np.nan
+    result = backtest_portfolio(
+        returns, lookback=60, min_observations=30, start=returns.index[100]
+    )
+    assert returns.index[105] not in result["daily"].index
+    assert any("Excluded" in warning for warning in result["warnings"])
+    with pytest.raises(ValueError, match="precede the scored period"):
+        backtest_portfolio(
+            returns, lookback=60, min_observations=30, start=returns.index[20]
+        )
+
+
+def test_backtest_fails_if_compounded_equity_exceeds_numeric_range():
+    index = pd.bdate_range("2024-01-02", periods=4)
+    returns = pd.DataFrame({"asset": [1e308, 1e308, 1e308, 1e308]}, index=index)
+    with pytest.raises(ValueError, match="numeric range"):
+        backtest_portfolio(returns, lookback=2, min_observations=2, start=index[2])
+
+
+def test_rebalance_frequency_changes_trade_count():
+    returns = synthetic_returns()
+    start = returns.index[100]
+    daily = backtest_portfolio(
+        returns, lookback=60, min_observations=30, rebalance="daily", start=start
+    )
+    monthly = backtest_portfolio(
+        returns, lookback=60, min_observations=30, rebalance="monthly", start=start
+    )
+    assert len(daily["rebalances"]) > len(monthly["rebalances"])
+    assert daily["daily"]["portfolio_turnover"].sum() > monthly["daily"]["portfolio_turnover"].sum()

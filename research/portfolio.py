@@ -1,0 +1,193 @@
+"""CLI and data helpers for multi-asset portfolio research."""
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import config
+from data.fetch import download_prices
+from database.db import create_tables, load_prices, save_prices
+from portfolio.backtest import backtest_portfolio
+
+METHODS = (
+    "equal_weight",
+    "inverse_volatility",
+    "minimum_variance",
+    "maximum_sharpe",
+    "risk_parity",
+)
+
+
+def prices_to_returns(prices):
+    """Convert ticker -> adjusted-price frames into aligned close-to-close returns."""
+    if not prices:
+        raise ValueError("at least one price series is required")
+    series = {}
+    for ticker, frame in prices.items():
+        if not isinstance(frame, pd.DataFrame) or "close" not in frame:
+            raise ValueError(f"{ticker}: price frame must contain a close column")
+        close = pd.to_numeric(frame["close"], errors="coerce").astype(float)
+        if not isinstance(close.index, pd.DatetimeIndex):
+            raise ValueError(f"{ticker}: prices must use a DatetimeIndex")
+        if close.index.hasnans or not close.index.is_monotonic_increasing or close.index.has_duplicates:
+            raise ValueError(f"{ticker}: price dates must be unique and sorted")
+        if close.isna().any() or not np.isfinite(close.to_numpy()).all() or not (close > 0).all():
+            raise ValueError(f"{ticker}: close prices must be finite and positive")
+        if close.index.to_series().diff().dropna().gt(pd.Timedelta(days=10)).any():
+            raise ValueError(f"{ticker}: price history contains a gap longer than 10 calendar days")
+        series[ticker] = close.rename(ticker)
+    dates = pd.Index(sorted(set().union(*(set(values.index) for values in series.values()))))
+    aligned_series = []
+    for name, values in series.items():
+        observed = values.reindex(dates)
+        last_observation = pd.Series(dates, index=dates).where(observed.notna()).ffill()
+        stale = pd.Index(dates) - pd.DatetimeIndex(last_observation)
+        if stale.dropna().to_series().gt(pd.Timedelta(days=10)).any():
+            raise ValueError(f"{name}: last available close would be stale for more than 10 calendar days")
+        # A prior close is a stale mark on dates when that market is closed.
+        aligned_series.append(observed.ffill().rename(name))
+    aligned = pd.concat(aligned_series, axis=1)
+    return aligned.pct_change(fill_method=None)
+
+
+def _get_prices(ticker):
+    frame = load_prices(ticker)
+    if frame.empty:
+        frame = download_prices(ticker, config.START_DATE, config.END_DATE)
+        if frame.empty:
+            raise ValueError(f"{ticker}: no adjusted price history was returned")
+        save_prices(ticker, frame)
+        frame = load_prices(ticker)
+    return frame
+
+
+def run_portfolio_research(
+    tickers,
+    method="equal_weight",
+    lookback=126,
+    min_observations=60,
+    rebalance="monthly",
+    fee_rate=None,
+    cash_rate=None,
+    min_weight=0.0,
+    max_weight=1.0,
+    start=None,
+    price_loader=None,
+    cash_reserve=0.0,
+):
+    """Download/cache prices and run the shared deterministic portfolio engine."""
+    tickers = list(dict.fromkeys(str(ticker).strip().upper() for ticker in tickers if str(ticker).strip()))
+    if not tickers:
+        raise ValueError("select at least one asset")
+    loader = price_loader or _get_prices
+    prices = {ticker: loader(ticker) for ticker in tickers}
+    returns = prices_to_returns(prices)
+    result = backtest_portfolio(
+        returns,
+        method=method,
+        lookback=lookback,
+        min_observations=min_observations,
+        rebalance=rebalance,
+        fee_rate=config.LIVE_FEE_RATE if fee_rate is None else fee_rate,
+        cash_rate=config.CASH_RATE if cash_rate is None else cash_rate,
+        min_weight=min_weight,
+        max_weight=max_weight,
+        cash_reserve=cash_reserve,
+        start=start or config.EVAL_START,
+    )
+    result["assets"] = tickers
+    result["return_start"] = result["daily"].index[0]
+    result["return_end"] = result["daily"].index[-1]
+    return result
+
+
+def _print_result(result):
+    print(f"\nPortfolio method: {result['method']}")
+    print(f"Assets: {', '.join(result['assets'])}")
+    print(f"Scored period: {result['return_start'].date()} to {result['return_end'].date()}")
+    settings = result["assumptions"]
+    print(
+        f"Estimation: {settings['lookback']} observations (minimum {settings['min_observations']}), "
+        f"{settings['rebalance']} rebalance, fee {settings['fee_rate']:.3%}, "
+        f"cash reserve {settings['cash_reserve']:.2%}, cash yield {settings['cash_rate']:.2%}"
+    )
+    print("Historical results are not forecasts or investment recommendations.")
+    for warning in result["warnings"]:
+        print(f"Warning: {warning}")
+
+    comparison = pd.DataFrame(result["metrics"]).T[
+        ["total_return", "annual_return", "annualized_volatility", "sharpe",
+         "sortino", "calmar", "max_drawdown", "current_drawdown",
+         "average_invested_exposure", "average_cash_exposure", "turnover_per_year",
+         "concentration_hhi", "effective_number_of_assets", "largest_weight"]
+    ]
+    print("\nPerformance comparison")
+    print(comparison.round(4).to_string())
+
+    latest = result["weights"].iloc[-1].sort_values(ascending=False)
+    print("\nLatest simulated weights (cash is uninvested)")
+    print(latest[latest.abs() > 1e-8].map(lambda value: f"{value:.2%}").to_string())
+    print(f"\nRebalances: {len(result['rebalances'])}")
+    print(f"Latest turnover: {result['rebalances']['turnover'].iloc[-1]:.2%}")
+    print("\nHistorical risk contributions (latest weights and trailing sample covariance)")
+    print(result["risk_contributions"].round(4).to_string())
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Construct and backtest a long-only asset portfolio")
+    parser.add_argument("tickers", nargs="*", default=None,
+                        help="Yahoo Finance symbols (default: config.LIVE_TICKERS)")
+    parser.add_argument("--method", choices=METHODS, default="equal_weight")
+    parser.add_argument("--lookback", type=int, default=126,
+                        help="trailing complete daily observations used for allocations")
+    parser.add_argument("--min-observations", type=int, default=60,
+                        help="minimum complete observations required to estimate weights")
+    parser.add_argument("--rebalance", choices=("daily", "weekly", "monthly", "quarterly", "yearly"),
+                        default="monthly")
+    parser.add_argument("--start", default=config.EVAL_START, help="first scored date; earlier data is training only")
+    parser.add_argument("--fee-rate", type=float, default=config.LIVE_FEE_RATE,
+                        help="fee per unit of traded notional")
+    parser.add_argument("--cash-rate", type=float, default=config.CASH_RATE,
+                        help="annual yield on residual cash")
+    parser.add_argument("--min-weight", type=float, default=0.0)
+    parser.add_argument("--max-weight", type=float, default=1.0)
+    parser.add_argument("--cash-reserve", type=float, default=0.0,
+                        help="minimum fraction held as cash; weight caps can leave more")
+    parser.add_argument("--output", help="optional CSV path for the daily equity and benchmark series")
+    args = parser.parse_args(argv)
+    tickers = args.tickers or config.LIVE_TICKERS
+    try:
+        create_tables()
+        result = run_portfolio_research(
+            tickers,
+            method=args.method,
+            lookback=args.lookback,
+            min_observations=args.min_observations,
+            rebalance=args.rebalance,
+            fee_rate=args.fee_rate,
+            cash_rate=args.cash_rate,
+            min_weight=args.min_weight,
+            max_weight=args.max_weight,
+            start=args.start,
+            cash_reserve=args.cash_reserve,
+        )
+    except (ValueError, OSError) as exc:
+        print(f"Portfolio research failed: {exc}")
+        return 1
+    _print_result(result)
+    if args.output:
+        try:
+            output_path = Path(args.output)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            result["daily"].to_csv(output_path)
+        except OSError as exc:
+            print(f"Could not write portfolio output: {exc}")
+            return 1
+        print(f"\nDaily portfolio and benchmark series saved to {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
