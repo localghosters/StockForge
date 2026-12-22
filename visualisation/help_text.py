@@ -43,7 +43,8 @@ HELP = {
         "use the basket in config.py (LIVE_TICKERS) and their own controls. Overview, Ticker detail, Trades "
         "& export and Parameter sweep are research tabs: they show backtests (a replay of a rule on past "
         "prices) and stay empty until you press Run backtest in the sidebar. The Scorecard has its own "
-        "stock list and uses a few sidebar settings.",
+        "stock list and uses a few sidebar settings. Portfolio research is a separate multi-asset backtest "
+        "with its own basket and allocation controls.",
         "Click any ? icon for a short explanation of the control, number or table next to it.",
         "Nothing here places orders, and past results do not guarantee future results. This is not financial advice.",
     ),
@@ -398,6 +399,135 @@ HELP = {
         "The latest target weight for each asset in your signal log.",
         "The allocation the paper portfolio is following now.",
         "It is a record of the last logged run, not a new calculation.",
+    ),
+
+    # ------------------------------------------------------- Portfolio research
+    "portfolio_research_tab": Help(
+        "Portfolio research",
+        "Constructs and simulates a multi-asset portfolio from historical adjusted prices.",
+        "Compare allocations, risk and benchmarks without changing the existing single-asset backtests.",
+        "This is historical research, not a forecast or investment recommendation.",
+    ),
+    "portfolio_assets": Help(
+        "Assets",
+        "The instruments included in this portfolio. The default basket combines LIVE_TICKERS and TICKERS.",
+        "Adjusted closes are aligned by observed date. The last close is carried on dates when a market has no observation, "
+        "so portfolio returns can be compared on the union of trading dates.",
+        "Price gaps over 10 calendar days are rejected; inspect data quality before interpreting results.",
+    ),
+    "portfolio_extra": Help(
+        "Extra tickers",
+        "Additional Yahoo Finance symbols, separated by commas, added to the selected portfolio basket.",
+        "Include an asset not shown in the default list.",
+        "Every requested asset must have usable price history.",
+    ),
+    "portfolio_method": Help(
+        "Allocation method",
+        "The rule used to assign asset weights from trailing return observations.",
+        "Compare methods on a scored period chosen before reviewing results.",
+        "Minimum variance, maximum Sharpe and risk parity use constrained numerical optimization; no method is a recommendation.",
+    ),
+    "portfolio_frequency": Help(
+        "Rebalance frequency",
+        "How often the simulator trades back to newly estimated target weights.",
+        "More frequent rebalancing can keep allocations near target but increases turnover and fees.",
+        "Weights drift with asset returns between scheduled rebalances.",
+    ),
+    "portfolio_lookback": Help(
+        "Lookback observations",
+        "The maximum number of prior complete return observations used for each weight estimate.",
+        "A shorter window reacts faster but estimates risk less precisely. Risk methods reject zero-volatility inputs.",
+        "The current period's return is never part of its allocation estimate.",
+    ),
+    "portfolio_min_obs": Help(
+        "Minimum history",
+        "The minimum number of complete earlier return observations required before allocating.",
+        "Avoids presenting a covariance estimate from only a few samples.",
+        "The scored-from date needs at least this much usable history before it.",
+    ),
+    "portfolio_start": Help(
+        "Portfolio scored from",
+        "The first return date included in the portfolio performance comparison.",
+        "Data before this date is used only to estimate allocations.",
+        "Choose the date before inspecting performance to reduce selection bias.",
+    ),
+    "portfolio_fee": Help(
+        "Fee per traded notional",
+        "The transaction fee charged at each rebalance, multiplied by the sum of absolute risky-weight changes.",
+        "Makes frequent turnover reduce net portfolio returns.",
+        "A flat fee does not model spreads, market impact, taxes or broker-specific charges.",
+    ),
+    "portfolio_cash": Help(
+        "Annual cash yield",
+        "The flat annual yield credited to the portfolio's uninvested cash allocation.",
+        "Use a realistic rate for the currency and period being studied.",
+        "Actual cash rates vary over time; this setting does not model historical rates.",
+    ),
+    "portfolio_min_weight": Help(
+        "Minimum asset weight",
+        "The minimum weight allowed for each risky asset at an allocation decision.",
+        "A positive minimum forces a holding in every selected asset.",
+        "If the combined bounds cannot form a feasible portfolio, the optimizer reports an error.",
+    ),
+    "portfolio_max_weight": Help(
+        "Maximum asset weight",
+        "The maximum weight allowed for each risky asset at an allocation decision.",
+        "Limits concentration in any one instrument.",
+        "If all maximum weights sum to less than 100%, the remainder stays in cash.",
+    ),
+    "portfolio_cash_reserve": Help(
+        "Minimum cash reserve",
+        "The minimum share of the portfolio kept as cash at every allocation decision.",
+        "Reserve cash even when the asset weight caps would otherwise allow full investment.",
+        "If the combined asset maximums are lower than the remaining investment budget, cash will be higher than this reserve.",
+    ),
+    "run_portfolio": Help(
+        "Run portfolio research",
+        "Loads adjusted prices, converts them to close-to-close returns and runs the selected portfolio and benchmarks.",
+        "",
+        "The first run for an asset downloads data. Optimizer errors and insufficient history are shown explicitly.",
+    ),
+    "portfolio_comparison": Help(
+        "Portfolio vs benchmarks",
+        "Historical performance and risk statistics for the selected allocation, equal-weight benchmark and buy-and-hold benchmark.",
+        "Compare returns and risk together; a higher historical Sharpe does not prove future superiority.",
+        "Sharpe and Sortino are measured in excess of the configured cash yield. Exposure and concentration summarize historical weights.",
+    ),
+    "portfolio_weights": Help(
+        "Latest simulated allocation",
+        "Target risky-asset and cash weights on the latest simulated date.",
+        "Inspect concentration and uninvested cash alongside the performance table.",
+        "Weights may drift between scheduled rebalances.",
+    ),
+    "portfolio_risk_contributions": Help(
+        "Latest asset risk contributions",
+        "Each asset's covariance-based marginal contribution to portfolio volatility using the latest trailing window.",
+        "Positive contributors add risk; diversification can make some contributions negative.",
+        "These are historical estimates and can change sharply in new market conditions.",
+    ),
+    "portfolio_correlations": Help(
+        "Historical correlation",
+        "Sample correlations between the assets over the latest allocation-estimation window.",
+        "Use it to inspect historical co-movement, not to assume correlations will persist.",
+        "Correlation can rise during market stress.",
+    ),
+    "portfolio_equity": Help(
+        "Equity and drawdown",
+        "Portfolio equity curves start at 1; the lower panel shows each curve's historical drawdown.",
+        "Compare the selected method with both benchmarks over the same scored dates.",
+        "Past equity paths do not predict future results.",
+    ),
+    "portfolio_rebalances": Help(
+        "Rebalancing history",
+        "Target risky weights and turnover recorded at each scheduled allocation decision.",
+        "Shows allocation changes and the amount traded.",
+        "Transaction costs are applied to absolute asset weight changes.",
+    ),
+    "portfolio_assumptions": Help(
+        "Portfolio assumptions",
+        "Summarizes the estimation window, rebalancing schedule, cash yield and transaction fee.",
+        "",
+        "Targets use only prior complete close-to-close returns. The model cannot separate overnight and intraday execution.",
     ),
 
     # ---------------------------------------------------------------- Scorecard

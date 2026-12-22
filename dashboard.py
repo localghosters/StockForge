@@ -19,11 +19,13 @@ from plotly.subplots import make_subplots
 import config
 from strategies import trend_filter, trend_breakout, mean_reversion, momentum
 from backtesting.pipeline import SWEEP_METRICS, SWEEP_PARAMS, run_pipeline, sweep_grid
+from portfolio.backtest import backtest_portfolio
 from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
 from live.rebalance import parse_holdings, plan_rebalance
 from live.signals_today import apply_live_band, build_signals, log_signals
 from live.track import run_tracker
+from research.portfolio import METHODS, prices_to_returns
 from visualisation.help_ui import field, heading, inject_css, inline, metric, note
 from visualisation.scorecard_tab import render_scorecard_tab
 from stockforge import __version__
@@ -199,7 +201,7 @@ with st.sidebar:
 
 # --------------------------------------------------------------------- run
 heading("StockForge", "app_start", level="title")
-st.caption(f"v{__version__}  |  research-backed trend-following signals, paper tracking and backtests  |  "
+st.caption(f"v{__version__}  |  portfolio research, trend-following signals, paper tracking and backtests  |  "
            "not financial advice")
 if run:
     out = {}
@@ -218,8 +220,9 @@ if run:
 out = st.session_state.get("out", {})
 NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-tab_today, tab_paper, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
-    ["Today's signals", "Paper tracking", "Scorecard", "Overview", "Ticker detail", "Trades & export", "Parameter sweep"])
+tab_today, tab_paper, tab_portfolio, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
+    ["Today's signals", "Paper tracking", "Portfolio research", "Scorecard", "Overview",
+     "Ticker detail", "Trades & export", "Parameter sweep"])
 
 with tab_today:
     heading("Today's target weights", "today_tab")
@@ -323,6 +326,161 @@ with tab_paper:
              "paper_line")
         heading("Current target weights", "paper_weights", level="bold")
         st.dataframe(tr["weights"].round(4), use_container_width=True)
+
+with tab_portfolio:
+    heading("Portfolio construction and risk", "portfolio_research_tab")
+    st.caption(
+        "Historical, long-only research only; allocations are not recommendations or forecasts. "
+        "Targets use complete returns strictly before the period they earn. Returns are adjusted "
+        "close-to-close, so overnight and intraday fills cannot be separated."
+    )
+    available_assets = list(dict.fromkeys([*config.LIVE_TICKERS, *config.TICKERS]))
+    p1, p2, p3 = st.columns([2, 1, 1])
+    portfolio_pick = field("Assets", "portfolio_assets", st.multiselect, available_assets,
+                           default=list(config.LIVE_TICKERS), container=p1)
+    portfolio_extra = field("Extra tickers", "portfolio_extra", st.text_input,
+                            placeholder="IEF, EEM", container=p1)
+    method_label = field(
+        "Allocation method", "portfolio_method", st.selectbox,
+        ["Equal weight", "Inverse volatility", "Minimum variance", "Maximum Sharpe", "Risk parity"],
+        container=p2,
+    )
+    method_for_label = {
+        "Equal weight": "equal_weight",
+        "Inverse volatility": "inverse_volatility",
+        "Minimum variance": "minimum_variance",
+        "Maximum Sharpe": "maximum_sharpe",
+        "Risk parity": "risk_parity",
+    }
+    portfolio_frequency = field(
+        "Rebalance frequency", "portfolio_frequency", st.selectbox,
+        ["monthly", "weekly", "daily", "quarterly", "yearly"], container=p3,
+    )
+    q1, q2, q3, q4 = st.columns(4)
+    portfolio_lookback = field("Lookback (observations)", "portfolio_lookback", st.number_input,
+                               2, 2520, 126, container=q1)
+    portfolio_min_obs = field("Minimum history", "portfolio_min_obs", st.number_input,
+                              2, 2520, 60, container=q2)
+    portfolio_start = field("Scored from", "portfolio_start", st.date_input,
+                            pd.to_datetime(config.EVAL_START).date(), container=q3)
+    portfolio_fee = field("Fee per traded notional", "portfolio_fee", st.number_input,
+                          0.0, 0.05, float(config.LIVE_FEE_RATE), step=0.0005,
+                          format="%.4f", container=q4)
+    q5, q6, q7, q8 = st.columns(4)
+    portfolio_cash = field("Annual cash yield", "portfolio_cash", st.number_input,
+                           0.0, 0.25, float(config.CASH_RATE), step=0.005,
+                           format="%.3f", container=q5)
+    portfolio_min_weight = field("Minimum asset weight", "portfolio_min_weight", st.number_input,
+                                 0.0, 1.0, 0.0, step=0.01, format="%.2f", container=q6)
+    portfolio_max_weight = field("Maximum asset weight", "portfolio_max_weight", st.number_input,
+                                 0.0, 1.0, 1.0, step=0.05, format="%.2f", container=q7)
+    portfolio_cash_reserve = field("Minimum cash reserve", "portfolio_cash_reserve", st.number_input,
+                                   0.0, 1.0, 0.0, step=0.05, format="%.2f", container=q8)
+    if inline("run_portfolio", st.button, "Run portfolio research", type="primary"):
+        portfolio_tickers = list(dict.fromkeys(
+            portfolio_pick + [ticker.strip().upper() for ticker in portfolio_extra.split(",")
+                              if ticker.strip()]
+        ))
+        if not portfolio_tickers:
+            st.warning("Select at least one asset.")
+        elif portfolio_min_obs > portfolio_lookback:
+            st.warning("Minimum history cannot exceed the lookback window.")
+        else:
+            try:
+                with st.spinner("Loading adjusted prices and simulating portfolio..."):
+                    price_frames = {
+                        ticker: load_ticker(ticker, config.START_DATE, config.END_DATE)
+                        for ticker in portfolio_tickers
+                    }
+                    missing_prices = [ticker for ticker, frame in price_frames.items() if frame is None]
+                    if missing_prices:
+                        raise ValueError(f"No price history for: {', '.join(missing_prices)}")
+                    asset_returns = prices_to_returns(price_frames)
+                    result = backtest_portfolio(
+                        asset_returns,
+                        method=method_for_label[method_label],
+                        lookback=portfolio_lookback,
+                        min_observations=portfolio_min_obs,
+                        rebalance=portfolio_frequency,
+                        fee_rate=portfolio_fee,
+                        cash_rate=portfolio_cash,
+                        min_weight=portfolio_min_weight,
+                        max_weight=portfolio_max_weight,
+                        cash_reserve=portfolio_cash_reserve,
+                        risk_free_rate=portfolio_cash,
+                        start=portfolio_start.isoformat(),
+                    )
+                    st.session_state["portfolio_research"] = result
+            except ValueError as exc:
+                st.error(f"Portfolio research failed: {exc}")
+
+    if "portfolio_research" in st.session_state:
+        pr = st.session_state["portfolio_research"]
+        st.caption("Results below are from the last run; press Run portfolio research after changing controls.")
+        for warning in pr["warnings"]:
+            st.warning(warning)
+        psummary = pd.DataFrame(pr["metrics"]).T
+        comparison_columns = [
+            "total_return", "annual_return", "annualized_volatility", "sharpe",
+            "sortino", "calmar", "max_drawdown", "current_drawdown",
+            "average_invested_exposure", "average_cash_exposure", "turnover_per_year",
+            "concentration_hhi", "effective_number_of_assets", "largest_weight",
+        ]
+        heading("Portfolio vs benchmarks", "portfolio_comparison", level="bold")
+        st.dataframe(psummary[comparison_columns].round(4), use_container_width=True)
+
+        left, right = st.columns(2)
+        latest_weights = pr["weights"].iloc[-1].sort_values(ascending=False)
+        heading("Latest simulated allocation", "portfolio_weights", level="bold", container=left)
+        left.plotly_chart(
+            go.Figure(go.Bar(x=latest_weights.index, y=latest_weights.values))
+            .update_layout(height=320, yaxis_tickformat=".0%", yaxis_title="weight", margin=dict(t=20)),
+            use_container_width=True,
+        )
+        heading("Latest asset risk contributions", "portfolio_risk_contributions",
+                level="bold", container=left)
+        left.dataframe(pr["risk_contributions"].round(4), use_container_width=True)
+
+        heading("Historical correlation", "portfolio_correlations", level="bold", container=right)
+        corr = pr["correlation"]
+        right.plotly_chart(
+            go.Figure(go.Heatmap(z=corr.values, x=list(corr.columns), y=list(corr.index),
+                                 zmin=-1, zmax=1, colorscale="RdBu", colorbar=dict(title="corr")))
+            .update_layout(height=360, margin=dict(t=20)),
+            use_container_width=True,
+        )
+        pfig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.7, 0.3],
+                             vertical_spacing=0.05, subplot_titles=("Equity (start = 1)", "Drawdown"))
+        for name, label, dash in (
+            ("portfolio", "Selected method", "solid"),
+            ("equal_weight", "Equal weight", "dot"),
+            ("buy_hold", "Buy & hold", "dash"),
+        ):
+            pfig.add_trace(
+                go.Scatter(x=pr["daily"].index, y=pr["daily"][f"{name}_equity"],
+                           name=label, line=dict(dash=dash)),
+                row=1, col=1,
+            )
+            pfig.add_trace(
+                go.Scatter(x=pr["daily"].index, y=pr["daily"][f"{name}_drawdown"],
+                           name=f"{label} drawdown", fill="tozeroy", showlegend=False, opacity=0.4),
+                row=2, col=1,
+            )
+        pfig.update_layout(height=620, hovermode="x unified", margin=dict(t=40))
+        pfig.update_yaxes(tickformat=".0%", row=2, col=1)
+        heading("Equity and drawdown", "portfolio_equity", level="bold")
+        st.plotly_chart(pfig, use_container_width=True)
+        heading("Rebalancing history", "portfolio_rebalances", level="bold")
+        st.dataframe(pr["rebalances"].round(4), use_container_width=True)
+        note(
+            f"Historical estimate only: {pr['assumptions']['lookback']} complete observations, "
+            f"{pr['assumptions']['rebalance']} rebalancing, "
+            f"{pr['assumptions']['fee_rate']:.2%} fee per traded notional, "
+            f"{pr['assumptions']['cash_reserve']:.0%} minimum cash reserve, "
+            f"{pr['assumptions']['cash_rate']:.2%} annual cash yield. "
+            "The scored window should be selected before reviewing outcomes.",
+            "portfolio_assumptions",
+        )
 
 with tab_over:
     heading("Summary", "overview_summary")

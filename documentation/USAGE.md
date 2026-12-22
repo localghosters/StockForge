@@ -82,6 +82,7 @@ python stockforge.py doctor       # check your install (add --online to test dat
 python stockforge.py signals      # today's target weights, logged for the tracker
 python stockforge.py track        # paper portfolio vs buy & hold
 python stockforge.py rebalance --capital 1000000   # amounts and share counts for your capital
+python stockforge.py portfolio SPY QQQ TLT --method risk_parity --start 2023-01-01
 python stockforge.py dashboard    # the web app
 python stockforge.py help         # every command
 ```
@@ -196,6 +197,8 @@ The sidebar controls drive the research tabs (Overview to Parameter sweep). The 
 
 **Paper tracking:** press **Update tracker** to simulate following your logged signals (weights decided at a close take effect at the next open, every change pays the fee) against equal-weight buy & hold of the same assets: total return, max drawdown, an equity chart with drawdowns, and the current target weights. It warns when there are too few days to judge.
 
+**Portfolio research:** choose a basket, allocation method, trailing lookback, minimum history, rebalance frequency, scored-from date, fee, cash yield and per-asset weight bounds. The tab shows the resulting allocation and historical risk contributions, correlation matrix, portfolio/equal-weight/buy-and-hold performance, equity and drawdown charts, and rebalance history. It runs only when you press **Run portfolio research**.
+
 **Overview:** a summary table across all tickers, rebased equity curves, and a bar chart of strategy vs buy & hold total return.
 
 **Ticker detail:** pick one ticker.
@@ -241,6 +244,7 @@ Run these from the repository root.
 | **Robustness study** | `python -m research.robustness [TICKERS...]` | Internet | The main one. ~20 years across many assets with honest fills, cost stress and luck tests. |
 | **Band study** | `python stockforge.py bandstudy [TICKERS...] [--cash-rate R]` | Internet | Runs the live rule (50/100/200 vote, 10% vol target) with rebalance bands from 0 to 0.30 at 10 and 30 bps, to see how much trading a band removes and what it costs. |
 | **Strategy scorecard** | `python stockforge.py scorecard [--strategy NAME] [--universe U] [--cash-rate R]` | Internet (first run) | Grades a registered strategy on a stock list with six pass or fail checks. |
+| **Portfolio research** | `python stockforge.py portfolio [TICKERS...] [--method M] [--lookback N] [--rebalance F] [--start DATE]` | Internet (first run) | Rolling allocation backtest with costs, cash, historical risk metrics, equal-weight and buy-and-hold benchmarks. |
 | **Walk-forward test** | `python -m research.walk_forward [TICKERS...] [--cash-rate R] [--train-years N] [--rolling]` | Internet | Re-chooses the moving-average window every year using only earlier data, then scores it on the following year, next to fixed windows and buy & hold. |
 | **Lookback sensitivity** | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Internet | Sweeps the moving-average window of the "close above the N-day average" filter (50 to 300 days) to see whether 200 is a lucky choice. |
 | Compare variants | `python -m research.compare_variants` | Database (run `main.py` first) | Original strategy variants (trend / reversion, with and without regime filter) against buy & hold. |
@@ -273,6 +277,61 @@ diversified portfolio improves risk-adjusted return or drawdown.
 **Bad signs:** it only works with close fills, in one period, or on one or two tickers.
 
 For the full evaluation protocol see [METHODOLOGY.md](METHODOLOGY.md).
+
+### Portfolio construction and risk
+
+```bash
+python stockforge.py portfolio
+python stockforge.py portfolio SPY QQQ EFA TLT GLD --method minimum_variance \
+  --lookback 126 --min-observations 60 --rebalance monthly --start 2023-01-01 \
+  --fee-rate 0.001 --cash-rate 0.03 --max-weight 0.40 --cash-reserve 0.10 \
+  --output results/portfolio.csv
+```
+
+The default asset basket is `LIVE_TICKERS`. Available methods are `equal_weight`,
+`inverse_volatility`, `minimum_variance`, `maximum_sharpe`, and `risk_parity`. The
+allocation functions are reusable:
+
+```python
+from portfolio.allocation import allocate_weights
+from portfolio.backtest import backtest_portfolio
+from research.portfolio import prices_to_returns
+
+returns = prices_to_returns({"SPY": spy_prices, "TLT": tlt_prices})
+weights = allocate_weights(returns.iloc[-126:], "inverse_volatility")
+result = backtest_portfolio(
+    returns, method="minimum_variance", lookback=126, min_observations=60,
+    rebalance="monthly", fee_rate=0.001, cash_rate=0.03, start="2023-01-01",
+)
+result["metrics"]                 # portfolio, equal_weight and buy_hold summaries
+result["weights"]                 # daily portfolio weights, including cash
+result["risk_contributions"]      # latest covariance-based asset contributions
+result["daily"]                   # returns, equity and drawdown for all benchmarks
+```
+
+Estimates use only the trailing, complete return observations strictly before the period
+they are applied to. The scored period therefore needs enough earlier data for
+`--min-observations`; `--lookback` controls the maximum estimation window. Weight bounds
+are long-only and enforced, and the residual is cash if maximum bounds cannot invest the
+full portfolio. `--cash-reserve` can explicitly reserve a minimum cash fraction.
+Infeasible bounds, insufficient data and optimizer failures are errors.
+The benchmark uses equal-weight rebalancing at the selected frequency; buy & hold begins
+equal-weighted and does not rebalance. Fees apply to the sum of absolute risky-asset
+weight changes (per unit of traded notional); cash earns the configured flat annual rate.
+The reserve can be 100% when minimum-weight constraints permit it, in which case every
+method explicitly holds all cash and risk-contribution percentages are undefined because
+risky-asset portfolio volatility is zero.
+
+The source is dividend/split-adjusted daily close data. Portfolio weights are computed
+with prior observations and applied to the following indexed close-to-close return; this
+return-only model cannot distinguish overnight from intraday fills. Price series are
+aligned to the union of observation dates; a prior close is used as a stale mark when an
+asset's market has no observation on a date, while gaps longer than 10 calendar days are
+rejected, including stale trailing prices. For direct return inputs, dates missing any asset return are omitted from the
+common scored window. Volatility, drawdown, Sharpe, Sortino, Calmar, correlations and risk
+contributions are historical estimates, not predictions. The maximum-Sharpe estimate uses the trailing arithmetic
+mean above the flat cash rate and refuses to optimize when no asset has positive estimated
+excess return. No method is an investment recommendation or guarantee.
 
 ### Lookback sensitivity
 
@@ -378,6 +437,15 @@ Set `LIVE_BAND` in `config.py` (or pass `--band` to `signals`) to hold the last 
 
 Everything the CLI and dashboard do is available as plain functions. Run these from the
 repository root, or with the repo on your `PYTHONPATH`.
+
+### Portfolio API
+
+`portfolio.allocation.allocate_weights()` provides the five allocation methods;
+`portfolio.backtest.backtest_portfolio()` adds the lagged historical simulation and
+benchmarks; `portfolio.risk.analyze_portfolio()` computes historical portfolio analytics.
+The `research.portfolio.prices_to_returns()` helper converts ticker-keyed adjusted-price
+frames into aligned returns. These APIs do not download data; the CLI and dashboard use
+StockForge's existing Yahoo Finance and SQLite data flow.
 
 ### Get prices
 

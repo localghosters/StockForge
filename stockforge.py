@@ -35,6 +35,7 @@ MODULES = {
     "walkforward": ("research.walk_forward", "re-choose the window each year from past data only, score it on the next year"),
     "bandstudy": ("research.band_study", "does a rebalance band help the live rule (fewer trades, same results)?"),
     "scorecard": ("research.scorecard", "grade a strategy on a US stock list with six pass or fail checks"),
+    "portfolio": ("research.portfolio", "construct and backtest multi-asset portfolios with costs and benchmarks"),
 }
 HELP = f"""StockForge {__version__}: research-backed trend-following signals, a paper tracker and a dashboard.
 
@@ -53,6 +54,7 @@ research
   scorecard    {MODULES['scorecard'][1]}
   walkforward  {MODULES['walkforward'][1]}
   bandstudy    {MODULES['bandstudy'][1]}
+  portfolio    {MODULES['portfolio'][1]}
 
 setup
   doctor       check Python, packages, folders and (with --online) data access
