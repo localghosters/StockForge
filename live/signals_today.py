@@ -31,13 +31,30 @@ def target_weights(prices_by_ticker, vol_target=None):
     if vol_target is not None and (not math.isfinite(vol_target) or vol_target < 0):
         raise ValueError("vol_target must be non-negative")
     n = len(prices_by_ticker)
+    if n == 0:
+        raise ValueError("no price frames supplied")
     rows = []
     for t, df in prices_by_ticker.items():
+        if df.empty:
+            continue
+        if "close" not in df.columns:
+            raise ValueError(f"{t}: price frame is missing the close column")
+        close = df["close"].dropna()
+        if close.empty or not (close.map(lambda x: math.isfinite(float(x)) and float(x) > 0)).all():
+            raise ValueError(f"{t}: close prices must be finite and positive")
+        sma200 = df["close"].rolling(200).mean().iloc[-1]
+        last_close = float(df["close"].iloc[-1])
+        if not math.isfinite(sma200) or sma200 <= 0:
+            raise ValueError(f"{t}: not enough valid history to calculate the 200-day gap")
         sig = trend_filter.signal(df, lookbacks=config.LIVE_LOOKBACKS, target_vol=vol_target).iloc[-1]
-        rows.append({"ticker": t, "last_date": df.index[-1].date(), "close": df["close"].iloc[-1],
-                     "sma200_gap": df["close"].iloc[-1] / df["close"].rolling(200).mean().iloc[-1] - 1,
+        if not math.isfinite(float(sig)):
+            raise ValueError(f"{t}: trend signal is not finite")
+        rows.append({"ticker": t, "last_date": df.index[-1].date(), "close": last_close,
+                     "sma200_gap": last_close / sma200 - 1,
                      "signal": sig, "weight": sig / n})
     out = pd.DataFrame(rows)
+    if out.empty:
+        raise ValueError("no ticker had usable price data")
     out["weight"] = out["weight"].fillna(0.0)
     return out
 
@@ -50,11 +67,14 @@ def build_signals(tickers, vol_target=None, loader=None, today=None):
     start = (today - timedelta(days=700)).isoformat()
     data = {}
     for t in tickers:
-        df = loader(t, start, None)
-        if len(df) >= 250:
-            data[t] = df
-        else:
-            print(f"skipping {t}: not enough data")
+        try:
+            df = loader(t, start, None)
+            if df is not None and len(df) >= 250:
+                data[t] = df
+            else:
+                print(f"skipping {t}: not enough data")
+        except Exception as exc:
+            print(f"skipping {t}: download failed: {exc}")
     if not data:
         raise ValueError("no ticker had enough price data (need about a year)")
     return target_weights(data, vol_target)
@@ -68,6 +88,9 @@ def apply_live_band(out, band=0.0, log_path=None):
     nothing changes. Adds a `band_held` column when a band is in use.
     """
     out = out.copy()
+    if not math.isfinite(float(band)) or float(band) < 0:
+        raise ValueError("band must be finite and non-negative")
+    band = float(band)
     if not band or band <= 0:
         return out
     log_path = log_path or LOG
@@ -88,6 +111,25 @@ def apply_live_band(out, band=0.0, log_path=None):
 def log_signals(out, log_path=None, min_change=0.01, run_date=None):
     """Append `out` to the signal log. Returns a copy with prev_weight / changed for display."""
     log_path = log_path or LOG
+    if not math.isfinite(float(min_change)) or float(min_change) < 0:
+        raise ValueError("min_change must be finite and non-negative")
+    required = {"ticker", "last_date", "close", "sma200_gap", "signal", "weight"}
+    missing = required.difference(out.columns)
+    if missing:
+        raise ValueError(f"signal frame is missing required columns: {', '.join(sorted(missing))}")
+    if out["ticker"].isna().any() or (out["ticker"].astype(str).str.strip() == "").any():
+        raise ValueError("signal tickers cannot be empty")
+    if out["ticker"].duplicated().any():
+        raise ValueError("signal tickers must be unique")
+    numeric = ["close", "sma200_gap", "signal", "weight"]
+    for column in numeric:
+        values = pd.to_numeric(out[column], errors="coerce")
+        if not values.map(math.isfinite).all():
+            raise ValueError(f"{column} must contain only finite numbers")
+    if not out["weight"].between(0, 1).all():
+        raise ValueError("weights must be between 0 and 1")
+    if float(out["weight"].sum()) > 1.0 + 1e-12:
+        raise ValueError("target weights cannot sum to more than 1")
     shown = out.copy()
     if log_path.exists():
         shown["prev_weight"] = shown["ticker"].map(read_previous_weights(log_path))

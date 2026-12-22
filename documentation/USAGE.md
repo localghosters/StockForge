@@ -363,6 +363,7 @@ Simulates following your logged signals and compares the result with an equal-we
 python stockforge.py rebalance --capital 1000000                         # first purchase for a portfolio of 1,000,000
 python stockforge.py rebalance --capital 1000000 --holdings holdings.csv # trades from what you hold now
 python stockforge.py rebalance --holdings holdings.csv --cash 50000      # capital = holdings value + cash
+python stockforge.py rebalance --capital 1000000 --holdings holdings.csv --output rebalance.csv
 ```
 
 Reads the latest targets and last closes from `results/signals_log.csv` (no network). `holdings.csv` has one `TICKER,shares` per line (a header line is fine). The plan uses whole shares, skips trades smaller than `--min-trade` of your capital (default 0.005, i.e. 0.5%), shows the cash left over and estimates the cost at `LIVE_FEE_RATE`. It warns about prices older than four days and about holdings that are not in the basket. Prices are the last logged close, so real fills will differ, and one currency is assumed for every ticker. It places no orders; the same calculator is in the dashboard's *Today's signals* tab.

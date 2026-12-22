@@ -19,6 +19,32 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
         raise ValueError(f"unknown fill model: {fill}")
     if fill == "next_open" and "open" not in df.columns:
         raise ValueError("next_open fill requires an 'open' column")
+    if df.empty:
+        raise ValueError("price frame cannot be empty")
+    required = {"close", "signal"}
+    missing = required.difference(df.columns)
+    if missing:
+        raise ValueError(f"price frame is missing required columns: {', '.join(sorted(missing))}")
+    def _finite_positive(value):
+        try:
+            number = float(value)
+            return math.isfinite(number) and number > 0
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    def _finite(value):
+        try:
+            return math.isfinite(float(value))
+        except (TypeError, ValueError, OverflowError):
+            return False
+
+    if not df["close"].map(_finite_positive).all():
+        raise ValueError("close prices must be finite and positive")
+    if not df["signal"].map(_finite).all():
+        raise ValueError("signals must be finite")
+    if fill == "next_open":
+        if not df["open"].map(_finite_positive).all():
+            raise ValueError("open prices must be finite and positive")
     df = df.copy()
     df["return"] = df["close"].pct_change()
     df["position"] = df["signal"].shift(1).fillna(0)
