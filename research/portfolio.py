@@ -10,6 +10,14 @@ import config
 from data.fetch import download_prices
 from database.db import create_tables, load_prices, save_prices
 from portfolio.backtest import backtest_portfolio
+from portfolio.risk_controls import (
+    ConcentrationControl,
+    DrawdownControl,
+    HoldingPeriodControl,
+    LossLimitControl,
+    PositionLimits,
+    VolatilityTargetControl,
+)
 
 METHODS = (
     "equal_weight",
@@ -76,6 +84,7 @@ def run_portfolio_research(
     start=None,
     price_loader=None,
     cash_reserve=0.0,
+    risk_controls=None,
 ):
     """Download/cache prices and run the shared deterministic portfolio engine."""
     tickers = list(dict.fromkeys(str(ticker).strip().upper() for ticker in tickers if str(ticker).strip()))
@@ -96,6 +105,7 @@ def run_portfolio_research(
         max_weight=max_weight,
         cash_reserve=cash_reserve,
         start=start or config.EVAL_START,
+        risk_controls=risk_controls,
     )
     result["assets"] = tickers
     result["return_start"] = result["daily"].index[0]
@@ -133,6 +143,9 @@ def _print_result(result):
     print(f"Latest turnover: {result['rebalances']['turnover'].iloc[-1]:.2%}")
     print("\nHistorical risk contributions (latest weights and trailing sample covariance)")
     print(result["risk_contributions"].round(4).to_string())
+    if not result["risk_events"].empty:
+        print(f"\nRisk-control events: {len(result['risk_events'])}")
+        print(result["risk_events"].tail(20).to_string(index=False))
 
 
 def main(argv=None):
@@ -155,9 +168,72 @@ def main(argv=None):
     parser.add_argument("--max-weight", type=float, default=1.0)
     parser.add_argument("--cash-reserve", type=float, default=0.0,
                         help="minimum fraction held as cash; weight caps can leave more")
+    parser.add_argument("--max-position-weight", type=float,
+                        help="optional risk-control cap for any active asset position")
+    parser.add_argument("--max-exposure", type=float,
+                        help="optional gross/net portfolio exposure cap")
+    parser.add_argument("--drawdown-reduction", type=float,
+                        help="reduce exposure after this portfolio drawdown (e.g. -0.20)")
+    parser.add_argument("--reduced-exposure", type=float, default=0.5,
+                        help="exposure multiplier while drawdown protection is active")
+    parser.add_argument("--daily-loss-limit", type=float,
+                        help="daily return loss threshold; suspension uses prior observations")
+    parser.add_argument("--weekly-loss-limit", type=float,
+                        help="weekly compounded loss threshold")
+    parser.add_argument("--monthly-loss-limit", type=float,
+                        help="monthly compounded loss threshold")
+    parser.add_argument("--loss-cooldown", type=int, default=1,
+                        help="number of subsequent scored periods suspended after a loss breach")
+    parser.add_argument("--vol-target", type=float,
+                        help="optional annualized portfolio volatility target")
+    parser.add_argument("--vol-lookback", type=int, default=20)
+    parser.add_argument("--max-holding-period", type=int,
+                        help="maximum consecutive periods an asset may be held")
+    parser.add_argument("--holding-cooldown", type=int, default=0,
+                        help="periods to remain flat after a maximum-holding exit")
+    parser.add_argument("--max-hhi", type=float,
+                        help="concentration warning threshold for normalized HHI")
+    parser.add_argument("--max-abs-correlation", type=float,
+                        help="warning threshold for trailing pairwise absolute correlation")
     parser.add_argument("--output", help="optional CSV path for the daily equity and benchmark series")
     args = parser.parse_args(argv)
     tickers = args.tickers or config.LIVE_TICKERS
+    risk_controls = {}
+    if args.max_position_weight is not None or args.max_exposure is not None:
+        risk_controls["position_limits"] = PositionLimits(
+            max_weight=1.0 if args.max_position_weight is None else args.max_position_weight,
+            max_gross_exposure=1.0 if args.max_exposure is None else args.max_exposure,
+            max_net_exposure=1.0 if args.max_exposure is None else args.max_exposure,
+        )
+    if args.drawdown_reduction is not None:
+        risk_controls["drawdown"] = DrawdownControl(
+            reduction_threshold=args.drawdown_reduction,
+            warning_threshold=args.drawdown_reduction / 2,
+            reactivation_threshold=args.drawdown_reduction / 4,
+            reduced_multiplier=args.reduced_exposure,
+        )
+    if any(value is not None for value in (
+        args.daily_loss_limit, args.weekly_loss_limit, args.monthly_loss_limit
+    )):
+        defaults = LossLimitControl()
+        risk_controls["loss_limits"] = LossLimitControl(
+            daily_limit=defaults.daily_limit if args.daily_loss_limit is None else args.daily_loss_limit,
+            weekly_limit=defaults.weekly_limit if args.weekly_loss_limit is None else args.weekly_loss_limit,
+            monthly_limit=defaults.monthly_limit if args.monthly_loss_limit is None else args.monthly_loss_limit,
+            cooldown_periods=args.loss_cooldown,
+        )
+    if args.vol_target is not None:
+        risk_controls["volatility_target"] = VolatilityTargetControl(
+            target=args.vol_target, lookback=args.vol_lookback
+        )
+    if args.max_holding_period is not None:
+        risk_controls["holding_period"] = HoldingPeriodControl(
+            max_periods=args.max_holding_period, cooldown_periods=args.holding_cooldown
+        )
+    if args.max_hhi is not None or args.max_abs_correlation is not None:
+        risk_controls["concentration"] = ConcentrationControl(
+            max_hhi=args.max_hhi, max_abs_correlation=args.max_abs_correlation
+        )
     try:
         create_tables()
         result = run_portfolio_research(
@@ -172,6 +248,7 @@ def main(argv=None):
             max_weight=args.max_weight,
             start=args.start,
             cash_reserve=args.cash_reserve,
+            risk_controls=risk_controls,
         )
     except (ValueError, OSError) as exc:
         print(f"Portfolio research failed: {exc}")

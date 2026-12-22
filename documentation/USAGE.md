@@ -83,6 +83,8 @@ python stockforge.py signals      # today's target weights, logged for the track
 python stockforge.py track        # paper portfolio vs buy & hold
 python stockforge.py rebalance --capital 1000000   # amounts and share counts for your capital
 python stockforge.py portfolio SPY QQQ TLT --method risk_parity --start 2023-01-01
+python stockforge.py predict SPY --target return --horizon 1 --train 252 --test 63
+python stockforge.py risk --activation 0.05 --method atr --trail 0.03
 python stockforge.py dashboard    # the web app
 python stockforge.py help         # every command
 ```
@@ -198,6 +200,8 @@ The sidebar controls drive the research tabs (Overview to Parameter sweep). The 
 **Paper tracking:** press **Update tracker** to simulate following your logged signals (weights decided at a close take effect at the next open, every change pays the fee) against equal-weight buy & hold of the same assets: total return, max drawdown, an equity chart with drawdowns, and the current target weights. It warns when there are too few days to judge.
 
 **Portfolio research:** choose a basket, allocation method, trailing lookback, minimum history, rebalance frequency, scored-from date, fee, cash yield and per-asset weight bounds. The tab shows the resulting allocation and historical risk contributions, correlation matrix, portfolio/equal-weight/buy-and-hold performance, equity and drawdown charts, and rebalance history. It runs only when you press **Run portfolio research**.
+
+**Predictive and risk research:** choose a ticker, target, horizon and chronological fold sizes to run Ridge or direction walk-forward research. The tab retains fold-level and aggregate metrics and displays profit-activated stop configuration. Predictions and protective controls are research outputs only and are not applied to live orders.
 
 **Overview:** a summary table across all tickers, rebased equity curves, and a bar chart of strategy vs buy & hold total return.
 

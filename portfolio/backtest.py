@@ -1,12 +1,26 @@
 """Rolling, long-only portfolio simulation on dated asset return observations."""
 
 import math
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
 
 from portfolio.allocation import AllocationError, allocate_weights
 from portfolio.risk import analyze_portfolio, drawdown_series
+from portfolio.risk_controls import (
+    ConcentrationControl,
+    DrawdownControl,
+    HoldingPeriodControl,
+    LossLimitControl,
+    PositionLimits,
+    VolatilityTargetControl,
+    apply_position_limits,
+    evaluate_concentration,
+    evaluate_drawdown_control,
+    evaluate_loss_limits,
+    volatility_target_scale,
+)
 
 REBALANCE_FREQUENCIES = ("daily", "weekly", "monthly", "quarterly", "yearly")
 
@@ -49,18 +63,26 @@ def _period_key(value, frequency):
 
 
 def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_per_year,
-              initial_target=None):
+              initial_target=None, risk_controls=None, risk_history=None):
     assets = list(returns.columns)
     weights = np.zeros(len(assets), dtype=float)
     rows, target_rows, rebalance_rows = [], [], []
+    risk_events = []
     previous_period = None
     equity = 1.0
     cash_daily = cash_rate / periods_per_year
+    risk_controls = risk_controls or {}
+    drawdown_reduced = False
+    loss_cooldown_remaining = 0
+    loss_locked_period = None
+    loss_breach_keys = set()
+    holding_periods = np.zeros(len(assets), dtype=int)
+    cooldown_remaining = np.zeros(len(assets), dtype=int)
 
     for position, (date, observed) in enumerate(returns.iterrows()):
         key = _period_key(date, frequency)
         should_rebalance = position == 0 or key != previous_period
-        turnover = 0.0
+        candidate = weights.copy()
         if should_rebalance:
             try:
                 target_series = (
@@ -72,15 +94,7 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
                         or target.sum() > 1 + 1e-8):
                     raise ValueError("allocation returned invalid long-only weights")
                 target = np.clip(target, 0.0, 1.0)
-                turnover = float(np.abs(target - weights).sum())
-                weights = target
-                cash_weight = max(0.0, 1.0 - float(weights.sum()))
-                rebalance_rows.append({
-                    "date": date,
-                    "turnover": turnover,
-                    "cash_weight": cash_weight,
-                    **dict(zip(assets, weights)),
-                })
+                candidate = target
             except (AllocationError, ValueError) as exc:
                 if position == 0:
                     raise ValueError(f"initial portfolio allocation failed on {date.date()}: {exc}") from exc
@@ -92,6 +106,123 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
                     **dict(zip(assets, weights)),
                 })
         previous_period = key
+
+        if risk_controls:
+            history = pd.Series(
+                [row["portfolio_return"] for row in rows],
+                index=[row["date"] for row in rows],
+                dtype=float,
+            )
+            scale = 1.0
+            if "drawdown" in risk_controls and len(rows):
+                equity_history = pd.Series(
+                    [1.0, *[row["equity"] for row in rows]],
+                    dtype=float,
+                )
+                control = evaluate_drawdown_control(
+                    equity_history, risk_controls["drawdown"], drawdown_reduced
+                )
+                drawdown_reduced = control["reduced"]
+                scale = min(scale, control["multiplier"])
+                if control["action"] not in {"none", "hold_reduced"}:
+                    risk_events.append({
+                        "date": date, "control": "drawdown", **control,
+                    })
+            if "loss_limits" in risk_controls and len(rows):
+                if loss_locked_period is not None:
+                    period_name, period_key = loss_locked_period
+                    frequency_key = "W-SUN" if period_name == "weekly" else "M"
+                    if date.to_period(frequency_key) != period_key:
+                        loss_locked_period = None
+                loss_suspended = loss_cooldown_remaining > 0
+                loss = evaluate_loss_limits(history, risk_controls["loss_limits"])
+                if loss["suspended"]:
+                    breach_key = (loss["period"], loss["period_key"])
+                    if breach_key not in loss_breach_keys:
+                        loss_breach_keys.add(breach_key)
+                        loss_cooldown_remaining = max(
+                            loss_cooldown_remaining,
+                            risk_controls["loss_limits"].cooldown_periods,
+                        )
+                        if loss["period"] in {"weekly", "monthly"}:
+                            loss_locked_period = (loss["period"], loss["period_key"])
+                    if loss["period"] in {"weekly", "monthly"}:
+                        frequency_key = "W-SUN" if loss["period"] == "weekly" else "M"
+                        loss_suspended = (
+                            loss_locked_period is not None
+                            and date.to_period(frequency_key) == loss_locked_period[1]
+                        )
+                    loss_suspended = loss_suspended or loss_cooldown_remaining > 0
+                if loss_suspended:
+                    scale = 0.0
+                    risk_events.append({
+                        "date": date, "control": "loss_limit", "action": "suspend",
+                        **loss,
+                    })
+            if "volatility_target" in risk_controls and len(rows):
+                vol_scale = volatility_target_scale(
+                    history, risk_controls["volatility_target"]
+                )
+                scale = min(scale, vol_scale)
+                if vol_scale < 1:
+                    risk_events.append({
+                        "date": date, "control": "volatility_target",
+                        "action": "scale", "multiplier": vol_scale,
+                    })
+
+            candidate *= scale
+            if "position_limits" in risk_controls:
+                candidate = apply_position_limits(
+                    pd.Series(candidate, index=assets),
+                    risk_controls["position_limits"],
+                ).to_numpy()
+
+            if "holding_period" in risk_controls:
+                holding = risk_controls["holding_period"]
+                for i, asset in enumerate(assets):
+                    if cooldown_remaining[i] > 0:
+                        candidate[i] = 0.0
+                        cooldown_remaining[i] -= 1
+                        risk_events.append({
+                            "date": date, "control": "holding_period",
+                            "action": "cooldown", "asset": asset,
+                        })
+                    elif candidate[i] > 0 and weights[i] > 0 and holding_periods[i] >= holding.max_periods:
+                        candidate[i] = 0.0
+                        cooldown_remaining[i] = holding.cooldown_periods
+                        holding_periods[i] = 0
+                        risk_events.append({
+                            "date": date, "control": "holding_period",
+                            "action": "maximum_holding_exit", "asset": asset,
+                        })
+                    elif candidate[i] == 0:
+                        holding_periods[i] = 0
+
+            if "concentration" in risk_controls:
+                trailing = (
+                    risk_history.loc[risk_history.index < date].tail(lookback)
+                    if risk_history is not None else pd.DataFrame()
+                )
+                concentration = evaluate_concentration(
+                    pd.Series(candidate, index=assets), trailing,
+                    risk_controls["concentration"],
+                )
+                for warning in concentration["warnings"]:
+                    risk_events.append({
+                        "date": date, "control": "concentration",
+                        "action": "warning", "reason": warning,
+                    })
+
+        turnover = float(np.abs(candidate - weights).sum())
+        weights = candidate
+        cash_weight = max(0.0, 1.0 - float(weights.sum()))
+        if should_rebalance:
+            rebalance_rows.append({
+                "date": date,
+                "turnover": turnover,
+                "cash_weight": cash_weight,
+                **dict(zip(assets, weights)),
+            })
 
         cash_weight = max(0.0, 1.0 - float(weights.sum()))
         cash_return = cash_daily
@@ -125,6 +256,10 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
         if denominator <= 0 or not math.isfinite(denominator):
             raise ValueError(f"portfolio weights cannot be marked after {date.date()}")
         weights = asset_values / denominator
+        if loss_cooldown_remaining > 0:
+            loss_cooldown_remaining -= 1
+        if "holding_period" in risk_controls:
+            holding_periods = np.where(weights > 1e-12, holding_periods + 1, 0)
 
     daily = pd.DataFrame(rows).set_index("date")
     daily["drawdown"] = drawdown_series(daily["portfolio_return"])
@@ -132,6 +267,7 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
         "daily": daily,
         "weights": pd.DataFrame(target_rows).set_index("date"),
         "rebalances": pd.DataFrame(rebalance_rows).set_index("date"),
+        "risk_events": pd.DataFrame(risk_events),
     }
 
 
@@ -149,6 +285,7 @@ def backtest_portfolio(
     start=None,
     periods_per_year=252,
     cash_reserve=0.0,
+    risk_controls=None,
 ):
     """Run a trailing-window allocation backtest with explicit one-period lag.
 
@@ -158,6 +295,38 @@ def backtest_portfolio(
     simulation rather than filled with invented returns.
     """
     numeric, complete = _validate_returns(returns)
+    allowed_controls = {
+        "position_limits": PositionLimits,
+        "drawdown": DrawdownControl,
+        "loss_limits": LossLimitControl,
+        "volatility_target": VolatilityTargetControl,
+        "holding_period": HoldingPeriodControl,
+        "concentration": ConcentrationControl,
+    }
+    if risk_controls is None:
+        risk_controls = {}
+    if not isinstance(risk_controls, dict):
+        raise ValueError("risk_controls must be a mapping of control names to configurations")
+    unknown_controls = set(risk_controls) - set(allowed_controls)
+    if unknown_controls:
+        raise ValueError(f"unknown risk controls: {', '.join(sorted(unknown_controls))}")
+    for name, value in risk_controls.items():
+        if not isinstance(value, allowed_controls[name]):
+            raise ValueError(f"risk_controls[{name!r}] has the wrong configuration type")
+    dynamic_controls = any(
+        key in risk_controls
+        for key in ("drawdown", "loss_limits", "volatility_target", "holding_period")
+    )
+    allocation_minima = (
+        [float(value) for value in min_weight.values()]
+        if isinstance(min_weight, Mapping)
+        else [float(min_weight)]
+    )
+    if dynamic_controls and any(value > 0 for value in allocation_minima):
+        raise ValueError("dynamic exposure controls require allocator min_weight=0")
+    if ("position_limits" in risk_controls and risk_controls["position_limits"].min_weight > 0
+            and dynamic_controls):
+        raise ValueError("dynamic exposure controls require position_limits.min_weight=0")
     try:
         lookback = int(lookback)
         min_observations = int(min_observations)
@@ -218,7 +387,10 @@ def backtest_portfolio(
             cash_reserve=cash_reserve,
         )
 
-    selected = _simulate(scored, target_for_date, rebalance, fee_rate, cash_rate, periods_per_year)
+    selected = _simulate(
+        scored, target_for_date, rebalance, fee_rate, cash_rate, periods_per_year,
+        risk_controls=risk_controls, risk_history=complete,
+    )
     equal = _simulate(scored, equal_target, rebalance, fee_rate, cash_rate, periods_per_year)
 
     initial_history = complete.loc[complete.index < scored.index[0]].tail(lookback)
@@ -307,4 +479,6 @@ def backtest_portfolio(
             "cash_reserve": cash_reserve,
         },
         "buy_hold_rebalances": buy_hold["rebalances"],
+        "risk_events": selected["risk_events"],
+        "risk_controls": tuple(sorted(risk_controls)),
     }

@@ -81,6 +81,56 @@ Asset return means/covariances may be unstable, correlation
 does not imply diversification in a crisis, and no optimized allocation is evidence of
 future superiority.
 
+## Predictive modelling
+
+`research.predictive.make_features()` and `make_targets()` create lagged, rolling and
+historical-only observations. Features include lagged returns, rolling means and volatility,
+lagged momentum, prior ATR and lagged volume/change values. Targets are future horizon
+returns, direction classes or realized volatility. The target and horizon shift are explicit;
+contemporaneous and future values are never included in features.
+
+`walk_forward_evaluate()` fits preprocessing and models only inside each chronological
+training fold and scores later test observations. It supports expanding or fixed-window
+walk-forward splits, Ridge regression, Logistic direction classification and baseline-style
+metric comparison. Models require complete finite observations; insufficient history and
+missing target classes are rejected rather than silently imputed or reported as successful.
+No random train/test split is used.
+
+Reported metrics are MAE/RMSE for regression, and accuracy, balanced accuracy, log loss and
+Brier score for classification. Fold results are retained rather than replaced by an aggregate
+only. The system does not claim that a high historical score predicts future profits, and it
+does not add model forecasts to live signals automatically.
+
+## Profit-activated trailing stops
+
+`portfolio.stops.ProfitActivatedStopConfig` defines the profit activation threshold and
+trailing methodology. A position starts inactive. Once the favorable mark is at or above
+`entry * (1 + activation_threshold)`, the stop activates. Fixed trailing sets the level to
+`highest_favorable_mark * (1 - distance)`. ATR trailing estimates
+`ATR(previous bars) * multiplier / prior close`; rolling-volatility trailing estimates
+prior trailing volatility * multiplier. Adaptive methods use observations before the current
+decision bar and clip to configured minimum/maximum distances.
+
+After activation, the stop level never decreases for a long position. Close-only simulation
+checks closes and reports `close_trigger`; it cannot establish exact intraday fills or
+overnight gap order. OHLC simulation checks activation highs, intraday lows and open gaps.
+A gap through the stop exits at the opening price in the conservative gap policy implemented
+by the state machine, not an assumed exact trigger fill. If one bar could both activate and
+trigger and event order is unknown, the engine records `ambiguous_bar` instead of inventing
+a fill sequence.
+
+Stop controls are simulation features, not guarantees that loss is eliminated or that a result
+can be replicated. Stop parameters must be selected outside the reported test period.
+
+## Additional reusable risk controls
+
+`portfolio.risk_controls` provides position and gross/net exposure limits, drawdown
+warning/reduction/reactivation, daily/weekly/monthly loss locks, volatility targeting,
+concentration metrics and deterministic additive stress scenarios. Controls use historical
+observations and reject invalid or unstable inputs. Loss thresholds suspend simulated
+exposure and require explicit reset behavior when configured. Stress results disclose that
+shocks are assumptions rather than forecasts.
+
 ## The luck tests
 
 - **`sharpe_ci(returns)`:** block-bootstrap 95% interval for the annualised Sharpe ratio. If it includes 0, you can't tell the strategy from zero. With about 4 years of data the interval is roughly ±0.5 wide, so a Sharpe of 1.0 is hard to distinguish from 0.

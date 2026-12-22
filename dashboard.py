@@ -19,13 +19,28 @@ from plotly.subplots import make_subplots
 import config
 from strategies import trend_filter, trend_breakout, mean_reversion, momentum
 from backtesting.pipeline import SWEEP_METRICS, SWEEP_PARAMS, run_pipeline, sweep_grid
+from backtesting.engine import run_backtest
 from portfolio.backtest import backtest_portfolio
+from portfolio.risk_controls import (
+    DrawdownControl,
+    HoldingPeriodControl,
+    LossLimitControl,
+    PositionLimits,
+    VolatilityTargetControl,
+)
 from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
 from live.rebalance import parse_holdings, plan_rebalance
 from live.signals_today import apply_live_band, build_signals, log_signals
 from live.track import run_tracker
 from research.portfolio import METHODS, prices_to_returns
+from research.predictive import (
+    FeatureConfig,
+    WalkForwardConfig,
+    make_features,
+    make_targets,
+    walk_forward_evaluate,
+)
 from visualisation.help_ui import field, heading, inject_css, inline, metric, note
 from visualisation.scorecard_tab import render_scorecard_tab
 from stockforge import __version__
@@ -220,9 +235,9 @@ if run:
 out = st.session_state.get("out", {})
 NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-tab_today, tab_paper, tab_portfolio, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
-    ["Today's signals", "Paper tracking", "Portfolio research", "Scorecard", "Overview",
-     "Ticker detail", "Trades & export", "Parameter sweep"])
+tab_today, tab_paper, tab_portfolio, tab_predict, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
+    ["Today's signals", "Paper tracking", "Portfolio research", "Predictive & risk",
+     "Scorecard", "Overview", "Ticker detail", "Trades & export", "Parameter sweep"])
 
 with tab_today:
     heading("Today's target weights", "today_tab")
@@ -376,6 +391,60 @@ with tab_portfolio:
                                  0.0, 1.0, 1.0, step=0.05, format="%.2f", container=q7)
     portfolio_cash_reserve = field("Minimum cash reserve", "portfolio_cash_reserve", st.number_input,
                                    0.0, 1.0, 0.0, step=0.05, format="%.2f", container=q8)
+    risk_controls_enabled = inline(
+        "risk_controls_enabled", st.checkbox, "Enable protective portfolio controls", value=False
+    )
+    portfolio_risk_controls = {}
+    if risk_controls_enabled:
+        r1, r2, r3, r4 = st.columns(4)
+        risk_max_position = field("Risk max position", "risk_max_position", st.number_input,
+                                  0.0, 1.0, 1.0, step=0.05, container=r1)
+        risk_max_exposure = field("Risk max exposure", "risk_max_exposure", st.number_input,
+                                  0.0, 1.0, 1.0, step=0.05, container=r2)
+        risk_drawdown = field("Drawdown reduction threshold", "risk_drawdown", st.number_input,
+                              -0.95, -0.01, -0.20, step=0.05, container=r3)
+        risk_reduced_exposure = field("Reduced exposure", "risk_reduced_exposure", st.number_input,
+                                      0.0, 1.0, 0.5, step=0.05, container=r4)
+        r5, r6, r7, r8 = st.columns(4)
+        risk_daily_loss = field("Daily loss threshold", "risk_daily_loss", st.number_input,
+                                -0.5, 0.0, -0.02, step=0.01, container=r5)
+        risk_weekly_loss = field("Weekly loss threshold", "risk_weekly_loss", st.number_input,
+                                 -0.8, 0.0, -0.05, step=0.01, container=r6)
+        risk_monthly_loss = field("Monthly loss threshold", "risk_monthly_loss", st.number_input,
+                                  -0.9, 0.0, -0.08, step=0.01, container=r7)
+        risk_vol_target = field("Portfolio volatility target", "risk_vol_target", st.number_input,
+                                0.01, 1.0, 0.10, step=0.01, container=r8)
+        r9, r10 = st.columns(2)
+        risk_holding_period = field("Maximum holding periods", "risk_holding_period", st.number_input,
+                                    1, 2520, 252, container=r9)
+        risk_cooldown = field("Holding cooldown periods", "risk_cooldown", st.number_input,
+                              0, 2520, 5, container=r10)
+        portfolio_risk_controls = {
+            "position_limits": PositionLimits(
+                max_weight=float(risk_max_position),
+                min_weight=0.0,
+                max_gross_exposure=float(risk_max_exposure),
+                max_net_exposure=float(risk_max_exposure),
+            ),
+            "drawdown": DrawdownControl(
+                reduction_threshold=float(risk_drawdown),
+                warning_threshold=float(risk_drawdown) / 2,
+                reactivation_threshold=float(risk_drawdown) / 4,
+                reduced_multiplier=float(risk_reduced_exposure),
+            ),
+            "loss_limits": LossLimitControl(
+                daily_limit=float(risk_daily_loss),
+                weekly_limit=float(risk_weekly_loss),
+                monthly_limit=float(risk_monthly_loss),
+            ),
+            "volatility_target": VolatilityTargetControl(
+                target=float(risk_vol_target), lookback=int(portfolio_lookback)
+            ),
+            "holding_period": HoldingPeriodControl(
+                max_periods=int(risk_holding_period),
+                cooldown_periods=int(risk_cooldown),
+            ),
+        }
     if inline("run_portfolio", st.button, "Run portfolio research", type="primary"):
         portfolio_tickers = list(dict.fromkeys(
             portfolio_pick + [ticker.strip().upper() for ticker in portfolio_extra.split(",")
@@ -409,6 +478,7 @@ with tab_portfolio:
                         cash_reserve=portfolio_cash_reserve,
                         risk_free_rate=portfolio_cash,
                         start=portfolio_start.isoformat(),
+                        risk_controls=portfolio_risk_controls,
                     )
                     st.session_state["portfolio_research"] = result
             except ValueError as exc:
@@ -419,6 +489,9 @@ with tab_portfolio:
         st.caption("Results below are from the last run; press Run portfolio research after changing controls.")
         for warning in pr["warnings"]:
             st.warning(warning)
+        if not pr["risk_events"].empty:
+            heading("Protective risk-control events", "portfolio_risk_events", level="bold")
+            st.dataframe(pr["risk_events"].tail(250), use_container_width=True, hide_index=True)
         psummary = pd.DataFrame(pr["metrics"]).T
         comparison_columns = [
             "total_return", "annual_return", "annualized_volatility", "sharpe",
@@ -480,6 +553,136 @@ with tab_portfolio:
             f"{pr['assumptions']['cash_rate']:.2%} annual cash yield. "
             "The scored window should be selected before reviewing outcomes.",
             "portfolio_assumptions",
+        )
+
+with tab_predict:
+    heading("Predictive and advanced-risk research", "predictive_tab")
+    st.caption(
+        "Historical model and risk research only. Predictions are not guarantees or investment recommendations."
+    )
+    p1, p2, p3 = st.columns(3)
+    ticker = field("Prediction ticker", "prediction_ticker", st.text_input,
+                   value="SPY", container=p1)
+    target_type = field("Prediction target", "prediction_target", st.selectbox,
+                        ["return", "direction", "volatility"], container=p2)
+    horizon = field("Forecast horizon", "prediction_horizon", st.number_input,
+                    1, 20, 1, container=p3)
+    q1, q2 = st.columns(2)
+    train_size = field("Training observations", "prediction_train", st.number_input,
+                       30, 2520, 252, container=q1)
+    test_size = field("Test observations", "prediction_test", st.number_input,
+                      5, 504, 63, container=q2)
+
+    if inline("run_predictive", st.button, "Run predictive walk-forward", type="primary"):
+        try:
+            prices = load_ticker(str(ticker).strip().upper(), config.START_DATE, config.END_DATE)
+            if prices is None or prices.empty:
+                raise ValueError(f"No price history for {ticker}")
+            features = make_features(prices, FeatureConfig())
+            target = make_targets(prices, horizon=int(horizon), kind=target_type)
+            kind = "classification" if target_type == "direction" else "return"
+            result = walk_forward_evaluate(
+                features,
+                target,
+                WalkForwardConfig(
+                    train_size=int(train_size),
+                    test_size=int(test_size),
+                    expanding=True,
+                    embargo=int(horizon),
+                ),
+                kind=kind,
+                model="logistic" if kind == "classification" else "ridge",
+                horizon=int(horizon),
+            )
+            st.session_state["predictive_research"] = result
+        except ValueError as exc:
+            st.error(f"Predictive research failed: {exc}")
+
+    if "predictive_research" in st.session_state:
+        result = st.session_state["predictive_research"]
+        heading("Walk-forward aggregate metrics", "prediction_metrics", level="bold")
+        st.dataframe(pd.Series(result["aggregate"], name="metric").to_frame().round(6),
+                     use_container_width=True)
+        heading("Walk-forward folds", "prediction_folds", level="bold")
+        fold_rows = [
+            {
+                "test_start": fold["test_start"].date(),
+                "test_end": fold["test_end"].date(),
+                **fold["metrics"],
+            }
+            for fold in result["folds"]
+        ]
+        st.dataframe(pd.DataFrame(fold_rows), use_container_width=True)
+
+    st.divider()
+    heading("Profit-activated trailing stop", "trailing_stop")
+    st.caption(
+        "The stop starts inactive, activates after the configured profit threshold, and never lowers "
+        "after activation. Close-only research cannot infer exact intraday fills or overnight gaps."
+    )
+    r1, r2, r3 = st.columns(3)
+    stop_activation = field("Stop activation threshold", "stop_activation", st.number_input,
+                            0.0, 1.0, 0.05, step=0.01, format="%.2f", container=r1)
+    stop_method = field("Trailing method", "stop_method", st.selectbox,
+                        ["fixed", "atr", "rolling_volatility"], container=r2)
+    stop_distance = field("Fixed trailing distance", "stop_distance", st.number_input,
+                          0.0, 1.0, 0.03, step=0.005, format="%.3f", container=r3)
+    r4, r5 = st.columns(2)
+    stop_execution = field("Stop execution data", "stop_execution", st.selectbox,
+                           ["close", "ohlc"], container=r4)
+    stop_fee = field("Stop simulation fee", "stop_fee", st.number_input,
+                     0.0, 0.05, float(config.LIVE_FEE_RATE), step=0.0005,
+                     format="%.4f", container=r5)
+    st.caption(
+        f"Illustrative close-only rule: activate at {stop_activation:.2%} profit, "
+        f"then trail using {stop_method} with a {stop_distance:.2%} fixed fallback. "
+        f"Execution data: {stop_execution}."
+    )
+    if inline("run_stop_sim", st.button, "Simulate trailing stop", type="primary"):
+        try:
+            prices = load_ticker(str(ticker).strip().upper(), config.START_DATE, config.END_DATE)
+            if prices is None or prices.empty:
+                raise ValueError(f"No price history for {ticker}")
+            stop_config = ProfitActivatedStopConfig(
+                activation_threshold=float(stop_activation),
+                trail_method=stop_method,
+                trail_percent=float(stop_distance),
+                execution=stop_execution,
+            )
+            stop_result = run_backtest(
+                prices.assign(signal=1.0),
+                initial_capital=100_000,
+                fee_rate=float(stop_fee),
+                fill="next_open" if stop_execution == "ohlc" else "close",
+                profit_stop=stop_config,
+            )
+            st.session_state["stop_research"] = stop_result
+        except ValueError as exc:
+            st.error(f"Stop simulation failed: {exc}")
+
+    if "stop_research" in st.session_state:
+        stop_result = st.session_state["stop_research"]
+        end_return = stop_result["equity"].iloc[-1] / stop_result["equity"].iloc[0] - 1
+        st.metric("Simulated stop strategy total return", f"{end_return:.2%}")
+        stop_fig = go.Figure()
+        stop_fig.add_trace(go.Scatter(
+            x=stop_result.index, y=stop_result["close"], name="Close", line=dict(color="#8b949e")
+        ))
+        stop_fig.add_trace(go.Scatter(
+            x=stop_result.index, y=stop_result["stop_level"], name="Trailing stop",
+            line=dict(color="#f85149", dash="dash"),
+        ))
+        stop_fig.update_layout(height=360, hovermode="x unified")
+        st.plotly_chart(stop_fig, use_container_width=True)
+        stop_events = stop_result.loc[
+            (stop_result["stop_event"] != "") | stop_result["stop_ambiguous"],
+            ["stop_event", "stop_level", "stop_exit_price", "stop_ambiguous"],
+        ]
+        heading("Stop events and ambiguous bars", "stop_results", level="bold")
+        st.dataframe(stop_events, use_container_width=True)
+        st.caption(
+            "The close mode uses close-based triggers; OHLC mode uses next-open entries, "
+            "gap-open fills and explicit ambiguous-bar warnings. Costs are charged on entry and exit turnover."
         )
 
 with tab_over:

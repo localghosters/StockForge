@@ -6,6 +6,9 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Added
 
+- Predictive modelling foundation: historical-only lagged/rolling/ATR/volume feature generation, return/direction/volatility targets, chronological splitting, Ridge and Logistic baselines, walk-forward fold metrics and baseline-oriented limitations. Added `python stockforge.py predict` and a Predictive & risk dashboard section.
+- Profit-activated trailing-stop framework: configurable activation threshold, fixed/ATR/rolling-volatility distances, close-only and OHLC execution modes, gap and intrabar ambiguity handling, and stop events in the historical backtest engine.
+- Reusable advanced risk controls for position/exposure limits, drawdown reduction/reactivation, daily/weekly/monthly loss suspension, volatility targeting, concentration metrics and deterministic stress scenarios.
 - Portfolio construction and risk subsystem: equal-weight, inverse-volatility, constrained minimum-variance, maximum-Sharpe and risk-parity allocations; rolling portfolio backtests with turnover costs, explicit cash reserves, equal-weight and buy-and-hold benchmarks; historical risk analytics; `python stockforge.py portfolio`; and a Portfolio Research dashboard tab.
 - Deterministic tests and documentation for optimization assumptions, return timing, common-date handling, fee methodology and historical-risk limitations. SciPy is now used for the constrained optimizers.
 

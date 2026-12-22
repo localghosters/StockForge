@@ -9,6 +9,12 @@ import portfolio.allocation as allocation
 from portfolio.allocation import AllocationError, allocate_weights
 from portfolio.backtest import backtest_portfolio
 from portfolio.risk import analyze_portfolio, drawdown_series, risk_contributions
+from portfolio.risk_controls import (
+    DrawdownControl,
+    HoldingPeriodControl,
+    LossLimitControl,
+    PositionLimits,
+)
 
 
 def synthetic_returns(n=420, seed=41):
@@ -232,3 +238,79 @@ def test_rebalance_frequency_changes_trade_count():
     )
     assert len(daily["rebalances"]) > len(monthly["rebalances"])
     assert daily["daily"]["portfolio_turnover"].sum() > monthly["daily"]["portfolio_turnover"].sum()
+
+
+def test_position_limits_apply_to_simulated_allocation_and_preserve_cash():
+    returns = synthetic_returns()
+    result = backtest_portfolio(
+        returns,
+        method="equal_weight",
+        lookback=60,
+        min_observations=30,
+        rebalance="daily",
+        start=returns.index[100],
+        risk_controls={
+            "position_limits": PositionLimits(
+                max_weight=0.25, min_weight=0.0,
+                max_gross_exposure=0.6, max_net_exposure=0.6,
+            )
+        },
+    )
+    assert (result["weights"].drop(columns="cash") <= 0.25 + 1e-10).all().all()
+    assert (result["weights"]["cash"] >= 0.4 - 1e-10).all()
+
+
+def test_daily_loss_lock_uses_only_prior_returns_and_resumes_after_period():
+    index = pd.bdate_range("2024-01-01", periods=80)
+    returns = pd.DataFrame({"asset": np.full(len(index), 0.001)}, index=index)
+    start = index[40]
+    returns.loc[start, "asset"] = -0.10
+    result = backtest_portfolio(
+        returns,
+        lookback=20,
+        min_observations=10,
+        rebalance="daily",
+        start=start,
+        risk_controls={"loss_limits": LossLimitControl(
+            daily_limit=-0.05, weekly_limit=-0.20, monthly_limit=-0.30
+        )},
+    )
+    assert result["weights"]["asset"].iloc[0] == pytest.approx(1.0)
+    assert result["weights"]["asset"].iloc[1] == pytest.approx(0.0)
+    assert result["weights"]["asset"].iloc[2] == pytest.approx(1.0)
+    assert (result["risk_events"]["action"] == "suspend").any()
+
+
+def test_holding_period_exit_and_cooldown_are_applied_in_backtest():
+    index = pd.bdate_range("2024-01-01", periods=90)
+    returns = pd.DataFrame({"asset": np.full(len(index), 0.001)}, index=index)
+    result = backtest_portfolio(
+        returns,
+        lookback=20,
+        min_observations=10,
+        rebalance="daily",
+        start=index[40],
+        risk_controls={"holding_period": HoldingPeriodControl(max_periods=2, cooldown_periods=1)},
+    )
+    weights = result["weights"]["asset"]
+    assert weights.iloc[:2].eq(1.0).all()
+    assert weights.iloc[2] == pytest.approx(0.0)
+    assert weights.iloc[3] == pytest.approx(0.0)
+    assert weights.iloc[4] == pytest.approx(1.0)
+    assert (result["risk_events"]["action"] == "maximum_holding_exit").any()
+    assert (result["risk_events"]["action"] == "cooldown").any()
+
+
+def test_risk_controls_reject_minimum_weight_conflict_with_dynamic_reduction():
+    returns = synthetic_returns()
+    with pytest.raises(ValueError, match="dynamic exposure controls"):
+        backtest_portfolio(
+            returns,
+            lookback=60,
+            min_observations=30,
+            start=returns.index[100],
+            risk_controls={
+                "position_limits": PositionLimits(min_weight=0.1),
+                "drawdown": DrawdownControl(),
+            },
+        )
