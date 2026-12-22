@@ -7,6 +7,7 @@ import types
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from backtesting.engine import run_backtest
 from data.validate import validate_prices
@@ -32,7 +33,8 @@ def test_zero_open_is_repaired_and_no_longer_breaks_next_open_fills():
     df["signal"] = 0.0
     df.iloc[299:, df.columns.get_loc("signal")] = 1.0          # position changes on bar 300
     df.iloc[300, df.columns.get_loc("open")] = 0.0             # zero open on the entry day
-    assert not np.isfinite(run_backtest(df, 1000, 0.001, fill="next_open")["equity"]).all()
+    with pytest.raises(ValueError, match="open prices must be finite and positive"):
+        run_backtest(df, 1000, 0.001, fill="next_open")
     clean, issues = validate_prices(df.drop(columns="signal"))
     clean["signal"] = df["signal"]
     assert any("zero opens" in m for m in issues)
