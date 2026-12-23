@@ -61,13 +61,11 @@ def main(argv=None):
 
         def evaluate(period, params):
             frame = prices.loc[:period[-1]]
-            if len(period):
-                frame = frame.loc[period[0]:period[-1]]
             if len(frame) < 2:
                 return {"sharpe": float("-inf"), "return": 0.0}
             out = run_pipeline(
                 frame,
-                frame.index[0].isoformat(),
+                period[0].isoformat(),
                 100000,
                 args.fee_rate,
                 allow_short=False,
@@ -79,10 +77,10 @@ def main(argv=None):
                     "max_drawdown": summary["max_drawdown"]}
 
         def benchmark(period):
-            frame = prices.loc[period[0]:period[-1]]
+            frame = prices.loc[:period[-1]]
             out = run_pipeline(
                 frame,
-                frame.index[0].isoformat(),
+                period[0].isoformat(),
                 100000,
                 args.fee_rate,
                 allow_short=False,

@@ -145,7 +145,7 @@ python main.py
 |---|---|
 | **Regime table** | Days spent in each market regime (`prev_regime` = the regime the previous day), how much of the time you were invested there (`in_market`), the strategy's return (`strategy`), what the stock did on those days (`stock`), and fees paid. Shows *where* the strategy makes or loses money. |
 | **Return of each strategy before fees** | Contribution of each sub-strategy (`trend_breakout`, `mean_reversion`). |
-| **Trade statistics** | `trades`, `time_in_market`, `fees_drag`, `borrow_drag`, `win_rate`, `avg_win`, `avg_loss`, `avg_days_held`. |
+| **Trade statistics** | `trades`, `time_in_market`, `fees_drag`, `borrow_drag`, `win_rate`, `profit_factor`, `avg_win`, `avg_loss`, `avg_days_held`. Profit factor is gross winning trade returns divided by gross losing trade returns; it is undefined when there are no losses. |
 | **Results by side** | Long vs short trades: count, average, best and worst return per trade. |
 | **Last 8 actions** | Recent BUY / SELL / SHORT / COVER decisions with price and regime. |
 | **Year by year** | Strategy vs buy & hold per calendar year. |

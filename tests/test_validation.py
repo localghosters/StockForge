@@ -255,3 +255,49 @@ def test_end_to_end_research_workflow_preserves_assumptions(tmp_path):
     assert result["report"]["assets"]
     path = export_workflow_report(result, tmp_path / "workflow.json")
     assert path.exists()
+
+
+def test_validation_cli_retains_only_prior_history_for_indicator_warmup(monkeypatch, tmp_path):
+    from research import validation_cli
+
+    index = pd.bdate_range("2020-01-01", periods=100)
+    close = pd.Series(100 + np.arange(len(index), dtype=float), index=index)
+    prices = pd.DataFrame(
+        {"open": close, "high": close + 1, "low": close - 1, "close": close},
+        index=index,
+    )
+    calls = []
+    config = WalkForwardStrategyConfig(
+        train_size=20, validation_size=10, test_size=10, step_size=10
+    )
+    period_ends = {}
+    for _, validation, test in walk_forward_strategy_splits(index, config):
+        for period in (validation, test):
+            if len(period):
+                period_ends[period[0]] = period[-1]
+
+    monkeypatch.setattr(validation_cli, "download_prices", lambda ticker, start, end: prices)
+
+    def fake_run_pipeline(frame, eval_start, *args, **kwargs):
+        start = pd.Timestamp(eval_start)
+        calls.append((frame.index[0], frame.index[-1], start))
+        assert frame.index[0] < start
+        assert frame.index[-1] == period_ends[start]
+        return {"summary": {"sharpe": 0.5, "total_return": 0.02, "max_drawdown": -0.05}}
+
+    monkeypatch.setattr(validation_cli, "run_pipeline", fake_run_pipeline)
+    result = validation_cli.main([
+        "SYN",
+        "--train-size", "20",
+        "--validation-size", "10",
+        "--test-size", "10",
+        "--step-size", "10",
+        "--entry-windows", "10,20",
+        "--start", "2020-01-01",
+        "--json", str(tmp_path / "validation.json"),
+        "--markdown", str(tmp_path / "validation.md"),
+    ])
+
+    assert result == 0
+    assert calls
+    assert (tmp_path / "validation.json").exists()

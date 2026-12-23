@@ -959,6 +959,7 @@ HELP = {
             ("fees_drag", "Total fees paid, as a share of the portfolio."),
             ("borrow_drag", "Total short borrow cost, as a share of the portfolio."),
             ("win_rate", "Share of trades that made money."),
+            ("profit_factor", "Gross winning trade returns divided by gross losing trade returns; undefined when there are no losses."),
             ("avg_win / avg_loss", "Average result of winning and losing trades."),
             ("avg_days_held", "Average trading days per trade."),
         ),

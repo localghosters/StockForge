@@ -70,11 +70,14 @@ def trade_stats(trades, df, fee_rate):
         "time_in_market": (df["position"] != 0).mean(),
         "fees_drag": (df["trade"] * fee_rate).sum(),
         "borrow_drag": df["borrow"].sum() if "borrow" in df else 0.0,
+        "profit_factor": None,
     }
     if len(trades):
         wins = trades[trades["return"] > 0]
         losses = trades[trades["return"] <= 0]
+        gross_losses = -losses["return"].sum()
         out["win_rate"] = len(wins) / len(trades)
+        out["profit_factor"] = wins["return"].sum() / gross_losses if gross_losses > 0 else None
         out["avg_win"] = wins["return"].mean() if len(wins) else 0.0
         out["avg_loss"] = losses["return"].mean() if len(losses) else 0.0
         out["avg_days_held"] = trades["days"].mean()
