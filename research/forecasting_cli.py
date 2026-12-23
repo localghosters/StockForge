@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 import config
+from data.universe import PointInTimeUniverse
 from optimisation.cli import load_prices_for_cli
 from research.forecast_store import ForecastStore
 from research.forecasting import (
@@ -19,6 +20,12 @@ from research.forecasting import (
     walk_forward_ensemble_evaluate,
 )
 from research.forecasting_models import ALL_MODELS, CLASSIFICATION_MODELS, REGRESSION_MODELS
+from research.forecasting_evaluation import (
+    FORECASTING_HORIZONS,
+    ForecastEvaluationConfig,
+    evaluate_asset_forecasts,
+    export_forecasting_report,
+)
 from research.predictive import FeatureConfig, WalkForwardConfig, make_features, make_targets
 
 
@@ -168,6 +175,104 @@ def _cmd_compare(args) -> int:
     return 0
 
 
+def _cmd_study(args) -> int:
+    asset, prices = _asset_and_prices(args)
+    if args.start:
+        prices = prices.loc[prices.index >= pd.Timestamp(args.start)]
+    if args.end:
+        prices = prices.loc[prices.index <= pd.Timestamp(args.end)]
+    if prices.empty:
+        raise ValueError("no price observations remain in the requested study period")
+    models = None
+    if args.models:
+        models = tuple(name.strip() for name in args.models.split(",") if name.strip())
+        if not models or len(models) != len(set(models)):
+            raise ValueError("models must be a non-empty list of unique model names")
+        unknown = set(models) - set(ALL_MODELS)
+        if unknown:
+            raise ValueError(f"unknown models: {', '.join(sorted(unknown))}")
+    try:
+        horizons = tuple(int(value.strip()) for value in args.horizons.split(",") if value.strip())
+    except ValueError as exc:
+        raise ValueError("horizons must be comma-separated positive trading-day integers") from exc
+    if not horizons or any(value < 1 for value in horizons):
+        raise ValueError("horizons must be comma-separated positive trading-day integers")
+    targets = tuple(value.strip() for value in args.targets.split(",") if value.strip())
+    if not targets or set(targets) - {"return", "direction"} or len(targets) != len(set(targets)):
+        raise ValueError("targets must be unique values from return,direction")
+    config_evaluation = ForecastEvaluationConfig(
+        train_size=args.train,
+        test_size=args.test,
+        final_test_size=args.final_test,
+        horizons=horizons,
+        targets=targets,
+        models=models,
+        include_ensembles=not args.no_ensembles,
+    )
+    report = evaluate_asset_forecasts(
+        prices,
+        asset,
+        args.market,
+        config=config_evaluation,
+        universe=(
+            PointInTimeUniverse.from_json(args.universe_json)
+            if args.universe_json else None
+        ),
+        provenance={
+            "provider": "user-supplied CSV",
+            "source_path": str(args.csv),
+            "data_classification": "user-supplied CSV; provenance not independently verified",
+        },
+    )
+    if args.report:
+        path = export_forecasting_report(report, args.report)
+        print(f"Forecasting report written to {path}", file=sys.stderr if args.json else sys.stdout)
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True, default=str))
+    else:
+        print(
+            f"Forecasting study: {report['market']} | {asset} | "
+            f"dataset {report['dataset']['fingerprint_sha256'][:16]}"
+        )
+        for target_name, horizons_result in report["results"].items():
+            print(f"Target: {target_name}")
+            for horizon, model_results in horizons_result.items():
+                print(f"  Horizon {horizon} trading days")
+                for model_name, result in model_results.items():
+                    if result["status"] != "evaluated":
+                        print(f"    {model_name}: {result['status']} ({result['reason']})")
+                        continue
+                    metrics = result["final_test"]["metrics"]
+                    print(
+                        f"    {model_name}: final test n={result['final_test']['sample_count']} "
+                        + ", ".join(
+                            f"{key}={metrics.get(key)}"
+                            for key in (
+                                "mae", "rmse", "r2", "forecast_bias",
+                                "directional_accuracy", "prediction_actual_correlation",
+                                "accuracy", "precision", "recall", "f1",
+                                "roc_auc", "brier_score", "calibration_ece",
+                            )
+                            if key in metrics
+                        )
+                    )
+                    for baseline_name, baseline_metrics in result["final_test"]["baselines"].items():
+                        print(
+                            f"      baseline {baseline_name}: "
+                            + ", ".join(
+                                f"{key}={value}"
+                                for key, value in baseline_metrics.items()
+                                if key in {
+                                    "mae", "rmse", "accuracy", "precision", "recall",
+                                    "f1", "roc_auc", "brier_score",
+                                }
+                            )
+                        )
+        print("Final test data was reserved from model fitting and walk-forward selection.")
+        print("User-supplied data provenance is not independently verified; no profitability claim is made.")
+    return 0
+
+
 def _cmd_history(args) -> int:
     store = ForecastStore(args.db)
     records = store.list_predictions(
@@ -269,6 +374,39 @@ def build_parser() -> argparse.ArgumentParser:
                          default="weighted_mean")
     compare.add_argument("--json", action="store_true")
     compare.set_defaults(handler=_cmd_compare)
+
+    study = subparsers.add_parser(
+        "study",
+        help="Evaluate all applicable models across horizons with a reserved final test",
+    )
+    add_db(study)
+    study.add_argument("--asset", required=True, help="Explicit ticker symbol")
+    study.add_argument("--start", default=config.START_DATE)
+    study.add_argument("--end")
+    study.add_argument("--market", choices=("India", "United States"), required=True)
+    study.add_argument("--csv", required=True, help="Local OHLCV CSV; study never downloads market data")
+    study.add_argument("--models", help="Comma-separated model names; defaults to all applicable models")
+    study.add_argument(
+        "--horizons",
+        default=",".join(str(value) for value in FORECASTING_HORIZONS),
+        help="Comma-separated trading-day horizons",
+    )
+    study.add_argument(
+        "--targets",
+        default="return,direction",
+        help="Comma-separated targets: return,direction",
+    )
+    study.add_argument("--train", type=int, default=252)
+    study.add_argument("--test", type=int, default=63)
+    study.add_argument("--final-test", type=int, default=63)
+    study.add_argument("--no-ensembles", action="store_true")
+    study.add_argument("--report", help="Write reproducible JSON or Markdown report")
+    study.add_argument(
+        "--universe-json",
+        help="Verified point-in-time universe JSON; current membership lists are never inferred",
+    )
+    study.add_argument("--json", action="store_true")
+    study.set_defaults(handler=_cmd_study)
 
     history = subparsers.add_parser("history", help="Show recorded forecast history")
     add_db(history)

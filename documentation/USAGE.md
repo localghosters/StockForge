@@ -380,7 +380,7 @@ Key options:
 
 ### Forecasting and model tracking (`python stockforge.py forecast`)
 
-`research/forecasting.py`, `research/forecasting_models.py` and `research/forecast_store.py` provide transparent forecasts, chronological comparisons and a prediction tracker. Forecasts are research outputs; no orders are created.
+`research/forecasting.py`, `research/forecasting_models.py`, `research/forecasting_evaluation.py` and `research/forecast_store.py` provide transparent forecasts, chronological comparisons and a prediction tracker. Forecasts are research outputs; no orders are created.
 
 ```bash
 # Train/validate on cached data (or add --csv prices.csv --asset SYN for offline input)
@@ -393,6 +393,10 @@ python stockforge.py forecast generate SPY --model ridge --target volatility --h
 python stockforge.py forecast compare SPY --target return --models ridge,linear,random_forest,gradient_boosting --horizon 5
 python stockforge.py forecast compare SPY --target direction --horizon 5
 
+# Compare all applicable models across horizons, with simple baselines and a final holdout
+python stockforge.py forecast study --market India --asset RELIANCE.NS --csv prices.csv \
+  --horizons 1,5,10,20 --targets return,direction --report reports/forecast.json
+
 # Inspect recorded predictions and score matured ones
 python stockforge.py forecast history --asset SPY
 python stockforge.py forecast evaluate --asset SPY --csv prices_with_newer_bars.csv
@@ -400,9 +404,12 @@ python stockforge.py forecast evaluate --asset SPY --csv prices_with_newer_bars.
 
 Key options:
 
+- **Comprehensive study:** `forecast study` is offline-only and requires explicit CSV OHLCV data. Choose `--market India` or `--market "United States"`, `--asset`, `--horizons`, `--targets`, and optionally `--models`. Existing mean, median and validation-weighted ensembles are included by default; `--no-ensembles` skips them. Reports include provenance, feature/model configuration, fold boundaries and counts, final-test baselines, all relevant metrics, uncertainty, limitations and a deterministic evaluation ID. `--universe-json file.json` applies the provided point-in-time membership intervals to that asset; it never substitutes a current index list. Full methodology and limitations are in [FORECASTING_EVALUATION.md](FORECASTING_EVALUATION.md).
+- **Offline examples:** run `python -m research.forecasting_evaluation_examples` to regenerate the checked-in India and US synthetic evaluation reports. They are schema/workflow examples, not market evidence.
 - **Models:** `ridge`, `linear`, `logistic` (direction only), `random_forest`, `gradient_boosting`. Classification models for `direction` are `logistic`, `random_forest`, `gradient_boosting`; the other targets use regression models.
 - **Targets:** `return` (forward simple return), `direction` (up/down label), `price` (future close), `volatility` (forward return dispersion). The output states the conversion formula: for a return forecast `predicted_price = last_close * (1 + predicted_return)`; for a price forecast `predicted_return = predicted_price / last_close - 1`.
-- **Horizons:** any positive integer trading-day horizon; 1, 5 and 20 are the standard choices. The walk-forward embargo always matches the horizon.
+- **Horizons:** any positive integer trading-day horizon; 1, 5, 10 and 20 are the comprehensive study defaults. The walk-forward embargo always matches the horizon.
+- **Study features:** lagged returns, moving-average distances, RSI, MACD, ATR, ADX, historical volatility, volume indicators and causal asset-local regime proxies. `FeatureConfig(include_technical_indicators=False)` disables the technical indicator subset.
 - **Chronology:** the embargo purges immature labels between training and test rows; preprocessing is fit per training fold. `information_cutoff` is the last row used to build features. Model weights for `weighted_mean` ensembles use an inner validation window inside each training fold only; test rows never set weights.
 - **Uncertainty:** direction forecasts report calibration curves, Brier score, log loss, expected calibration error and Platt calibration fitted on validation predictions only. Regression forecasts report empirical prediction intervals from validation residuals and the last-close price bounds.
 - **Tracker:** `--db path` selects the SQLite file (default `config.DB_PATH`), table `forecast_predictions`. `history` prints pending/evaluated predictions; `evaluate` computes outcomes from bars strictly after each prediction cutoff and leaves immature predictions pending. `evaluate --json` includes both the newly evaluated counts and the evaluation summary. The tracker is not a trading account.
