@@ -196,6 +196,7 @@ def test_horizon_targets_and_price_return_conversions():
     expected_forward = geometric.pct_change().iloc[1:6].std(ddof=1)
     vol_target = make_targets(vol_prices, horizon=5, kind="volatility")
     assert vol_target.iloc[0] == pytest.approx(expected_forward, rel=1e-10)
+    assert vol_target.iloc[-5:].isna().all()
     single = make_targets(vol_prices, horizon=1, kind="volatility")
     assert single.iloc[0] == pytest.approx(abs(geometric.iloc[1] / geometric.iloc[0] - 1))
     with pytest.raises(ValueError, match="unknown target kind"):

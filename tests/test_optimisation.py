@@ -845,6 +845,10 @@ def test_dataset_fingerprint_changes_with_data_and_not_with_experiment_id():
     changed = prices.copy()
     changed.iloc[10, changed.columns.get_loc("close")] *= 1.1
     assert dataset_fingerprint({"SYN": changed}) != first
+    for column in ("high", "volume"):
+        changed = prices.copy()
+        changed.iloc[10, changed.columns.get_loc(column)] += 1
+        assert dataset_fingerprint({"SYN": changed}) != first
 
 
 # ---------------------------------------------------------------- CLI / dashboard

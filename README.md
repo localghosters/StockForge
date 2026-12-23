@@ -409,6 +409,7 @@ These projects are distributed under their respective licenses.
 
 | Document | What it covers |
 |---|---|
+| [documentation/ALGORITHM_AUDIT.md](documentation/ALGORITHM_AUDIT.md) | Repository audit: implemented algorithms, data flow, confirmed fixes, limitations and evaluation roadmap |
 | [documentation/USAGE.md](documentation/USAGE.md) | Step-by-step guide to using everything: CLI, dashboard, research scripts, live signals, Python library, recipes, troubleshooting |
 | [documentation/METHODOLOGY.md](documentation/METHODOLOGY.md) | How to evaluate a strategy honestly, the luck tests, metrics glossary, and a log of what has been tried |
 | [documentation/PAPER_TRADING.md](documentation/PAPER_TRADING.md) | Using the daily signal script, what to track, and practical caveats |

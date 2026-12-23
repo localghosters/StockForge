@@ -109,6 +109,7 @@ def make_targets(prices, horizon=1, kind="return"):
             target = forward_returns.iloc[:, 0].abs()
         else:
             target = forward_returns.std(axis=1, ddof=1)
+            target.iloc[-horizon:] = np.nan
     else:
         raise ValueError("unknown target kind; choose return, direction, price or volatility")
     return target.replace([np.inf, -np.inf], np.nan)

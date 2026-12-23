@@ -342,7 +342,7 @@ def _json_record(record: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def dataset_fingerprint(prices_by_asset: Mapping[str, pd.DataFrame]) -> str:
-    """Stable fingerprint of the used price history, without storing the prices."""
+    """Stable fingerprint of all supplied price history, without storing prices."""
     digest = hashlib.sha256()
     for asset in sorted(prices_by_asset):
         frame = prices_by_asset[asset]
@@ -350,7 +350,15 @@ def dataset_fingerprint(prices_by_asset: Mapping[str, pd.DataFrame]) -> str:
             raise ValueError(f"{asset}: prices must contain a non-empty close series")
         digest.update(str(asset).encode("utf-8"))
         digest.update(",".join(pd.Timestamp(ts).isoformat() for ts in frame.index).encode("utf-8"))
-        digest.update(np.asarray(frame["close"].to_numpy(dtype=float)).tobytes())
+        for position, column in sorted(
+            enumerate(frame.columns), key=lambda item: (str(item[1]), item[0])
+        ):
+            series = frame.iloc[:, position]
+            digest.update(repr((column, str(series.dtype))).encode("utf-8"))
+            values = pd.util.hash_pandas_object(
+                series, index=False, categorize=True
+            ).to_numpy(dtype=np.uint64)
+            digest.update(values.tobytes())
     return digest.hexdigest()
 
 
