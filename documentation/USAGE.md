@@ -375,6 +375,63 @@ Key options:
 
 `compare` refuses experiments with a different dataset fingerprint, asset set or final test period unless `--allow-mismatched` is given; mismatches are then printed. Validation and final-test metrics are always shown in separate columns or sections. `reproduce` reruns the stored configuration and compares selected parameters and metrics. Failed trials and failed experiments are recorded, not hidden.
 
+### Forecasting and model tracking (`python stockforge.py forecast`)
+
+`research/forecasting.py`, `research/forecasting_models.py` and `research/forecast_store.py` provide transparent forecasts, chronological comparisons and a prediction tracker. Forecasts are research outputs; no orders are created.
+
+```bash
+# Train/validate on cached data (or add --csv prices.csv --asset SYN for offline input)
+python stockforge.py forecast generate SPY --model random_forest --target return --horizon 5 --train 252 --test 63
+python stockforge.py forecast generate SPY --model logistic --target direction --horizon 5
+python stockforge.py forecast generate SPY --model linear --target price --horizon 20
+python stockforge.py forecast generate SPY --model ridge --target volatility --horizon 20
+
+# Compare models and a validation-weighted ensemble on identical purged folds
+python stockforge.py forecast compare SPY --target return --models ridge,linear,random_forest,gradient_boosting --horizon 5
+python stockforge.py forecast compare SPY --target direction --horizon 5
+
+# Inspect recorded predictions and score matured ones
+python stockforge.py forecast history --asset SPY
+python stockforge.py forecast evaluate --asset SPY --csv prices_with_newer_bars.csv
+```
+
+Key options:
+
+- **Models:** `ridge`, `linear`, `logistic` (direction only), `random_forest`, `gradient_boosting`. Classification models for `direction` are `logistic`, `random_forest`, `gradient_boosting`; the other targets use regression models.
+- **Targets:** `return` (forward simple return), `direction` (up/down label), `price` (future close), `volatility` (forward return dispersion). The output states the conversion formula: for a return forecast `predicted_price = last_close * (1 + predicted_return)`; for a price forecast `predicted_return = predicted_price / last_close - 1`.
+- **Horizons:** any positive integer trading-day horizon; 1, 5 and 20 are the standard choices. The walk-forward embargo always matches the horizon.
+- **Chronology:** the embargo purges immature labels between training and test rows; preprocessing is fit per training fold. `information_cutoff` is the last row used to build features. Model weights for `weighted_mean` ensembles use an inner validation window inside each training fold only; test rows never set weights.
+- **Uncertainty:** direction forecasts report calibration curves, Brier score, log loss, expected calibration error and Platt calibration fitted on validation predictions only. Regression forecasts report empirical prediction intervals from validation residuals and the last-close price bounds.
+- **Tracker:** `--db path` selects the SQLite file (default `config.DB_PATH`), table `forecast_predictions`. `history` prints pending/evaluated predictions; `evaluate` computes outcomes from bars strictly after each prediction cutoff and leaves immature predictions pending. `evaluate --json` includes both the newly evaluated counts and the evaluation summary. The tracker is not a trading account.
+
+`compare` ranks models on identical chronological folds by RMSE (regression) or Brier score (direction). `WalkForwardConfig` tests verify fold chronology, embargo purging and that altering final-test labels does not change ensemble weights. Historical metrics are not guarantees.
+
+### Market, portfolio and model intelligence (`python stockforge.py intelligence`)
+
+```bash
+python stockforge.py intelligence regimes SPY --last 10
+python stockforge.py intelligence volatility SPY --window 20
+python stockforge.py intelligence correlation --assets SPY,QQQ,TLT --window 60 --benchmark SPY
+python stockforge.py intelligence summary SPY --benchmark QQQ --include-forecasts
+python stockforge.py intelligence stress --assets SPY,QQQ,TLT --weights SPY=0.5,QQQ=0.3,TLT=0.2 --historical-window 20
+python stockforge.py intelligence scenario --weights '{"SPY": 0.6, "TLT": 0.4}' --shocks '{"SPY": -0.15, "TLT": 0.05}'
+python stockforge.py intelligence risk --assets SPY,QQQ,TLT --weights '{"SPY": 0.5, "QQQ": 0.3, "TLT": 0.2}'
+python stockforge.py intelligence rebalance --current '{"SPY": 0.6, "TLT": 0.4}' --target '{"SPY": 0.5, "TLT": 0.5}' --fee 0.001 --max-weight 0.6
+python stockforge.py intelligence monitor --asset SPY --window 20 --json
+python stockforge.py intelligence report SPY --benchmark QQQ --models ridge,linear --model linear --output results/research.json
+```
+
+- **Inputs:** single-asset commands accept `--csv prices.csv --asset NAME`; multi-asset commands read the existing SQLite cache (`prices` table) or allow `--csv` for a single asset only. Use `--db path` to point forecast monitoring/reporting at another forecast database.
+- **Regimes and volatility:** regime labels use existing ADX and volatility-percentile rules (`TREND`, `RANGE`, `CRISIS`, `NEUTRAL`, `WARMUP`) plus trend direction, volatility regime (`high`/`normal`/`low`) and transition flags. Volatility output includes annualized realized/rolling volatility, clustering autocorrelations and an EWMA estimate. These describe history; they do not forecast transitions.
+- **Cross-asset:** returns are aligned on common complete dates before correlations, rolling correlations, beta and relative performance. Missing observations reduce the common sample rather than being filled silently.
+- **Stress and scenarios:** `stress` runs broad/severe market declines, simultaneous historical worst asset moves, volatility doubling, correlation spike and largest-holding shock by default; supply custom JSON definitions with `--scenarios` and `--portfolio-value`. Scenario shocks are fractional price changes per asset; unallocated capital is cash at 0% scenario return. Results use documented assumptions and are not predictions.
+- **Risk decomposition:** `risk` reports annualized volatility, concentration HHI/effective assets, cash weight, and per-asset weight, volatility, marginal contribution, component contribution (sum of components equals portfolio volatility), component percentage, correlation with portfolio, standalone volatility contribution and correlation adjustment. Contributions are Euler allocations of sample covariance.
+- **Rebalancing:** `rebalance` is a research suggestion only (`executed: false`). It caps target weights at `--max-weight` by redistributing excess to under-cap assets (unallocated remainder stays cash), skips trades below `--min-trade`, and reports turnover, estimated cost (`turnover * fee_rate * portfolio_value`), concentration and optional risk comparison when `--assets` are supplied. It never places orders.
+- **Monitoring:** `monitor` reads evaluated forecasts from the tracker and reports rolling MAE/RMSE/bias or Brier/log-loss/accuracy, a Welch one-sided degradation test that requires both p < alpha and a relative error increase above `--relative-increase`, calibration degradation for classification, prediction-distribution PSI/KS shift and optional feature drift (`--include-feature-drift`). Alerts require statistical and material evidence to avoid noisy triggers.
+- **Reports:** `report` assembles market condition, forecast evaluation, prediction-versus-actual rows, optional model comparison and feature importance, optional risk/stress sections and data-quality warnings into JSON or Markdown (`--output`, `--format`). Feature importance uses a chronological 60/15/25 split and never evaluates on the final 25%. Every report lists limitations and a disclaimer.
+
+These commands provide analytical output only. They do not connect to brokers, place orders, or automatically promote strategies or forecasts into paper trading.
+
 ### Lookback sensitivity
 
 ```bash
