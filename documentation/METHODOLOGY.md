@@ -131,15 +131,35 @@ time-series dependence only when the chosen block size is plausible, and the pai
 comparison is descriptive rather than a guaranteed significance test.
 
 `backtesting.execution` makes commission, fixed/percentage fees, spread, slippage and
-impact assumptions explicit. `LiquidityConstraints` can impose participation, volume,
+impact assumptions explicit. Spread, slippage and market impact adjust the simulated fill
+price once; `transaction_cost()` reports commission/fixed/minimum fees only. Backtests
+deduct the commission and the adverse difference between reference and fill prices once.
+When `execution_cost` is supplied to `run_backtest`, set the legacy `fee_rate=0`; mixing a
+nonzero legacy rate with the explicit model is rejected rather than silently combining or
+discarding costs. Partial fills incur costs only on the executed quantity, and reported
+turnover is the actual position change; execution audits retain requested and filled
+quantities and notionals separately.
+
+`LiquidityConstraints` can impose participation, volume,
 maximum-order and partial-fill limits. Volume is only available when the input data
 contains it; missing volume produces a rejection or a clearly disclosed unavailable
 assumption. Audit records distinguish requested quantity and price from simulated fill
 quantity and price, costs, rejection reason and remaining quantity.
 
+`block_bootstrap()` uses fixed-size circular moving blocks with wraparound; it is not a
+stationary bootstrap. The Deflated Sharpe helper reports an approximate probability that
+the observed annualized Sharpe exceeds a trial-adjusted null, based on a normal-order
+statistic approximation and return-derived Sharpe uncertainty. It assumes independent,
+approximately normal trial errors and an accurate count of all trials, and does not
+correct leakage, dependent experiments or misspecified research choices. It is descriptive,
+not a calibrated p-value.
+
 Persistent paper accounts use SQLite and retain account configuration, orders, fills,
 transactions and equity snapshots across restarts. Market/limit/stop simulation is
-paper-only. It does not model real exchange matching, broker routing or guaranteed fills.
+paper-only. Configured spread, slippage, commissions and liquidity limits affect simulated
+fills. Reprocessing an already-filled order against the same timestamp does not consume
+the same simulated liquidity twice. It does not model real exchange matching, broker
+routing or guaranteed fills.
 
 ## Additional reusable risk controls
 
@@ -178,7 +198,7 @@ How it relates to the protocol:
 | `max_drawdown` | Worst peak-to-trough fall in equity. |
 | `current_drawdown` | Latest equity relative to its highest historical level, including initial capital. |
 | `annualized_volatility` | Sample standard deviation of daily portfolio returns × √252. Historical, not forecast volatility. |
-| `sortino` | Annualized mean return in excess of cash divided by downside deviation of excess returns. |
+| `sortino` | Mean per-period return in excess of the per-period minimum acceptable return (MAR), annualized by √periods/year, divided by downside deviation `sqrt(mean(min(return − MAR, 0)²))`; the default MAR is 0. If there are fewer than two observations or no downside observations, StockForge reports 0 rather than infinity. |
 | `calmar` | Annualized compound return divided by absolute maximum drawdown. |
 | `exposure` | Average absolute position, i.e. the share of time (and size) you are invested. |
 | `turnover/yr` | Total position change per year; multiply by the fee rate for the annual cost drag. |

@@ -3,6 +3,7 @@
 import json
 import math
 import sqlite3
+from dataclasses import replace
 from collections.abc import Mapping
 from threading import RLock
 from datetime import datetime, timezone
@@ -10,10 +11,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from backtesting.execution import ExecutionCostModel, LiquidityConstraints, simulate_order
 from config import DB_PATH
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 ORDER_STATES = {"pending", "partially_filled", "filled", "cancelled", "rejected", "expired"}
 
 
@@ -66,6 +68,7 @@ class PaperTradingStore:
                     symbol TEXT NOT NULL,
                     quantity REAL NOT NULL,
                     average_entry REAL NOT NULL,
+                    entry_fees REAL NOT NULL DEFAULT 0,
                     realised_pnl REAL NOT NULL,
                     unrealised_pnl REAL NOT NULL,
                     updated_at TEXT NOT NULL,
@@ -144,6 +147,18 @@ class PaperTradingStore:
                     FOREIGN KEY (account_id) REFERENCES paper_accounts(id)
                 )
             """)
+            position_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(paper_positions)")
+            }
+            if "entry_fees" not in position_columns:
+                conn.execute(
+                    "ALTER TABLE paper_positions ADD COLUMN entry_fees REAL NOT NULL DEFAULT 0"
+                )
+            conn.execute("DELETE FROM paper_schema")
+            conn.execute(
+                "INSERT INTO paper_schema (version) VALUES (?)",
+                (SCHEMA_VERSION,),
+            )
 
     def create_account(
         self,
@@ -284,23 +299,40 @@ class PaperTradingStore:
         return [dict(row) for row in rows]
 
     def cancel_order(self, order_id):
-        order = self.get_order(order_id)
-        if order["state"] not in {"pending", "partially_filled"}:
-            raise ValueError(f"cannot cancel order in state {order['state']}")
         now = _utc_now()
         with self.connect() as conn:
-            conn.execute(
+            cursor = conn.execute(
                 "UPDATE paper_orders SET state='cancelled', updated_at=?, reason='user_cancelled' "
-                "WHERE id=?",
+                "WHERE id=? AND state IN ('pending', 'partially_filled')",
                 (now, order_id),
             )
+            if cursor.rowcount != 1:
+                row = conn.execute(
+                    "SELECT state FROM paper_orders WHERE id=?", (order_id,)
+                ).fetchone()
+                if row is None:
+                    raise ValueError(f"unknown paper order: {order_id}")
+                raise ValueError(f"cannot cancel order in state {row['state']}")
         return self.get_order(order_id)
 
     def process_pending_orders(self, account_id, prices, timestamp=None):
-        """Fill eligible market, limit and stop orders at supplied simulated prices."""
+        """Process eligible orders using persisted paper execution assumptions."""
         timestamp = timestamp or _utc_now()
         if not isinstance(prices, Mapping):
             raise ValueError("prices must be a mapping of symbol to price")
+        account = self.get_account(account_id)
+        assumptions = account["execution_assumptions"]
+        if not isinstance(assumptions, Mapping):
+            raise ValueError("execution_assumptions must be a mapping")
+        cost_config = assumptions.get("cost_model", {})
+        liquidity_config = assumptions.get("liquidity", {})
+        if not isinstance(cost_config, Mapping) or not isinstance(liquidity_config, Mapping):
+            raise ValueError("cost_model and liquidity assumptions must be mappings")
+        try:
+            cost_model = ExecutionCostModel(**cost_config)
+            liquidity = LiquidityConstraints(**liquidity_config)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("invalid paper execution assumptions") from exc
         orders = self.list_orders(account_id)
         processed = []
         for order in orders:
@@ -311,7 +343,7 @@ class PaperTradingStore:
                 with self.connect() as conn:
                     conn.execute(
                         "UPDATE paper_orders SET state='expired', updated_at=?, reason='expired' "
-                        "WHERE id=?",
+                        "WHERE id=? AND state IN ('pending', 'partially_filled')",
                         (now, order["id"]),
                     )
                 processed.append(self.get_order(order["id"]))
@@ -319,28 +351,108 @@ class PaperTradingStore:
             symbol = order["symbol"]
             if symbol not in prices:
                 continue
-            price = float(prices[symbol])
+            quote = prices[symbol]
+            try:
+                if isinstance(quote, Mapping):
+                    price = float(quote.get("price"))
+                    volume = quote.get("volume")
+                    if volume is not None:
+                        volume = float(volume)
+                else:
+                    price = float(quote)
+                    volume = None
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(
+                    "simulated quotes must contain numeric prices and volumes"
+                ) from exc
             if not math.isfinite(price) or price <= 0:
                 raise ValueError("simulated prices must be finite and positive")
-            eligible = order["order_type"] == "market"
-            if order["order_type"] == "limit":
-                limit = float(order["limit_price"])
-                eligible = price <= limit if order["side"] == "buy" else price >= limit
-            elif order["order_type"] == "stop":
-                stop = float(order["stop_price"])
-                eligible = price >= stop if order["side"] == "buy" else price <= stop
-            if eligible:
-                remaining = float(order["quantity"]) - float(order["filled_quantity"])
-                key = f"{order['id']}:{timestamp}:{remaining}:{price}"
-                updated = self.fill_order(
-                    order["id"],
-                    remaining,
-                    price,
-                    timestamp=timestamp,
-                    idempotency_key=key,
+            if volume is not None and (not math.isfinite(volume) or volume < 0):
+                raise ValueError("simulated volumes must be finite and nonnegative")
+            key = f"process:{order['id']}:{timestamp}"
+            with self.connect() as conn:
+                existing = conn.execute(
+                    "SELECT 1 FROM paper_fills WHERE order_id=? AND idempotency_key=?",
+                    (order["id"], key),
+                ).fetchone()
+            if existing is not None:
+                continue
+            remaining = float(order["quantity"]) - float(order["filled_quantity"])
+            order_liquidity = liquidity
+            if volume is not None:
+                used_volume = float(
+                    self._filled_volume(account_id, symbol, timestamp)
                 )
+                remaining_capacity = max(
+                    0.0, float(volume) * liquidity.max_participation - used_volume
+                )
+                if remaining_capacity <= 0:
+                    continue
+                participation = (
+                    min(1.0, remaining_capacity / float(volume))
+                    if float(volume) > 0 else 0.0
+                )
+                order_liquidity = replace(liquidity, max_participation=participation)
+            result = simulate_order(
+                side=order["side"],
+                order_type=order["order_type"],
+                requested_quantity=remaining,
+                reference_price=price,
+                limit_price=order["limit_price"],
+                stop_price=order["stop_price"],
+                available_volume=volume,
+                liquidity=order_liquidity,
+                cost_model=cost_model,
+                order_timestamp=timestamp,
+            )
+            if result["reason"] in {"limit_not_reached", "stop_not_reached"}:
+                continue
+            if result["reason"] == "no_liquidity":
+                continue
+            if result["simulated_fill_quantity"] > 0:
+                commission = result["commission_cost"]
+                slip = abs(float(result["fill_price"]) - price)
+                try:
+                    updated = self.fill_order(
+                        order["id"],
+                        result["simulated_fill_quantity"],
+                        price,
+                        timestamp=timestamp,
+                        fee=commission,
+                        slippage=slip,
+                        idempotency_key=key,
+                    )
+                except ValueError as exc:
+                    if str(exc) != "insufficient cash for paper fill":
+                        raise
+                    self._reject_order(order["id"], "insufficient_cash", timestamp)
+                    processed.append(self.get_order(order["id"]))
+                    continue
                 processed.append(updated)
+            else:
+                self._reject_order(order["id"], result["reason"] or "execution_rejected", timestamp)
+                processed.append(self.get_order(order["id"]))
         return processed
+
+    def _filled_volume(self, account_id, symbol, timestamp):
+        with self.connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(quantity), 0) FROM paper_fills "
+                "WHERE account_id=? AND symbol=? AND timestamp=?",
+                (account_id, symbol, timestamp),
+            ).fetchone()
+        return float(row[0])
+
+    def _reject_order(self, order_id, reason, timestamp):
+        now = _utc_now()
+        with self.connect() as conn:
+            cursor = conn.execute(
+                "UPDATE paper_orders SET state='rejected', updated_at=?, reason=? "
+                "WHERE id=? AND state IN ('pending', 'partially_filled')",
+                (now, reason, order_id),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("order state changed before rejection")
 
     def _fill_order_unlocked(
         self,
@@ -352,9 +464,6 @@ class PaperTradingStore:
         slippage=0.0,
         idempotency_key=None,
     ):
-        order = self.get_order(order_id)
-        if order["state"] not in {"pending", "partially_filled"}:
-            raise ValueError(f"cannot fill order in state {order['state']}")
         quantity = float(quantity)
         fill_price = float(fill_price)
         fee = float(fee)
@@ -365,84 +474,117 @@ class PaperTradingStore:
             raise ValueError("fill price must be finite and positive")
         if not math.isfinite(fee) or fee < 0 or not math.isfinite(slippage) or slippage < 0:
             raise ValueError("fee and slippage must be finite and nonnegative")
-        remaining = float(order["quantity"]) - float(order["filled_quantity"])
-        if quantity > remaining + 1e-12:
-            raise ValueError("fill quantity exceeds remaining order quantity")
-
-        account = self.get_account(order["account_id"])
-        symbol = order["symbol"]
-        position = self.get_positions(order["account_id"], symbol=symbol)
-        position = position[0] if position else {
-            "quantity": 0.0,
-            "average_entry": 0.0,
-            "realised_pnl": 0.0,
-            "unrealised_pnl": 0.0,
-        }
-        old_quantity = float(position["quantity"])
-        old_average = float(position["average_entry"])
-        real_pnl = float(position["realised_pnl"])
-
-        effective_price = fill_price + slippage if order["side"] == "buy" else fill_price - slippage
-        if order["side"] == "buy":
-            if account["long_only"] and effective_price < 0:
-                raise ValueError("long-only paper account cannot enter negative prices")
-            notional = quantity * effective_price
-            if notional + fee > float(account["cash"]) + 1e-12:
-                raise ValueError("insufficient cash for paper fill")
-            if old_quantity < 0:
-                covered = min(quantity, -old_quantity)
-                real_pnl += (old_average - effective_price) * covered - fee
-                new_quantity = old_quantity + quantity
-                if new_quantity > 0:
-                    new_average = effective_price
-                elif new_quantity < 0:
-                    new_average = old_average
-                else:
-                    new_average = 0.0
-            else:
-                new_quantity = old_quantity + quantity
-                new_average = (
-                    (old_quantity * old_average + quantity * effective_price) / new_quantity
-                    if new_quantity > 0 else 0.0
-                )
-            new_cash = float(account["cash"]) - notional - fee
-        else:
-            if account["long_only"] and quantity > old_quantity + 1e-12:
-                raise ValueError("long-only paper account cannot sell an uncovered position")
-            if old_quantity > 0:
-                sold = min(quantity, old_quantity)
-                real_pnl += (effective_price - old_average) * sold - fee
-                new_quantity = old_quantity - quantity
-                if new_quantity < 0:
-                    new_average = effective_price
-                elif new_quantity > 0:
-                    new_average = old_average
-                else:
-                    new_average = 0.0
-            elif old_quantity == 0:
-                if account["long_only"]:
-                    raise ValueError("long-only paper account cannot open a short position")
-                new_quantity = -quantity
-                new_average = effective_price
-                real_pnl -= fee
-            else:
-                if account["long_only"]:
-                    raise ValueError("long-only paper account cannot increase a short position")
-                new_quantity = old_quantity - quantity
-                new_average = (
-                    (abs(old_quantity) * old_average + quantity * effective_price) / abs(new_quantity)
-                )
-                real_pnl -= fee
-            new_cash = float(account["cash"]) + quantity * effective_price - fee
-
         timestamp = timestamp or _utc_now()
         now = _utc_now()
-        filled_total = float(order["filled_quantity"]) + quantity
-        state = "filled" if filled_total >= float(order["quantity"]) - 1e-12 else "partially_filled"
         if idempotency_key is None:
             idempotency_key = f"{order_id}:{timestamp}:{quantity}:{fill_price}"
 
         with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            order_row = conn.execute(
+                "SELECT * FROM paper_orders WHERE id=?", (order_id,)
+            ).fetchone()
+            if order_row is None:
+                raise ValueError(f"unknown paper order: {order_id}")
+            order = dict(order_row)
+            if order["state"] not in {"pending", "partially_filled"}:
+                raise ValueError(f"cannot fill order in state {order['state']}")
+            remaining = float(order["quantity"]) - float(order["filled_quantity"])
+            if quantity > remaining + 1e-12:
+                raise ValueError("fill quantity exceeds remaining order quantity")
+
+            account_row = conn.execute(
+                "SELECT * FROM paper_accounts WHERE id=?", (order["account_id"],)
+            ).fetchone()
+            if account_row is None:
+                raise ValueError(f"unknown paper account: {order['account_id']}")
+            account = dict(account_row)
+            position_row = conn.execute(
+                "SELECT * FROM paper_positions WHERE account_id=? AND symbol=?",
+                (order["account_id"], order["symbol"]),
+            ).fetchone()
+            position = dict(position_row) if position_row else {
+                "quantity": 0.0,
+                "average_entry": 0.0,
+                "entry_fees": 0.0,
+                "realised_pnl": 0.0,
+            }
+            symbol = order["symbol"]
+            old_quantity = float(position["quantity"])
+            old_average = float(position["average_entry"])
+            old_entry_fees = float(position.get("entry_fees", 0.0))
+            real_pnl = float(position["realised_pnl"])
+
+            effective_price = fill_price + slippage if order["side"] == "buy" else fill_price - slippage
+            if effective_price <= 0 or not math.isfinite(effective_price):
+                raise ValueError("slippage produces an invalid fill price")
+            if order["side"] == "buy":
+                notional = quantity * effective_price
+                if notional + fee > float(account["cash"]) + 1e-12:
+                    raise ValueError("insufficient cash for paper fill")
+                if old_quantity < 0:
+                    covered = min(quantity, -old_quantity)
+                    allocated_entry_fees = old_entry_fees * covered / -old_quantity
+                    closing_fee = fee * covered / quantity
+                    real_pnl += (
+                        (old_average - effective_price) * covered
+                        - allocated_entry_fees - closing_fee
+                    )
+                    new_quantity = old_quantity + quantity
+                    if new_quantity > 0:
+                        new_average = effective_price
+                        new_entry_fees = fee - closing_fee
+                    elif new_quantity < 0:
+                        new_average = old_average
+                        new_entry_fees = old_entry_fees - allocated_entry_fees
+                    else:
+                        new_average = 0.0
+                        new_entry_fees = 0.0
+                else:
+                    new_quantity = old_quantity + quantity
+                    new_average = (
+                        (old_quantity * old_average + quantity * effective_price) / new_quantity
+                        if new_quantity > 0 else 0.0
+                    )
+                    new_entry_fees = old_entry_fees + fee
+                new_cash = float(account["cash"]) - notional - fee
+            else:
+                if account["long_only"] and quantity > old_quantity + 1e-12:
+                    raise ValueError("long-only paper account cannot sell an uncovered position")
+                if old_quantity > 0:
+                    sold = min(quantity, old_quantity)
+                    allocated_entry_fees = old_entry_fees * sold / old_quantity
+                    closing_fee = fee * sold / quantity
+                    real_pnl += (
+                        (effective_price - old_average) * sold
+                        - allocated_entry_fees - closing_fee
+                    )
+                    new_quantity = old_quantity - quantity
+                    if new_quantity < 0:
+                        new_average = effective_price
+                        new_entry_fees = fee - closing_fee
+                    elif new_quantity > 0:
+                        new_average = old_average
+                        new_entry_fees = old_entry_fees - allocated_entry_fees
+                    else:
+                        new_average = 0.0
+                        new_entry_fees = 0.0
+                elif old_quantity == 0:
+                    if account["long_only"]:
+                        raise ValueError("long-only paper account cannot open a short position")
+                    new_quantity = -quantity
+                    new_average = effective_price
+                    new_entry_fees = fee
+                else:
+                    new_quantity = old_quantity - quantity
+                    new_average = (
+                        (abs(old_quantity) * old_average + quantity * effective_price) / abs(new_quantity)
+                    )
+                    new_entry_fees = old_entry_fees + fee
+                new_cash = float(account["cash"]) + quantity * effective_price - fee
+
+            filled_total = float(order["filled_quantity"]) + quantity
+            state = "filled" if filled_total >= float(order["quantity"]) - 1e-12 else "partially_filled"
             try:
                 conn.execute(
                     """
@@ -452,7 +594,7 @@ class PaperTradingStore:
                     """,
                     (
                         order_id, order["account_id"], symbol, order["side"], quantity,
-                        fill_price, fee, slippage, timestamp, idempotency_key,
+                        effective_price, fee, slippage, timestamp, idempotency_key,
                     ),
                 )
             except sqlite3.IntegrityError as exc:
@@ -464,11 +606,13 @@ class PaperTradingStore:
             conn.execute(
                 """
                 INSERT INTO paper_positions
-                (account_id, symbol, quantity, average_entry, realised_pnl, unrealised_pnl, updated_at)
-                VALUES (?, ?, ?, ?, ?, 0, ?)
+                (account_id, symbol, quantity, average_entry, entry_fees, realised_pnl,
+                 unrealised_pnl, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?)
                 ON CONFLICT(account_id, symbol) DO UPDATE SET
                     quantity=excluded.quantity,
                     average_entry=excluded.average_entry,
+                    entry_fees=excluded.entry_fees,
                     realised_pnl=excluded.realised_pnl,
                     unrealised_pnl=excluded.unrealised_pnl,
                     updated_at=excluded.updated_at
@@ -478,12 +622,14 @@ class PaperTradingStore:
                     symbol,
                     new_quantity,
                     new_average,
+                    new_entry_fees,
                     real_pnl,
                     now,
                 ),
             )
             conn.execute(
-                "UPDATE paper_orders SET filled_quantity=?, state=?, updated_at=? WHERE id=?",
+                "UPDATE paper_orders SET filled_quantity=?, state=?, updated_at=? "
+                "WHERE id=? AND state IN ('pending', 'partially_filled')",
                 (filled_total, state, now, order_id),
             )
             conn.execute(
@@ -555,10 +701,16 @@ class PaperTradingStore:
     def snapshot(self, account_id, timestamp=None, prices=None):
         timestamp = timestamp or _utc_now()
         account = self.get_account(account_id)
-        positions = self.get_positions(account_id)
+        with self.connect() as conn:
+            position_rows = conn.execute(
+                "SELECT * FROM paper_positions WHERE account_id=?",
+                (account_id,),
+            ).fetchall()
+        all_positions = [dict(row) for row in position_rows]
+        positions = [position for position in all_positions if float(position["quantity"]) != 0]
         position_value = 0.0
         unrealised = 0.0
-        realised = 0.0
+        realised = sum(float(position["realised_pnl"]) for position in all_positions)
         prices = prices or {}
         for position in positions:
             symbol = position["symbol"]
@@ -568,8 +720,10 @@ class PaperTradingStore:
             else:
                 mark = float(position["average_entry"])
             position_value += quantity * mark
-            unrealised += quantity * (mark - float(position["average_entry"]))
-            realised += float(position["realised_pnl"])
+            unrealised += (
+                quantity * (mark - float(position["average_entry"]))
+                - float(position.get("entry_fees", 0.0))
+            )
         equity = float(account["cash"]) + position_value
         with self.connect() as conn:
             conn.execute(

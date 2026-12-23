@@ -37,7 +37,8 @@ class RiskAlertThresholds:
 
 
 def monitoring_metrics(equity, portfolio_returns, weights=None, asset_returns=None,
-                       cash_weight=None, periods_per_year=252):
+                       cash_weight=None, periods_per_year=252,
+                       minimum_acceptable_return=0.0):
     """Calculate descriptive portfolio monitoring metrics."""
     equity = pd.Series(equity, dtype=float).dropna()
     returns = pd.Series(portfolio_returns, dtype=float).dropna()
@@ -47,18 +48,29 @@ def monitoring_metrics(equity, portfolio_returns, weights=None, asset_returns=No
         raise ValueError("equity must be finite and positive")
     if not np.isfinite(returns.to_numpy()).all() or len(returns) == 0:
         raise ValueError("portfolio_returns must be non-empty and finite")
+    try:
+        periods_per_year = float(periods_per_year)
+        minimum_acceptable_return = float(minimum_acceptable_return)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("periods_per_year and minimum_acceptable_return must be numeric") from exc
     if not math.isfinite(periods_per_year) or periods_per_year <= 0:
         raise ValueError("periods_per_year must be finite and positive")
+    if not math.isfinite(minimum_acceptable_return):
+        raise ValueError("minimum_acceptable_return must be finite")
 
     wealth = equity / equity.iloc[0]
     dd = float((wealth.iloc[-1] / wealth.cummax().iloc[-1]) - 1)
     max_dd = float((wealth / wealth.cummax() - 1).min())
     annualized_vol = float(returns.std(ddof=1) * np.sqrt(periods_per_year)) if len(returns) > 1 else 0.0
     sharpe = float(sharpe_ratio(returns, 0.0))
-    positive = returns[returns > 0]
-    downside = returns[returns < 0]
-    downside_std = float(downside.std(ddof=1) * np.sqrt(periods_per_year)) if len(downside) > 1 else 0.0
-    sortino = float(returns.mean() * periods_per_year / downside_std) if downside_std > 0 else 0.0
+    excess_returns = returns - minimum_acceptable_return
+    downside_deviation = float(
+        np.sqrt(np.mean(np.minimum(excess_returns.to_numpy(), 0.0) ** 2))
+    )
+    sortino = (
+        float(excess_returns.mean() * np.sqrt(periods_per_year) / downside_deviation)
+        if len(returns) > 1 and downside_deviation > 0 else 0.0
+    )
 
     weight_metrics = {}
     if weights is not None:

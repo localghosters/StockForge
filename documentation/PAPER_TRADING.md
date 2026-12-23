@@ -102,6 +102,38 @@ positions, average entry price, realised and unrealised P&L, fees, slippage and 
 Short positions are not enabled by the default account and remain unsupported unless the
 account is explicitly configured otherwise by the Python API. No fill is a real market fill.
 
+The Python API can persist execution assumptions when creating an account:
+
+```python
+account_id = store.create_account(
+    "demo",
+    100_000,
+    execution_assumptions={
+        "cost_model": {
+            "commission_percent": 0.001,
+            "spread_bps": 5,
+            "slippage_bps": 5,
+        },
+        "liquidity": {
+            "max_participation": 0.1,
+            "require_volume": True,
+        },
+    },
+)
+store.process_pending_orders(
+    account_id,
+    {"AAA": {"price": 100.0, "volume": 5000}},
+    timestamp="2025-01-02T14:30:00Z",
+)
+```
+
+Prices can also be supplied as plain numeric marks when volume is not required. Explicit
+execution costs are applied once: spread/slippage/impact worsen the simulated fill price,
+while commission/fixed/minimum charges are recorded as fees. Liquidity limits can leave
+an order partially filled and pending with its remainder intact. Repeating processing for
+the same order and timestamp is idempotent; use a new timestamp to simulate a later bar.
+These assumptions are deterministic research inputs, not predictions of real fills.
+
 ## Practical points
 
 - **Rebalancing:** the backtests rebalance daily to the target weights. With a volatility target the weights drift by tiny amounts each day, so in practice you would trade only on meaningful changes. `LIVE_BAND` holds the last logged signal until the new one has moved by more than the band, and `rebalance` skips trades smaller than 0.5% of your capital. `LIVE_BAND` defaults to 0.05: on real data `bandstudy` showed it cuts trade days by about 80% with no measurable cost. Check it in paper trading rather than assuming it matches the backtests, and set it to 0 to turn it off.
