@@ -1,0 +1,315 @@
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from backtesting.execution import LiquidityConstraints
+from data.costs import CostComponent, MarketCostSchedule
+from data.evaluation import benchmark_definition
+from research.canonical_evaluation_examples import generate_example_reports
+from research.canonical_evaluation import (
+    EvaluationConfig,
+    evaluate_portfolio,
+    evaluate_strategy,
+    evaluate_walk_forward,
+    write_evaluation_report,
+)
+from research.validation import WalkForwardStrategyConfig
+
+
+def _prices():
+    index = pd.bdate_range("2024-01-02", periods=6)
+    return pd.DataFrame(
+        {
+            "open": [100, 100, 105, 110, 100, 100],
+            "high": [101, 102, 111, 111, 101, 101],
+            "low": [99, 99, 104, 99, 99, 99],
+            "close": [100, 100, 110, 110, 100, 101],
+            "volume": [10000] * 6,
+        },
+        index=index,
+    )
+
+
+def test_next_open_execution_and_close_fill_is_labeled_optimistic():
+    prices = _prices()
+    signal = pd.Series([1, 1, 1, 0, 0, 0], index=prices.index)
+    realistic = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=signal,
+        config=EvaluationConfig("United States", "USD"),
+    )
+    result = realistic["result"]
+    assert result["position"].tolist()[:5] == [0, 1, 1, 1, 0]
+    assert result["strategy_return"].iloc[1] == pytest.approx(0.0)
+    assert result["strategy_return"].iloc[2] == pytest.approx(0.10)
+    assert realistic["report"]["assumptions"]["fill_label"] == "next_available_open"
+
+    optimistic = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=signal,
+        config=EvaluationConfig("United States", "USD", fill="close"),
+    )
+    assert optimistic["report"]["assumptions"]["fill_label"] == "optimistic_close_fill"
+    assert "Close-fill evaluation is optimistic." in optimistic["report"]["warnings"]
+
+
+def test_effective_dated_market_fees_and_category_breakdown():
+    schedule = MarketCostSchedule(
+        market="India",
+        currency="INR",
+        source="offline test assumptions",
+        components=(
+            CostComponent("brokerage", "brokerage", 0.001, effective_from="2024-01-01"),
+            CostComponent("exchange", "exchange", 0.0001, effective_from="2024-01-01"),
+            CostComponent(
+                "gst", "tax", 0.18, basis="brokerage_and_exchange",
+                effective_from="2024-01-01",
+            ),
+            CostComponent(
+                "stamp_duty", "tax", 0.00015, applies_to="buy",
+                effective_from="2024-01-01",
+            ),
+            CostComponent(
+                "stt", "tax", 0.00025, applies_to="sell",
+                effective_from="2024-01-01",
+            ),
+            CostComponent(
+                "brokerage", "brokerage", 0.002, effective_from="2025-01-01",
+            ),
+        ),
+    )
+    buy = schedule.execution_model("2024-06-01", "buy")
+    sell = schedule.execution_model("2024-06-01", "sell")
+    later = schedule.execution_model("2025-06-01", "buy")
+    assert buy.commission_percent == pytest.approx(0.001 + 0.0001 + 0.18 * 0.0011 + 0.00015)
+    assert sell.commission_percent == pytest.approx(0.001 + 0.0001 + 0.18 * 0.0011 + 0.00025)
+    assert later.commission_percent > buy.commission_percent
+
+    prices = _prices()
+    report = evaluate_strategy(
+        prices,
+        market="India",
+        asset="RELIANCE.NS",
+        signal=pd.Series([1, 1, 1, 0, 0, 0], index=prices.index),
+        config=EvaluationConfig("India", "INR", fee_rate=0.0),
+        costs=schedule,
+    )["report"]
+    assert report["assumptions"]["transaction_cost_classification"] == "simulated_estimate"
+    assert report["assumptions"]["cost_schedule_source"] == "offline test assumptions"
+    assert report["cost_breakdown"]["brokerage"] > 0
+    assert report["cost_breakdown"]["stamp_duty"] > 0
+    assert report["cost_breakdown"]["stt"] > 0
+
+
+def test_us_cost_profile_applies_execution_assumptions_and_rejects_india_schedule():
+    prices = _prices()
+    signal = pd.Series([1, 1, 1, 0, 0, 0], index=prices.index)
+    us_schedule = MarketCostSchedule(
+        market="United States",
+        currency="USD",
+        source="offline US assumptions",
+        spread_bps=8,
+        slippage_bps=4,
+        components=(
+            CostComponent("commission", "brokerage", 0.0005),
+            CostComponent("regulatory", "regulatory", 0.00002),
+        ),
+    )
+    result = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=signal,
+        costs=us_schedule,
+    )
+    assert result["report"]["currency"] == "USD"
+    assert result["report"]["assumptions"]["cost_schedule_source"] == "offline US assumptions"
+    assert result["report"]["cost_breakdown"]["commission"] > 0
+    with pytest.raises(ValueError, match="market/currency"):
+        evaluate_strategy(
+            prices,
+            market="US",
+            asset="AAPL",
+            signal=signal,
+            costs=MarketCostSchedule("India", "INR"),
+        )
+
+
+def test_benchmark_requires_matched_observations_and_reports_relative_return():
+    prices = _prices()
+    signal = pd.Series([1, 1, 1, 0, 0, 0], index=prices.index)
+    evaluation = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=signal,
+        config=EvaluationConfig("United States", "USD"),
+        benchmark_prices=prices,
+        benchmark_name="S&P 500 fixture",
+    )
+    assert evaluation["report"]["benchmark"]["start"] == prices.index[0].isoformat()
+    assert evaluation["report"]["benchmark"]["end"] == prices.index[-1].isoformat()
+    assert evaluation["report"]["metrics"]["benchmark_relative_performance"] is not None
+    with pytest.raises(ValueError, match="matched-period"):
+        evaluate_strategy(
+            prices,
+            market="US",
+            asset="AAPL",
+            signal=signal,
+            benchmark_prices=prices.iloc[:-1],
+        )
+
+
+def test_metrics_are_explicit_when_undefined_and_report_is_reproducible(tmp_path):
+    prices = _prices()
+    signal = pd.Series(0.0, index=prices.index)
+    first = evaluate_strategy(
+        prices, market="US", asset="AAPL", signal=signal,
+        config=EvaluationConfig("United States", "USD"),
+    )
+    second = evaluate_strategy(
+        prices, market="US", asset="AAPL", signal=signal,
+        config=EvaluationConfig("United States", "USD"),
+    )
+    report = first["report"]
+    assert report["evaluation_id"] == second["report"]["evaluation_id"]
+    assert len(report["dataset_fingerprint"]) == 64
+    assert len(report["signal_fingerprint"]) == 64
+    assert report["metrics"]["sharpe_ratio"] is None
+    assert report["metrics"]["profit_factor"] is None
+    assert "sharpe_ratio" in report["metrics"]["undefined_metrics"]
+    path = write_evaluation_report(tmp_path / "report.json", report)
+    assert json.loads(path.read_text()) == report
+
+
+def test_portfolio_and_single_asset_strategy_share_execution_results():
+    prices = _prices()
+    signal = pd.Series([1, 1, 1, 0, 0, 0], index=prices.index, name="signal")
+    strategy = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=signal,
+        config=EvaluationConfig("United States", "USD"),
+    )
+    targets = pd.DataFrame({"AAPL": signal.shift(1).fillna(0)}, index=prices.index)
+    portfolio = evaluate_portfolio(
+        {"AAPL": prices},
+        targets,
+        market="US",
+    )
+    pd.testing.assert_series_equal(
+        strategy["result"]["strategy_return"].fillna(0).rename("portfolio_return"),
+        portfolio["daily"]["portfolio_return"],
+        check_exact=False,
+        check_freq=False,
+        atol=1e-10,
+        rtol=1e-10,
+    )
+
+
+def test_portfolio_liquidity_limits_and_currency_isolation():
+    prices = _prices()
+    targets = pd.DataFrame({"AAPL": [1.0] * len(prices)}, index=prices.index)
+    limited = evaluate_portfolio(
+        {"AAPL": prices},
+        targets,
+        market="US",
+        liquidity=LiquidityConstraints(max_participation=0.0001),
+    )
+    assert limited["daily"]["gross_exposure"].max() < 1.0
+    with pytest.raises(ValueError, match="market boundary"):
+        evaluate_portfolio(
+            {"AAPL": prices, "RELIANCE.NS": prices},
+            pd.DataFrame(
+                {"AAPL": 0.5, "RELIANCE.NS": 0.5}, index=prices.index
+            ),
+            market="US",
+        )
+
+
+def test_walk_forward_uses_prior_validation_and_retains_causal_warmup():
+    index = pd.bdate_range("2020-01-02", periods=80)
+    close = 100 + np.cumsum(np.sin(np.arange(80) / 3) + 0.1)
+    prices = pd.DataFrame(
+        {
+            "open": close,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": 1000,
+        },
+        index=index,
+    )
+    config = WalkForwardStrategyConfig(
+        train_size=30, validation_size=20, test_size=10, step_size=10
+    )
+    parameters = [
+        {"short_window": 2, "long_window": 5},
+        {"short_window": 3, "long_window": 8},
+    ]
+    first = evaluate_walk_forward(
+        prices,
+        market="US",
+        strategy="sma_crossover",
+        parameter_grid=parameters,
+        walk_forward_config=config,
+        asset="AAPL",
+        selection_metric="total_return",
+    )
+    altered = prices.copy()
+    altered.loc[first["folds"][0]["testing"]["start"]:, ["open", "high", "low", "close"]] *= 3
+    second = evaluate_walk_forward(
+        altered,
+        market="US",
+        strategy="sma_crossover",
+        parameter_grid=parameters,
+        walk_forward_config=config,
+        asset="AAPL",
+        selection_metric="total_return",
+    )
+    assert first["folds"][0]["parameters"] == second["folds"][0]["parameters"]
+    fold = first["folds"][0]
+    assert fold["training"]["end"] < fold["validation"]["start"]
+    assert fold["validation"]["end"] < fold["testing"]["start"]
+
+
+def test_benchmark_registry_includes_markets_and_marks_unavailable_sources():
+    assert benchmark_definition("India", "nifty50").symbol == "^NSEI"
+    assert benchmark_definition("India", "nifty500_tri").symbol is None
+    assert benchmark_definition("US", "sp500").symbol == "^GSPC"
+    assert benchmark_definition("US", "russell3000").symbol is None
+
+
+def test_cost_inputs_reject_non_finite_values_and_invalid_annualization():
+    with pytest.raises(ValueError, match="finite"):
+        CostComponent("bad", "tax", float("nan"))
+    with pytest.raises(ValueError, match="finite"):
+        MarketCostSchedule("India", "INR", spread_bps=float("inf"))
+    with pytest.raises(ValueError, match="positive integer"):
+        EvaluationConfig("India", "INR", periods_per_year=252.5)
+    with pytest.raises(ValueError, match="market/currency"):
+        evaluate_strategy(
+            _prices(),
+            market="India",
+            asset="RELIANCE.NS",
+            signal=pd.Series(0.0, index=_prices().index),
+            config=EvaluationConfig("India", "USD"),
+        )
+
+
+def test_offline_market_examples_are_deterministic(tmp_path):
+    first = generate_example_reports(tmp_path / "first")
+    second = generate_example_reports(tmp_path / "second")
+    assert [path.read_text() for path in first] == [path.read_text() for path in second]
+    for path in first:
+        report = json.loads(path.read_text())
+        assert report["data_classification"].startswith("synthetic")
+        assert report["market"] in {"India", "United States"}
+        assert len(report["dataset_fingerprint"]) == 64

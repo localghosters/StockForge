@@ -1,0 +1,152 @@
+{
+  "asset": "RELIANCE.NS",
+  "assumptions": {
+    "borrow_rate": 0.0,
+    "cash_rate": 0.0,
+    "cost_schedule_source": "synthetic example assumptions; not a current fee schedule",
+    "cost_schedule_type": "simulated_estimate",
+    "currency": "INR",
+    "execution": "next available open",
+    "fill": "next_open",
+    "fill_label": "next_available_open",
+    "liquidity": null,
+    "signal_information_cutoff": "daily close",
+    "transaction_cost_classification": "simulated_estimate"
+  },
+  "benchmark": {
+    "assumption": "matched sessions; same fill and configured cost assumptions",
+    "end": "2024-02-26T00:00:00",
+    "metrics": {
+      "annualized_volatility": 0.11561744955614897,
+      "average_exposure": 0.975,
+      "cagr": 0.05652123083301852,
+      "calmar_ratio": 1.4730137086603883,
+      "maximum_drawdown": -0.03837115058787943,
+      "observation_count": 40,
+      "profit_factor": null,
+      "sharpe_ratio": 0.5320973961344179,
+      "sortino_ratio": 0.7172132362310306,
+      "total_return": 0.008765440000820579,
+      "transaction_costs": 199.87964000000545,
+      "turnover": 1.0,
+      "undefined_metrics": [
+        "profit_factor"
+      ],
+      "win_rate": 1.0
+    },
+    "name": "^NSEI",
+    "start": "2024-01-02T00:00:00"
+  },
+  "cost_assumptions": {
+    "assumption_type": "simulated_estimate",
+    "components": [
+      {
+        "applies_to": "both",
+        "basis": "notional",
+        "category": "brokerage",
+        "effective_from": "1900-01-01",
+        "effective_to": null,
+        "name": "brokerage",
+        "rate": 0.001
+      },
+      {
+        "applies_to": "both",
+        "basis": "notional",
+        "category": "exchange",
+        "effective_from": "1900-01-01",
+        "effective_to": null,
+        "name": "exchange",
+        "rate": 0.0001
+      },
+      {
+        "applies_to": "both",
+        "basis": "brokerage_and_exchange",
+        "category": "tax",
+        "effective_from": "1900-01-01",
+        "effective_to": null,
+        "name": "gst",
+        "rate": 0.18
+      },
+      {
+        "applies_to": "sell",
+        "basis": "notional",
+        "category": "tax",
+        "effective_from": "1900-01-01",
+        "effective_to": null,
+        "name": "stt",
+        "rate": 0.00025
+      },
+      {
+        "applies_to": "buy",
+        "basis": "notional",
+        "category": "tax",
+        "effective_from": "1900-01-01",
+        "effective_to": null,
+        "name": "stamp_duty",
+        "rate": 0.00015
+      }
+    ],
+    "currency": "INR",
+    "impact_bps": 0.0,
+    "impact_power": 1.0,
+    "market": "India",
+    "slippage_bps": 3,
+    "source": "synthetic example assumptions; not a current fee schedule",
+    "spread_bps": 5
+  },
+  "cost_breakdown": {
+    "brokerage": 300.055,
+    "exchange": 30.0055,
+    "gst": 59.41089000000001,
+    "stamp_duty": 30.0165,
+    "stt": 24.986250000000002
+  },
+  "currency": "INR",
+  "data_classification": "synthetic deterministic example; not market data",
+  "dataset_fingerprint": "3c529b003f56334455b7d387c6239f03981921f103045367c3f35a497f993410",
+  "evaluation_config": {
+    "allow_short": false,
+    "borrow_rate": 0.0,
+    "cash_rate": 0.0,
+    "currency": "INR",
+    "fee_rate": 0.0,
+    "fill": "next_open",
+    "initial_capital": 100000,
+    "market": "India",
+    "periods_per_year": 252,
+    "risk_free_rate": 0.0
+  },
+  "evaluation_id": "3cbb47ce478cb0b8f0e4106873ae56d62490ae1b9fff0e7e4852a44cf44ab19b",
+  "evaluation_period": {
+    "end": "2024-02-26T00:00:00",
+    "observations": 40,
+    "start": "2024-01-02T00:00:00"
+  },
+  "market": "India",
+  "metrics": {
+    "annualized_volatility": 0.08912772346359749,
+    "average_exposure": 0.25,
+    "benchmark_relative_performance": -0.05576369439282869,
+    "borrow_costs": 0.0,
+    "cagr": -0.2616023843539913,
+    "calmar_ratio": -4.38966662383343,
+    "maximum_drawdown": -0.05959504599589338,
+    "observation_count": 40,
+    "profit_factor": 0.0,
+    "sharpe_ratio": -3.3567143685412324,
+    "sortino_ratio": -3.551006815111319,
+    "total_return": -0.04699825439200811,
+    "transaction_costs": 609.4741400000105,
+    "turnover": 3.0,
+    "undefined_metrics": [],
+    "win_rate": 0.0
+  },
+  "schema_version": "1",
+  "signal_fingerprint": "51b21bb210c2711fa0305ee9a1165ced8636dd7fb07664c2cc11a197534385ee",
+  "strategy": "caller_supplied_signal",
+  "strategy_parameters": {},
+  "warnings": [
+    "This example uses generated data and is not evidence about either market.",
+    "Historical evaluation is not evidence of future profitability."
+  ]
+}

@@ -20,8 +20,8 @@ import config
 from strategies import trend_filter, trend_breakout, mean_reversion, momentum
 from backtesting.pipeline import SWEEP_METRICS, SWEEP_PARAMS, run_pipeline, sweep_grid
 from backtesting.engine import run_backtest
+from backtesting.execution import ExecutionCostModel
 from portfolio.stops import ProfitActivatedStopConfig
-from portfolio.backtest import backtest_portfolio
 from portfolio.risk_controls import (
     DrawdownControl,
     HoldingPeriodControl,
@@ -34,7 +34,9 @@ from database.db import create_tables, save_prices, load_prices
 from live.rebalance import parse_holdings, plan_rebalance
 from live.signals_today import apply_live_band, build_signals, log_signals
 from live.track import run_tracker
-from research.portfolio import METHODS, prices_to_returns
+from research.portfolio import METHODS, evaluate_portfolio_prices
+from data.evaluation import evaluation_profile
+from data.markets import infer_market
 from research.predictive import (
     FeatureConfig,
     WalkForwardConfig,
@@ -86,7 +88,8 @@ def load_ticker(ticker, start, end):
 
 @st.cache_data(show_spinner=False)
 def run_one(ticker, eval_start, capital, fee, borrow, short,
-            adx_trend, adx_range, vol_cap, strategy_params, fill="close", strategy_name=None, cash_rate=0.0):
+            adx_trend, adx_range, vol_cap, strategy_params, fill="next_open",
+            strategy_name=None, cash_rate=0.0, spread_bps=0.0, slippage_bps=0.0):
     # regime.py reads config.X at call time, so these overrides take effect.
     config.ADX_TREND, config.ADX_RANGE, config.VOL_CAP = adx_trend, adx_range, vol_cap
     prices = load_ticker(ticker, config.START_DATE, config.END_DATE)
@@ -95,7 +98,12 @@ def run_one(ticker, eval_start, capital, fee, borrow, short,
     modules, override, gated = STRATEGY_CHOICES.get(strategy_name, (None, None, True))
     params = strategy_params if override is None else override
     return run_pipeline(prices, eval_start, capital, fee, borrow, short, params, fill, modules,
-                        cash_rate=cash_rate, gated=gated)
+                        cash_rate=cash_rate, gated=gated, asset=ticker,
+                        execution_cost=ExecutionCostModel(
+                            commission_percent=fee,
+                            spread_bps=spread_bps,
+                            slippage_bps=slippage_bps,
+                        ))
 
 
 def fmt(key, value):
@@ -184,6 +192,10 @@ with st.sidebar:
                     value=float(config.INITIAL_CAPITAL), step=1000.0)
     fee = field("Fee rate", "fee", st.number_input, 0.0, 0.05, float(config.FEE_RATE),
                 step=0.0005, format="%.4f")
+    spread_bps = field("Spread (basis points)", "spread_bps", st.number_input,
+                       0.0, 500.0, 0.0, step=1.0)
+    slippage_bps = field("Slippage (basis points)", "slippage_bps", st.number_input,
+                         0.0, 500.0, 0.0, step=1.0)
     short = inline("shorting", st.toggle, "Allow shorting", bool(config.ALLOW_SHORT))
     strategy_name = field("Strategy", "strategy", st.selectbox, list(STRATEGY_CHOICES))
     strategy_notes = {
@@ -202,7 +214,7 @@ with st.sidebar:
     }
     if strategy_name in strategy_notes:
         st.caption(strategy_notes[strategy_name])
-    fill_label = field("Fill model", "fill", st.selectbox, ["Close (optimistic)", "Next open (realistic)"])
+    fill_label = field("Fill model", "fill", st.selectbox, ["Next open (realistic)", "Close (optimistic)"])
     fill = "next_open" if fill_label.startswith("Next") else "close"
     cash_rate = field("Cash yield (annual)", "cash_yield", st.number_input, 0.0, 0.25,
                       float(config.CASH_RATE), step=0.005, format="%.3f")
@@ -234,7 +246,8 @@ if run:
         for t in tickers:
             try:
                 r = run_one(t, eval_start, capital, fee, borrow, short,
-                            adx_trend, adx_range, vol_cap, strategy_params, fill, strategy_name, cash_rate)
+                            adx_trend, adx_range, vol_cap, strategy_params, fill, strategy_name,
+                            cash_rate, spread_bps, slippage_bps)
                 if r is None:
                     st.warning(f"{t}: no data found, skipped.")
                 else:
@@ -403,6 +416,11 @@ with tab_portfolio:
                                  0.0, 1.0, 1.0, step=0.05, format="%.2f", container=q7)
     portfolio_cash_reserve = field("Minimum cash reserve", "portfolio_cash_reserve", st.number_input,
                                    0.0, 1.0, 0.0, step=0.05, format="%.2f", container=q8)
+    q9, q10 = st.columns(2)
+    portfolio_spread = field("Portfolio spread (basis points)", "portfolio_spread",
+                             st.number_input, 0.0, 500.0, 0.0, step=1.0, container=q9)
+    portfolio_slippage = field("Portfolio slippage (basis points)", "portfolio_slippage",
+                               st.number_input, 0.0, 500.0, 0.0, step=1.0, container=q10)
     risk_controls_enabled = inline(
         "risk_controls_enabled", st.checkbox, "Enable protective portfolio controls", value=False
     )
@@ -476,21 +494,31 @@ with tab_portfolio:
                     missing_prices = [ticker for ticker, frame in price_frames.items() if frame is None]
                     if missing_prices:
                         raise ValueError(f"No price history for: {', '.join(missing_prices)}")
-                    asset_returns = prices_to_returns(price_frames)
-                    result = backtest_portfolio(
-                        asset_returns,
+                    portfolio_market = infer_market(portfolio_tickers[0]).market
+                    profile = evaluation_profile(portfolio_market)
+                    benchmark_prices = load_ticker(
+                        profile.benchmark, config.START_DATE, config.END_DATE
+                    )
+                    result = evaluate_portfolio_prices(
+                        price_frames,
                         method=method_for_label[method_label],
                         lookback=portfolio_lookback,
                         min_observations=portfolio_min_obs,
                         rebalance=portfolio_frequency,
                         fee_rate=portfolio_fee,
                         cash_rate=portfolio_cash,
+                        costs=ExecutionCostModel(
+                            commission_percent=portfolio_fee,
+                            spread_bps=portfolio_spread,
+                            slippage_bps=portfolio_slippage,
+                        ),
+                        initial_capital=capital,
                         min_weight=portfolio_min_weight,
                         max_weight=portfolio_max_weight,
                         cash_reserve=portfolio_cash_reserve,
-                        risk_free_rate=portfolio_cash,
                         start=portfolio_start.isoformat(),
                         risk_controls=portfolio_risk_controls,
+                        benchmark_prices=benchmark_prices,
                     )
                     st.session_state["portfolio_research"] = result
             except ValueError as exc:

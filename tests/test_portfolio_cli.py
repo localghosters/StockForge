@@ -24,13 +24,16 @@ def test_stockforge_dispatches_portfolio_help():
 def test_portfolio_command_runs_without_network_and_exports_daily_series(monkeypatch, tmp_path):
     index = pd.bdate_range("2018-01-02", periods=320)
     rng = np.random.default_rng(7)
-    prices = {
-        ticker: pd.DataFrame(
-            {"close": 100 * np.exp(np.cumsum(rng.normal(0.0003, 0.01, len(index))))},
-            index=index,
-        )
-        for ticker in ("AAA", "BBB")
-    }
+    prices = {}
+    for ticker in ("AAA", "BBB"):
+        close = 100 * np.exp(np.cumsum(rng.normal(0.0003, 0.01, len(index))))
+        prices[ticker] = pd.DataFrame({
+            "open": close,
+            "high": close * 1.01,
+            "low": close * 0.99,
+            "close": close,
+            "volume": 10000,
+        }, index=index)
     monkeypatch.setattr(portfolio_cli, "create_tables", lambda: None)
     monkeypatch.setattr(portfolio_cli, "_get_prices", lambda ticker: prices[ticker])
     output_path = tmp_path / "portfolio.csv"

@@ -9,28 +9,77 @@ import secretshield
 import pandas as pd
 
 import config
-from backtesting.engine import run_backtest
+from data.evaluation import evaluation_profile
+from data.markets import infer_market
 from portfolio.metrics import max_drawdown, sharpe_ratio, summary, total_return
 from portfolio.diagnostics import (
     trade_log, action_log, trade_stats, regime_table,
     strategy_contribution, yearly_table,
 )
 from strategies.selector import build_signal
+from research.canonical_evaluation import EvaluationConfig, evaluate_strategy
 
 
 def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
-                 allow_short=False, strategy_params=None, fill="close",
-                 strategies=None, cash_rate=0.0, gated=True, profit_stop=None):
+                 allow_short=False, strategy_params=None, fill="next_open",
+                 strategies=None, cash_rate=0.0, gated=True, profit_stop=None,
+                 execution_cost=None, liquidity=None, market=None, asset="asset",
+                 benchmark_prices=None, benchmark_name=None):
     signals = build_signal(prices, strategies=strategies, allow_short=allow_short,
                            params=strategy_params, gated=gated)
-    signals = signals.loc[eval_start:]
-    result = run_backtest(signals, capital, fee, borrow, fill, cash_rate, profit_stop)
+    profile = evaluation_profile(
+        market or infer_market(asset).market
+    )
+    canonical = evaluate_strategy(
+        prices,
+        market=profile.market,
+        signal=signals["signal"],
+        asset=asset,
+        start=eval_start,
+        config=EvaluationConfig(
+            market=profile.market,
+            currency=profile.currency,
+            fill=fill,
+            initial_capital=capital,
+            fee_rate=fee,
+            cash_rate=cash_rate,
+            risk_free_rate=cash_rate,
+            borrow_rate=borrow,
+            allow_short=allow_short,
+        ),
+        costs=execution_cost,
+        liquidity=liquidity,
+        profit_stop=profit_stop,
+        benchmark_prices=benchmark_prices,
+        benchmark_name=benchmark_name,
+    )
+    result = canonical["result"]
+    extra_columns = [column for column in signals if column not in result.columns]
+    if extra_columns:
+        result[extra_columns] = signals.loc[result.index, extra_columns]
     trades = trade_log(result)
+    summary_metrics = summary(result, rf=cash_rate)
+    summary_metrics.update({
+        "cagr": canonical["report"]["metrics"]["cagr"],
+        "annualized_volatility": canonical["report"]["metrics"]["annualized_volatility"],
+        "sharpe_ratio": canonical["report"]["metrics"]["sharpe_ratio"],
+        "sortino_ratio": canonical["report"]["metrics"]["sortino_ratio"],
+        "calmar_ratio": canonical["report"]["metrics"]["calmar_ratio"],
+        "win_rate": canonical["report"]["metrics"]["win_rate"],
+        "profit_factor": canonical["report"]["metrics"]["profit_factor"],
+        "turnover": canonical["report"]["metrics"]["turnover"],
+        "average_exposure": canonical["report"]["metrics"]["average_exposure"],
+        "transaction_costs": canonical["report"]["metrics"]["transaction_costs"],
+        "benchmark_relative_performance": canonical["report"]["metrics"][
+            "benchmark_relative_performance"
+        ],
+        "canonical_report": canonical["report"],
+    })
     return {
         "result": result,
         "trades": trades,
         "actions": action_log(result),
-        "summary": summary(result, rf=cash_rate),
+        "summary": summary_metrics,
         "stats": trade_stats(trades, result, fee),
         "regimes": regime_table(result, fee),
         "contrib": strategy_contribution(result),

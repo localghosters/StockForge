@@ -65,10 +65,15 @@ def action_log(df):
 
 
 def trade_stats(trades, df, fee_rate):
+    fees_drag = (
+        df["execution_cost_fraction"].sum()
+        if "execution_cost_fraction" in df
+        else (df["trade"] * fee_rate).sum()
+    )
     out = {
         "trades": len(trades),
         "time_in_market": (df["position"] != 0).mean(),
-        "fees_drag": (df["trade"] * fee_rate).sum(),
+        "fees_drag": fees_drag,
         "borrow_drag": df["borrow"].sum() if "borrow" in df else 0.0,
         "profit_factor": None,
     }
@@ -88,7 +93,11 @@ def regime_table(df, fee_rate):
     tmp = df.assign(prev_regime=df["regime"].shift(1))
     tmp["ret"] = tmp["return"].fillna(0)
     tmp["strat"] = tmp["strategy_return"].fillna(0)
-    tmp["fees"] = tmp["trade"] * fee_rate
+    tmp["fees"] = (
+        tmp["execution_cost_fraction"]
+        if "execution_cost_fraction" in tmp
+        else tmp["trade"] * fee_rate
+    )
     g = tmp.groupby("prev_regime")
     return pd.DataFrame({
         "days": g.size(),

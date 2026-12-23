@@ -157,8 +157,9 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
         execution_cost_fraction = 0.0
         execution_record = None
         if execution_cost is not None and traded > 0:
-            fill_price = float(row["close"]) if fill == "close" else float(row["open"])
             side = "buy" if end_position > held else "sell"
+            cost_model = _execution_model_for(execution_cost, date, side)
+            fill_price = float(row["close"]) if fill == "close" else float(row["open"])
             volume = float(row["volume"]) if "volume" in out and pd.notna(row["volume"]) else None
             requested_quantity = traded * initial_capital / fill_price
             execution_record = simulate_order(
@@ -168,7 +169,7 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
                 reference_price=fill_price,
                 available_volume=volume,
                 liquidity=liquidity,
-                cost_model=execution_cost,
+                cost_model=cost_model,
                 signal_timestamp=dates[i - 1] if i > 0 else date,
                 order_timestamp=date,
             )
@@ -236,6 +237,13 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
     return out
 
 
+def _execution_model_for(execution_cost, date, side):
+    model = execution_cost(date, side) if callable(execution_cost) else execution_cost
+    if not isinstance(model, ExecutionCostModel):
+        raise ValueError("execution_cost must resolve to an ExecutionCostModel")
+    return model
+
+
 def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", cash_rate=0.0,
                  profit_stop=None, execution_cost=None, liquidity=None):
     """fill='close': trade at the close that produced the signal (optimistic).
@@ -249,8 +257,10 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
         raise ValueError("initial_capital must be positive")
     if fee_rate < 0 or borrow_rate < 0 or cash_rate < 0:
         raise ValueError("fee_rate, borrow_rate and cash_rate cannot be negative")
-    if execution_cost is not None and not isinstance(execution_cost, ExecutionCostModel):
-        raise ValueError("execution_cost must be ExecutionCostModel")
+    if execution_cost is not None and not (
+        isinstance(execution_cost, ExecutionCostModel) or callable(execution_cost)
+    ):
+        raise ValueError("execution_cost must be ExecutionCostModel or a date/side resolver")
     if execution_cost is not None and fee_rate != 0:
         raise ValueError("fee_rate must be zero when execution_cost is configured")
     if liquidity is not None and not isinstance(liquidity, LiquidityConstraints):
@@ -286,10 +296,14 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
         if not df["open"].map(_finite_positive).all():
             raise ValueError("open prices must be finite and positive")
     if profit_stop is not None:
-        return _run_backtest_with_stop(
+        result = _run_backtest_with_stop(
             df, initial_capital, fee_rate, borrow_rate, fill, cash_rate, profit_stop,
             execution_cost, liquidity
         )
+        result.attrs["fill_assumption"] = (
+            "optimistic_close_fill" if fill == "close" else "next_available_open"
+        )
+        return result
     df = df.copy()
     df["return"] = df["close"].pct_change()
     df["raw_position"] = df["signal"].shift(1).fillna(0)
@@ -409,6 +423,7 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
                 continue
             fill_price = float(row["open"]) if fill == "next_open" else float(row["close"])
             side = "buy" if requested_change > 0 else "sell"
+            cost_model = _execution_model_for(execution_cost, date, side)
             volume = float(row["volume"]) if "volume" in df and pd.notna(row["volume"]) else None
             requested_quantity = abs(requested_change) * initial_capital / fill_price
             record = simulate_order(
@@ -418,7 +433,7 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
                 reference_price=fill_price,
                 available_volume=volume,
                 liquidity=liquidity,
-                cost_model=execution_cost,
+                cost_model=cost_model,
                 signal_timestamp=df.index[i - 1] if i > 0 else date,
                 order_timestamp=date,
             )
@@ -460,4 +475,7 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
     if stop_events:
         for event in stop_events:
             df.loc[event["date"], "stop_event"] = event["event"]
+    df.attrs["fill_assumption"] = (
+        "optimistic_close_fill" if fill == "close" else "next_available_open"
+    )
     return df

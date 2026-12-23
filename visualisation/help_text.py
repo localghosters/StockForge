@@ -262,9 +262,22 @@ HELP = {
         "The cost charged on every change in position, as a fraction of the amount traded. "
         "0.001 means 0.1%. Moving from fully invested to flat pays it once; flipping from long to short "
         "pays it on both legs.",
-        "A rough allowance for commissions, spreads and slippage. Active rules trade often, so costs can "
-        "turn a good-looking result into a poor one.",
-        "It is a flat rate, not a model of your own broker or taxes. Try doubling it to see how fragile a result is.",
+        "A proportional transaction-fee assumption. Active rules trade often, so costs can turn a "
+        "good-looking result into a poor one.",
+        "It is not a model of your broker or taxes. Configure spread and slippage separately; try "
+        "doubling each assumption to stress the result.",
+    ),
+    "spread_bps": Help(
+        "Spread (basis points)",
+        "Adds half the configured spread against the trade on each side of the fill.",
+        "A larger spread makes simulated execution less favorable.",
+        "Zero by default. This is a simulated estimate, not a measured historical spread.",
+    ),
+    "slippage_bps": Help(
+        "Slippage (basis points)",
+        "Adds an adverse price adjustment on each simulated trade, separate from the fee rate.",
+        "A larger value reduces simulated results.",
+        "Zero by default; configure a market- and liquidity-appropriate estimate.",
     ),
     "shorting": Help(
         "Allow shorting",
@@ -632,6 +645,18 @@ HELP = {
         "The transaction fee charged at each rebalance, multiplied by the sum of absolute risky-weight changes.",
         "Makes frequent turnover reduce net portfolio returns.",
         "A flat fee does not model spreads, market impact, taxes or broker-specific charges.",
+    ),
+    "portfolio_spread": Help(
+        "Portfolio spread (basis points)",
+        "Adds half the configured spread against each portfolio fill.",
+        "A larger spread makes simulated execution less favorable.",
+        "Zero by default and treated as an assumption, not realized trading cost.",
+    ),
+    "portfolio_slippage": Help(
+        "Portfolio slippage (basis points)",
+        "Adds an adverse price adjustment to each portfolio fill.",
+        "A larger value reduces simulated portfolio results.",
+        "Zero by default; this does not model historical quote-level spreads or market impact.",
     ),
     "portfolio_cash": Help(
         "Annual cash yield",

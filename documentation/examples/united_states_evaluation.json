@@ -1,0 +1,124 @@
+{
+  "asset": "AAPL",
+  "assumptions": {
+    "borrow_rate": 0.0,
+    "cash_rate": 0.0,
+    "cost_schedule_source": "synthetic example assumptions; not a broker fee schedule",
+    "cost_schedule_type": "simulated_estimate",
+    "currency": "USD",
+    "execution": "next available open",
+    "fill": "next_open",
+    "fill_label": "next_available_open",
+    "liquidity": null,
+    "signal_information_cutoff": "daily close",
+    "transaction_cost_classification": "simulated_estimate"
+  },
+  "benchmark": {
+    "assumption": "matched sessions; same fill and configured cost assumptions",
+    "end": "2024-02-26T00:00:00",
+    "metrics": {
+      "annualized_volatility": 0.13764779298484717,
+      "average_exposure": 0.975,
+      "cagr": 0.5484090270117952,
+      "calmar_ratio": 9.459833585921396,
+      "maximum_drawdown": -0.057972375732694204,
+      "observation_count": 40,
+      "profit_factor": null,
+      "sharpe_ratio": 3.2461376001725712,
+      "sortino_ratio": 5.65607037943291,
+      "total_return": 0.07186622528541586,
+      "transaction_costs": 107.02860000000845,
+      "turnover": 1.0,
+      "undefined_metrics": [
+        "profit_factor"
+      ],
+      "win_rate": 1.0
+    },
+    "name": "^GSPC",
+    "start": "2024-01-02T00:00:00"
+  },
+  "cost_assumptions": {
+    "assumption_type": "simulated_estimate",
+    "components": [
+      {
+        "applies_to": "both",
+        "basis": "notional",
+        "category": "brokerage",
+        "effective_from": "1900-01-01",
+        "effective_to": null,
+        "name": "commission",
+        "rate": 0.0005
+      },
+      {
+        "applies_to": "both",
+        "basis": "notional",
+        "category": "regulatory",
+        "effective_from": "1900-01-01",
+        "effective_to": null,
+        "name": "regulatory_fee",
+        "rate": 2e-05
+      }
+    ],
+    "currency": "USD",
+    "impact_bps": 0.0,
+    "impact_power": 1.0,
+    "market": "United States",
+    "slippage_bps": 3,
+    "source": "synthetic example assumptions; not a broker fee schedule",
+    "spread_bps": 5
+  },
+  "cost_breakdown": {
+    "commission": 100.0,
+    "regulatory_fee": 4.0
+  },
+  "currency": "USD",
+  "data_classification": "synthetic deterministic example; not market data",
+  "dataset_fingerprint": "dbabb3ae7a9c5810ae9537037ad2f4ec2f4a04ed91cf850cef3eb89446c13301",
+  "evaluation_config": {
+    "allow_short": false,
+    "borrow_rate": 0.0,
+    "cash_rate": 0.0,
+    "currency": "USD",
+    "fee_rate": 0.0,
+    "fill": "next_open",
+    "initial_capital": 100000,
+    "market": "United States",
+    "periods_per_year": 252,
+    "risk_free_rate": 0.0
+  },
+  "evaluation_id": "c3b78398c74a68bce7d1f719339cbf10df3daf35c2befc1ea6dc972325013690",
+  "evaluation_period": {
+    "end": "2024-02-26T00:00:00",
+    "observations": 40,
+    "start": "2024-01-02T00:00:00"
+  },
+  "market": "United States",
+  "metrics": {
+    "annualized_volatility": 0.12848503563975786,
+    "average_exposure": 0.375,
+    "benchmark_relative_performance": -0.043275585248619075,
+    "borrow_costs": 0.0,
+    "cagr": 0.19434055233812098,
+    "calmar_ratio": 3.835985386926991,
+    "maximum_drawdown": -0.05066248505545201,
+    "observation_count": 40,
+    "profit_factor": null,
+    "sharpe_ratio": 1.44547532279352,
+    "sortino_ratio": 2.116155124970509,
+    "total_return": 0.02859064003679679,
+    "transaction_costs": 214.00000000001253,
+    "turnover": 2.0,
+    "undefined_metrics": [
+      "profit_factor"
+    ],
+    "win_rate": 1.0
+  },
+  "schema_version": "1",
+  "signal_fingerprint": "202fbb87a25f6007536babcbcea27a60d0e0e44872104a1aa3f3ed62330e3dd2",
+  "strategy": "caller_supplied_signal",
+  "strategy_parameters": {},
+  "warnings": [
+    "This example uses generated data and is not evidence about either market.",
+    "Historical evaluation is not evidence of future profitability."
+  ]
+}

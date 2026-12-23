@@ -71,6 +71,7 @@ def main(argv=None):
                 allow_short=False,
                 strategy_params=params,
                 gated=False,
+                asset=ticker,
             )
             summary = out["summary"]
             return {"sharpe": summary["sharpe"], "return": summary["total_return"],
@@ -86,6 +87,7 @@ def main(argv=None):
                 allow_short=False,
                 strategy_params={"trend_breakout": {"entry_window": 200, "exit_window": args.exit_window}},
                 gated=False,
+                asset=ticker,
             )
             return {"return": out["summary"]["total_return"], "sharpe": out["summary"]["sharpe"]}
 
@@ -102,7 +104,7 @@ def main(argv=None):
                              "exit_window": args.exit_window},
             data_period={"start": str(prices.index[0].date()), "end": str(prices.index[-1].date())},
             assets=[ticker],
-            execution_assumptions={"fill": "close", "liquidity": "not explicitly constrained"},
+            execution_assumptions={"fill": "next_open", "liquidity": "not explicitly constrained"},
             costs={"fee_rate": args.fee_rate},
             benchmark={"name": "fixed 200/exit breakout"},
             performance={"aggregate": validation["aggregate"]},
