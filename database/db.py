@@ -45,9 +45,21 @@ def create_tables():
                 checks_total    INTEGER
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS data_provenance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ticker TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                retrieval_timestamp TEXT NOT NULL,
+                requested_start TEXT,
+                requested_end TEXT,
+                frequency TEXT,
+                adjustment TEXT
+            )
+        """)
 
 
-def save_prices(ticker, df):
+def save_prices(ticker, df, provenance=None):
     rows = []
     for row in df.itertuples():
         volume = getattr(row, "volume", None)
@@ -61,6 +73,16 @@ def save_prices(ticker, df):
         conn.executemany(
             "INSERT OR REPLACE INTO prices VALUES (?, ?, ?, ?, ?, ?, ?)",
             rows,
+        )
+    if provenance is not None:
+        save_data_provenance(
+            ticker,
+            provider=provenance.get("provider", "yahoo"),
+            requested_start=provenance.get("requested_start"),
+            requested_end=provenance.get("requested_end"),
+            frequency=provenance.get("frequency", "daily"),
+            adjustment=provenance.get("adjustment", "auto_adjusted"),
+            retrieval_timestamp=provenance.get("retrieval_timestamp"),
         )
 
 
@@ -108,3 +130,44 @@ def load_scorecard_runs(limit=50):
     """
     with get_connection() as conn:
         return pd.read_sql_query(query, conn, params=[limit])
+
+
+def save_data_provenance(ticker, provider="yahoo", requested_start=None,
+                         requested_end=None, frequency="daily", adjustment="auto_adjusted",
+                         retrieval_timestamp=None):
+    """Persist cache provenance without duplicating price observations."""
+    retrieval_timestamp = retrieval_timestamp or pd.Timestamp.now(tz="UTC").isoformat()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO data_provenance
+            (ticker, provider, retrieval_timestamp, requested_start,
+             requested_end, frequency, adjustment)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(ticker).strip().upper(),
+                str(provider),
+                str(retrieval_timestamp),
+                None if requested_start is None else str(requested_start),
+                None if requested_end is None else str(requested_end),
+                str(frequency),
+                str(adjustment),
+            ),
+        )
+
+
+def load_data_provenance(ticker=None, limit=50):
+    query = """
+        SELECT ticker, provider, retrieval_timestamp, requested_start,
+               requested_end, frequency, adjustment
+        FROM data_provenance
+    """
+    params = []
+    if ticker:
+        query += " WHERE ticker = ?"
+        params.append(str(ticker).strip().upper())
+    query += " ORDER BY id DESC LIMIT ?"
+    params.append(limit)
+    with get_connection() as conn:
+        return pd.read_sql_query(query, conn, params=params)

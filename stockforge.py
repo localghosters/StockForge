@@ -38,6 +38,8 @@ MODULES = {
     "portfolio": ("research.portfolio", "construct and backtest multi-asset portfolios with costs and benchmarks"),
     "predict": ("research.predictive_cli", "chronological predictive-model training and walk-forward evaluation"),
     "risk": ("research.risk", "profit-activated stop and advanced risk research"),
+    "validate": ("research.validation_cli", "chronological strategy validation and reproducible JSON/Markdown reports"),
+    "paper": ("papertrading.cli", "persistent simulated paper accounts and orders"),
 }
 HELP = f"""StockForge {__version__}: research-backed trend-following signals, a paper tracker and a dashboard.
 
@@ -59,6 +61,8 @@ research
   portfolio    {MODULES['portfolio'][1]}
   predict      {MODULES['predict'][1]}
   risk         {MODULES['risk'][1]}
+  validate     {MODULES['validate'][1]}
+  paper        {MODULES['paper'][1]}
 
 setup
   doctor       check Python, packages, folders and (with --online) data access

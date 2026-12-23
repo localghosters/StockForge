@@ -122,6 +122,25 @@ a fill sequence.
 Stop controls are simulation features, not guarantees that loss is eliminated or that a result
 can be replicated. Stop parameters must be selected outside the reported test period.
 
+## Phase 3 validation and execution
+
+`research.validation` separates chronological strategy parameters, validation and test
+periods. Parameters are chosen only from validation data; test folds remain untouched
+until the final fold evaluation. Block-bootstrap confidence intervals preserve local
+time-series dependence only when the chosen block size is plausible, and the paired
+comparison is descriptive rather than a guaranteed significance test.
+
+`backtesting.execution` makes commission, fixed/percentage fees, spread, slippage and
+impact assumptions explicit. `LiquidityConstraints` can impose participation, volume,
+maximum-order and partial-fill limits. Volume is only available when the input data
+contains it; missing volume produces a rejection or a clearly disclosed unavailable
+assumption. Audit records distinguish requested quantity and price from simulated fill
+quantity and price, costs, rejection reason and remaining quantity.
+
+Persistent paper accounts use SQLite and retain account configuration, orders, fills,
+transactions and equity snapshots across restarts. Market/limit/stop simulation is
+paper-only. It does not model real exchange matching, broker routing or guaranteed fills.
+
 ## Additional reusable risk controls
 
 `portfolio.risk_controls` provides position and gross/net exposure limits, drawdown

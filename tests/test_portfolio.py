@@ -10,6 +10,7 @@ from portfolio.allocation import AllocationError, allocate_weights
 from portfolio.backtest import backtest_portfolio
 from portfolio.risk import analyze_portfolio, drawdown_series, risk_contributions
 from portfolio.risk_controls import (
+    ConcentrationControl,
     DrawdownControl,
     HoldingPeriodControl,
     LossLimitControl,
@@ -314,3 +315,48 @@ def test_risk_controls_reject_minimum_weight_conflict_with_dynamic_reduction():
                 "drawdown": DrawdownControl(),
             },
         )
+
+
+def test_concentration_control_in_backtest_uses_trailing_history():
+    index = pd.bdate_range("2024-01-01", periods=30)
+    returns = pd.DataFrame(
+        {"a": np.full(len(index), 0.001), "b": np.full(len(index), -0.001)},
+        index=index,
+    )
+    result = backtest_portfolio(
+        returns,
+        lookback=10,
+        min_observations=5,
+        rebalance="daily",
+        start=index[10],
+        risk_controls={
+            "concentration": ConcentrationControl(max_hhi=0.4),
+        },
+    )
+    assert "risk_events" in result
+    assert (result["risk_events"]["control"] == "concentration").any()
+    assert set(result["risk_events"]["reason"]) >= {"concentration_hhi"}
+
+
+def test_portfolio_fee_is_direct_deduction_hand_calculation():
+    index = pd.bdate_range("2024-01-01", periods=12)
+    returns = pd.DataFrame(
+        {
+            "a": [0.0] * 11 + [0.01],
+            "b": [0.0] * 11 + [0.02],
+        },
+        index=index,
+    )
+    result = backtest_portfolio(
+        returns,
+        lookback=10,
+        min_observations=10,
+        rebalance="daily",
+        fee_rate=0.01,
+        start=index[11],
+    )
+    first = result["daily"].iloc[0]
+    assert first["portfolio_gross_return"] == pytest.approx(0.015)
+    assert first["portfolio_turnover"] == pytest.approx(1.0)
+    assert first["portfolio_transaction_cost"] == pytest.approx(0.01)
+    assert first["portfolio_return"] == pytest.approx(0.005)

@@ -85,6 +85,8 @@ python stockforge.py rebalance --capital 1000000   # amounts and share counts fo
 python stockforge.py portfolio SPY QQQ TLT --method risk_parity --start 2023-01-01
 python stockforge.py predict SPY --target return --horizon 1 --train 252 --test 63
 python stockforge.py risk --activation 0.05 --method atr --trail 0.03
+python stockforge.py validate SPY --entry-windows 10,20,30 --train-size 252
+python stockforge.py paper create demo --cash 100000
 python stockforge.py dashboard    # the web app
 python stockforge.py help         # every command
 ```

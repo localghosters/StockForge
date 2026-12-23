@@ -282,11 +282,26 @@ def classification_metrics(actual, probabilities):
     balanced = float(np.mean(recalls)) if len(present_classes) == 2 else None
     log_loss = float(-np.mean(actual * np.log(probabilities) + (1 - actual) * np.log1p(-probabilities)))
     brier = float(np.mean((probabilities - actual) ** 2))
+    tn = int(np.sum((actual == 0) & (predicted == 0)))
+    fp = int(np.sum((actual == 0) & (predicted == 1)))
+    fn = int(np.sum((actual == 1) & (predicted == 0)))
+    tp = int(np.sum((actual == 1) & (predicted == 1)))
+    precision = float(tp / (tp + fp)) if tp + fp else None
+    recall = float(tp / (tp + fn)) if tp + fn else None
+    specificity = float(tn / (tn + fp)) if tn + fp else None
+    f1 = float(2 * precision * recall / (precision + recall)) if (
+        precision is not None and recall is not None and precision + recall > 0
+    ) else None
     return {
         "accuracy": accuracy,
         "balanced_accuracy": balanced,
         "log_loss": log_loss,
         "brier_score": brier,
+        "precision": precision,
+        "recall": recall,
+        "specificity": specificity,
+        "f1": f1,
+        "confusion_matrix": [[tn, fp], [fn, tp]],
     }
 
 
@@ -356,7 +371,12 @@ def walk_forward_evaluate(features, target, config, kind="return", model="ridge"
         })
     if not folds:
         raise ValueError("walk-forward configuration produced no test folds")
-    names = sorted({name for fold in folds for name, value in fold["metrics"].items() if value is not None})
+    names = sorted({
+        name
+        for fold in folds
+        for name, value in fold["metrics"].items()
+        if value is not None and isinstance(value, (int, float, np.integer, np.floating))
+    })
     aggregate = {
         name: float(np.mean([fold["metrics"][name] for fold in folds if fold["metrics"].get(name) is not None]))
         for name in names
