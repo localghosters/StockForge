@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from backtesting.engine import run_backtest
+from backtesting.execution import ExecutionCostModel, LiquidityConstraints
 from portfolio.stops import (
     ProfitActivatedStopConfig,
     ProfitActivatedStopState,
@@ -169,3 +170,50 @@ def test_ohlc_execution_requires_open_fill_and_long_positions():
     df["signal"] = [-1.0, -1.0, -1.0]
     with pytest.raises(ValueError, match="long positions only"):
         run_backtest(df, 1000, 0.0, fill="next_open", profit_stop=stop)
+
+
+def test_stop_partial_fill_turnover_and_fee_use_actual_position_change():
+    index = pd.bdate_range("2024-01-01", periods=4)
+    df = pd.DataFrame({
+        "open": [100, 100, 100, 100],
+        "high": [100, 100, 100, 100],
+        "low": [100, 100, 100, 100],
+        "close": [100, 100, 90, 90],
+        "volume": [1000, 1000, 10, 1000],
+        "signal": [1, 1, 1, 1],
+    }, index=index)
+    result = run_backtest(
+        df,
+        initial_capital=1000,
+        fee_rate=0.0,
+        profit_stop=ProfitActivatedStopConfig(
+            activation_threshold=0.0,
+            trail_percent=0.05,
+        ),
+        execution_cost=ExecutionCostModel(commission_percent=0.01),
+        liquidity=LiquidityConstraints(max_participation=0.5),
+    )
+    row = result.loc[index[2]]
+    audit = row["execution_audit"]
+    assert audit["requested_quantity"] == pytest.approx(1000 / 90)
+    assert audit["requested_notional"] == pytest.approx(1000.0)
+    assert audit["simulated_fill_quantity"] == pytest.approx(5.0)
+    assert audit["remaining_quantity"] == pytest.approx(1000 / 90 - 5)
+    assert audit["actual_executed_notional"] == pytest.approx(450.0)
+    assert row["trade"] == pytest.approx(0.45)
+    assert row["execution_cost_fraction"] == pytest.approx(0.0045)
+    assert row["strategy_return"] == pytest.approx(-0.55 * 0.1 - 0.0045)
+    assert row["equity"] == pytest.approx(1000 * (1 - 0.01) * (1 - 0.0595))
+
+
+def test_stop_execution_model_handles_bars_without_trades():
+    df = close_prices([100, 101, 102]).assign(signal=0.0)
+    result = run_backtest(
+        df,
+        initial_capital=1000,
+        fee_rate=0.0,
+        profit_stop=ProfitActivatedStopConfig(),
+        execution_cost=ExecutionCostModel(commission_fixed=1),
+    )
+    assert result["trade"].sum() == 0
+    assert result["execution_audit"].isna().all()

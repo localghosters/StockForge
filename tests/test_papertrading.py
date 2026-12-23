@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from papertrading.store import PaperTradingStore
@@ -68,6 +70,116 @@ def test_paper_order_lifecycle_limit_stop_cancel_and_duplicate_fill(tmp_path):
         store.cancel_order(cancelled)
 
 
+def test_pending_orders_use_persisted_execution_cost_and_liquidity_assumptions(tmp_path):
+    store = PaperTradingStore(tmp_path / "paper.db")
+    account_id = store.create_account(
+        "execution",
+        1000,
+        execution_assumptions={
+            "cost_model": {
+                "commission_fixed": 2,
+                "commission_percent": 0.01,
+                "spread_bps": 20,
+                "slippage_bps": 10,
+            },
+            "liquidity": {"max_participation": 0.5, "require_volume": True},
+        },
+    )
+    order_id = store.submit_order(account_id, "AAA", "buy", 10)
+
+    first = store.process_pending_orders(
+        account_id,
+        {"AAA": {"price": 10.0, "volume": 10}},
+        timestamp="2024-01-02T10:00:00Z",
+    )
+    order = store.get_order(order_id)
+    position = store.get_positions(account_id, "AAA")[0]
+    fill = store.list_fills(account_id)[0]
+    assert order["state"] == "partially_filled"
+    assert order["filled_quantity"] == pytest.approx(5)
+    assert position["average_entry"] == pytest.approx(10.02)
+    assert fill["fill_price"] == pytest.approx(10.02)
+    assert fill["fee"] == pytest.approx(2.501)
+    expected_cash = 1000 - 5 * 10.02 - 2.501
+    assert store.get_account(account_id)["cash"] == pytest.approx(expected_cash)
+
+    # Reprocessing the same market bar cannot consume the same volume twice.
+    store.process_pending_orders(
+        account_id,
+        {"AAA": {"price": 10.0, "volume": 10}},
+        timestamp="2024-01-02T10:00:00Z",
+    )
+    assert store.get_order(order_id)["filled_quantity"] == pytest.approx(5)
+    assert len(store.list_fills(account_id)) == 1
+
+    store.process_pending_orders(
+        account_id,
+        {"AAA": {"price": 10.0, "volume": 10}},
+        timestamp="2024-01-03T10:00:00Z",
+    )
+    assert store.get_order(order_id)["state"] == "filled"
+    assert store.get_order(order_id)["filled_quantity"] == pytest.approx(10)
+
+
+def test_pending_order_insufficient_cash_and_missing_volume_reject(tmp_path):
+    store = PaperTradingStore(tmp_path / "paper.db")
+    account_id = store.create_account(
+        "reject",
+        100,
+        execution_assumptions={
+            "cost_model": {},
+            "liquidity": {"max_participation": 0.5},
+        },
+    )
+    expensive = store.submit_order(account_id, "AAA", "buy", 20)
+    store.process_pending_orders(
+        account_id,
+        {"AAA": {"price": 10, "volume": 100}},
+        "2024-01-02",
+    )
+    assert store.get_order(expensive)["state"] == "rejected"
+    assert store.get_order(expensive)["reason"] == "insufficient_cash"
+
+    no_volume = store.submit_order(account_id, "BBB", "buy", 1)
+    store.process_pending_orders(account_id, {"BBB": {"price": 10}}, "2024-01-03")
+    assert store.get_order(no_volume)["state"] == "rejected"
+    assert store.get_order(no_volume)["reason"] == "volume_unavailable"
+
+
+def test_paper_orders_share_configured_symbol_liquidity_per_timestamp(tmp_path):
+    store = PaperTradingStore(tmp_path / "paper.db")
+    account_id = store.create_account(
+        "shared-liquidity",
+        10_000,
+        execution_assumptions={
+            "liquidity": {"max_participation": 0.5, "require_volume": True},
+        },
+    )
+    first = store.submit_order(account_id, "AAA", "buy", 7)
+    second = store.submit_order(account_id, "AAA", "buy", 7)
+    store.process_pending_orders(
+        account_id,
+        {"AAA": {"price": 10, "volume": 10}},
+        "2024-01-02T10:00:00Z",
+    )
+    assert store.get_order(first)["filled_quantity"] == pytest.approx(5)
+    assert store.get_order(second)["filled_quantity"] == pytest.approx(0)
+    assert store.get_order(second)["state"] == "pending"
+
+    store.process_pending_orders(
+        account_id,
+        {"AAA": {"price": 10, "volume": 10}},
+        "2024-01-03T10:00:00Z",
+    )
+    fills = store.list_fills(account_id)
+    latest_volume = sum(
+        fill["quantity"] for fill in fills if fill["timestamp"] == "2024-01-03T10:00:00Z"
+    )
+    assert latest_volume == pytest.approx(5)
+    assert store.get_order(first)["state"] == "filled"
+    assert store.get_order(second)["filled_quantity"] == pytest.approx(3)
+
+
 def test_paper_order_rejects_uncovered_sell_and_duplicate_fill(tmp_path):
     store = PaperTradingStore(tmp_path / "paper.db")
     account_id = store.create_account("validation", 1000)
@@ -109,6 +221,47 @@ def test_paper_short_account_can_open_and_cover_hand_calculation(tmp_path):
     assert snapshot["unrealised_pnl"] == pytest.approx(-50)
     assert snapshot["realised_pnl"] == pytest.approx(50)
     assert snapshot["equity"] == pytest.approx(1000)
+
+
+def test_paper_realised_pnl_includes_entry_and_exit_fees(tmp_path):
+    store = PaperTradingStore(tmp_path / "paper.db")
+    account_id = store.create_account("fees", 2000)
+    buy = store.submit_order(account_id, "AAA", "buy", 10)
+    store.fill_order(buy, 10, 100, fee=2, idempotency_key="fee-buy")
+    open_snapshot = store.snapshot(account_id, "2024-01-02", {"AAA": 100})
+    assert open_snapshot["unrealised_pnl"] == pytest.approx(-2)
+
+    sell = store.submit_order(account_id, "AAA", "sell", 10)
+    store.fill_order(sell, 10, 110, fee=3, idempotency_key="fee-sell")
+    closed = store.snapshot(account_id, "2024-01-03", {"AAA": 110})
+    position = store.get_positions(account_id, symbol="AAA")[0]
+    assert position["quantity"] == 0
+    assert position["entry_fees"] == 0
+    assert position["realised_pnl"] == pytest.approx(95)
+    assert closed["realised_pnl"] == pytest.approx(95)
+    assert closed["unrealised_pnl"] == pytest.approx(0)
+    assert closed["equity"] == pytest.approx(2095)
+
+
+def test_paper_store_migrates_existing_position_schema(tmp_path):
+    database = tmp_path / "legacy-paper.db"
+    with sqlite3.connect(database) as conn:
+        conn.execute("CREATE TABLE paper_schema (version INTEGER PRIMARY KEY)")
+        conn.execute("INSERT INTO paper_schema VALUES (1)")
+        conn.execute(
+            "CREATE TABLE paper_positions ("
+            "account_id INTEGER NOT NULL, symbol TEXT NOT NULL, quantity REAL NOT NULL, "
+            "average_entry REAL NOT NULL, realised_pnl REAL NOT NULL, "
+            "unrealised_pnl REAL NOT NULL, updated_at TEXT NOT NULL, "
+            "PRIMARY KEY (account_id, symbol))"
+        )
+
+    PaperTradingStore(database)
+    with sqlite3.connect(database) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(paper_positions)")}
+        version = conn.execute("SELECT version FROM paper_schema").fetchone()[0]
+    assert "entry_fees" in columns
+    assert version == 2
 
 
 def test_paper_cli_create_and_help(tmp_path, capsys):

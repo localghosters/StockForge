@@ -4,6 +4,13 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- Corrected single-trial Deflated Sharpe calculations and strict trial-count validation; labeled the fixed-size circular moving-block bootstrap accurately.
+- Reworked monitoring Sortino to use full-series downside deviation against an explicit minimum acceptable return.
+- Applied persisted paper execution costs and liquidity assumptions to fills, including partial fills, per-timestamp idempotence and atomic fill accounting.
+- Corrected backtest partial-fill turnover and execution audit notionals; separated adjusted fill-price effects from commission fees and rejected ambiguous legacy-fee combinations.
+
 ### Added
 
 - Phase 3 platform integration: chronological strategy validation and validation/test separation, block-bootstrap/paired-comparison/statistical helpers, parameter/cost/slippage robustness surfaces, JSON and Markdown research reports.

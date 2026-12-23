@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -42,6 +43,36 @@ def test_monitoring_metrics_hand_calculation_and_alerts():
     assert "concentration threshold exceeded" in descriptions
     assert "cash reserve below configured minimum" in descriptions
     assert "data is stale or unavailable" in descriptions
+
+
+@pytest.mark.parametrize(
+    ("returns", "mar", "expected"),
+    [
+        ([0.01, 0.02, 0.03], 0.0, 0.0),
+        ([-0.01, -0.02, -0.03], 0.0,
+         ((-0.01 - 0.02 - 0.03) / 3)
+         / np.sqrt((0.01**2 + 0.02**2 + 0.03**2) / 3) * np.sqrt(4)),
+        ([0.10, -0.10, 0.05, -0.05], 0.02,
+         ((0.10 - 0.10 + 0.05 - 0.05) / 4 - 0.02)
+         / np.sqrt((0.0**2 + 0.12**2 + 0.0**2 + 0.07**2) / 4) * np.sqrt(4)),
+        ([0.0, 0.0, 0.0], 0.0, 0.0),
+        ([0.01], 0.0, 0.0),
+    ],
+)
+def test_sortino_uses_full_series_downside_deviation(returns, mar, expected):
+    equity = pd.Series(np.cumprod([1 + value for value in returns]))
+    metrics = monitoring_metrics(
+        equity,
+        pd.Series(returns),
+        periods_per_year=4,
+        minimum_acceptable_return=mar,
+    )
+    assert metrics["sortino"] == pytest.approx(expected)
+
+
+def test_sortino_rejects_nonfinite_mar():
+    with pytest.raises(ValueError, match="minimum_acceptable_return"):
+        monitoring_metrics([100, 101], [0.01], minimum_acceptable_return=np.inf)
 
 
 def test_turnover_and_risk_contribution_are_independently_checkable():

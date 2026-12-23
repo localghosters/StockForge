@@ -106,6 +106,7 @@ def test_statistical_results_have_independent_hand_calculations():
     mean = float(returns.mean())
     std = float(returns.std(ddof=1))
     assert sharpe["observed"] == pytest.approx(mean / std)
+    assert sharpe["method"] == "circular-moving-block-bootstrap"
 
     drawdown = bootstrap_drawdown_distribution(
         returns,
@@ -114,6 +115,7 @@ def test_statistical_results_have_independent_hand_calculations():
         seed=3,
     )
     assert drawdown["observed"] == pytest.approx(-0.2)
+    assert drawdown["method"] == "circular-moving-block-bootstrap"
 
     paired = paired_strategy_comparison(
         [1.0, 2.0, 3.0],
@@ -123,10 +125,11 @@ def test_statistical_results_have_independent_hand_calculations():
         seed=3,
     )
     assert paired["observed_mean_difference"] == pytest.approx(1 + 1 / 3)
+    assert paired["method"] == "circular-moving-block-bootstrap"
 
 
 def test_deflated_sharpe_and_sensitivity_surfaces_are_valid():
-    returns = pd.Series(np.full(100, 0.001))
+    returns = pd.Series(np.tile([0.01, -0.005, 0.002, -0.001], 25))
     result = deflated_sharpe_ratio(1.0, returns, number_of_trials=20)
     assert 0 <= result["deflated_sharpe_probability"] <= 1
 
@@ -148,6 +151,54 @@ def test_deflated_sharpe_and_sensitivity_surfaces_are_valid():
     )
     assert slippage["rows"][1]["slippage_bps"] == pytest.approx(5)
     assert slippage["rows"][1]["net_return"] == pytest.approx(0.0995)
+
+
+def test_deflated_sharpe_single_trial_and_trial_count_validation():
+    returns = pd.Series([0.01, -0.02, 0.03, -0.01, 0.02, -0.005])
+    one = deflated_sharpe_ratio(0.0, returns, number_of_trials=1, periods_per_year=1)
+    assert one["expected_max_sharpe"] == pytest.approx(0.0)
+    assert one["deflated_sharpe_probability"] == pytest.approx(0.5)
+
+    two = deflated_sharpe_ratio(0.5, returns, number_of_trials=2, periods_per_year=1)
+    many = deflated_sharpe_ratio(0.5, returns, number_of_trials=20, periods_per_year=1)
+    assert two["expected_max_sharpe"] > one["expected_max_sharpe"]
+    assert many["expected_max_sharpe"] > two["expected_max_sharpe"]
+    assert many["deflated_sharpe_probability"] < two["deflated_sharpe_probability"]
+
+    for trials in (0, -1, 1.5, 2.0, True, "2", np.inf):
+        with pytest.raises(ValueError, match="number_of_trials"):
+            deflated_sharpe_ratio(0.5, returns, trials)
+
+
+def test_deflated_sharpe_extremes_and_nonfinite_inputs():
+    returns = pd.Series([0.01, -0.01, 0.02, -0.005, 0.005])
+    low = deflated_sharpe_ratio(-1e6, returns, 1)
+    high = deflated_sharpe_ratio(1e6, returns, 1)
+    assert low["deflated_sharpe_probability"] == 0.0
+    assert high["deflated_sharpe_probability"] == 1.0
+    boundary = deflated_sharpe_ratio(1.0, returns, 10**300)
+    assert np.isfinite(boundary["expected_max_sharpe"])
+    assert 0 <= boundary["deflated_sharpe_probability"] <= 1
+    with pytest.raises(ValueError, match="too large"):
+        deflated_sharpe_ratio(1.0, returns, 10**400)
+    for observed, series, trials, periods in (
+        (np.inf, returns, 2, 252),
+        (1.0, [0.1, np.nan, -0.1], 2, 252),
+        (1.0, returns, 2, np.inf),
+    ):
+        with pytest.raises(ValueError):
+            deflated_sharpe_ratio(observed, series, trials, periods)
+
+
+def test_block_bootstrap_is_labeled_circular_moving_blocks_and_handles_edges():
+    one = block_bootstrap([4.0], block_size=1, n_samples=3, seed=1)
+    np.testing.assert_array_equal(one, [[4.0], [4.0], [4.0]])
+    wrapped = block_bootstrap([1, 2, 3], block_size=4, n_samples=1, seed=0)
+    assert wrapped.shape == (1, 3)
+    assert set(wrapped.ravel()) <= {1, 2, 3}
+    for block_size, n_samples in ((0, 1), (-1, 1), (1.1, 1), (1, 0), (1, 1.2), (True, 1)):
+        with pytest.raises(ValueError):
+            block_bootstrap([1, 2], block_size, n_samples)
 
 
 def test_research_report_is_machine_readable_and_reproducible(tmp_path):

@@ -156,7 +156,7 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
         fee_cost = traded * fee_rate
         execution_cost_fraction = 0.0
         execution_record = None
-        if execution_cost is not None:
+        if execution_cost is not None and traded > 0:
             fill_price = float(row["close"]) if fill == "close" else float(row["open"])
             side = "buy" if end_position > held else "sell"
             volume = float(row["volume"]) if "volume" in out and pd.notna(row["volume"]) else None
@@ -172,6 +172,12 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
                 signal_timestamp=dates[i - 1] if i > 0 else date,
                 order_timestamp=date,
             )
+            execution_record["requested_notional"] = traded * initial_capital
+            execution_record["requested_position_change"] = traded
+            execution_record["actual_executed_notional"] = (
+                execution_record["simulated_fill_quantity"]
+                * float(execution_record["fill_price"] or 0.0)
+            )
             fill_fraction = (
                 float(execution_record["simulated_fill_quantity"]) / requested_quantity
                 if requested_quantity > 0 else 0.0
@@ -180,6 +186,7 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
             execution_record["execution_model"] = "close" if fill == "close" else "next_bar"
             execution_cost_fraction = float(execution_record["execution_cost"]) / initial_capital
             end_position = held + (end_position - held) * fill_fraction
+            traded = abs(end_position - held)
             if fill == "close":
                 gross_returns[-1] = end_position * (close / prior_close - 1)
             elif exit_reason == "overnight_gap":
@@ -244,6 +251,8 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
         raise ValueError("fee_rate, borrow_rate and cash_rate cannot be negative")
     if execution_cost is not None and not isinstance(execution_cost, ExecutionCostModel):
         raise ValueError("execution_cost must be ExecutionCostModel")
+    if execution_cost is not None and fee_rate != 0:
+        raise ValueError("fee_rate must be zero when execution_cost is configured")
     if liquidity is not None and not isinstance(liquidity, LiquidityConstraints):
         raise ValueError("liquidity must be LiquidityConstraints")
     if fill not in ("close", "next_open"):
@@ -388,16 +397,20 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
     execution_audit = []
     if execution_cost is not None:
         cost_fraction = np.zeros(len(df), dtype=float)
+        actual_positions = np.zeros(len(df), dtype=float)
+        actual_turnovers = np.zeros(len(df), dtype=float)
+        held = 0.0
         for i, (date, row) in enumerate(df.iterrows()):
-            traded = float(row["trade"])
-            if traded <= 0:
+            target = float(row["position"])
+            requested_change = target - held
+            if abs(requested_change) <= 1e-12:
                 execution_audit.append(None)
+                actual_positions[i] = held
                 continue
             fill_price = float(row["open"]) if fill == "next_open" else float(row["close"])
-            previous = float(df["position"].shift(1).iloc[i]) if i > 0 else 0.0
-            side = "buy" if float(row["position"]) > previous else "sell"
+            side = "buy" if requested_change > 0 else "sell"
             volume = float(row["volume"]) if "volume" in df and pd.notna(row["volume"]) else None
-            requested_quantity = traded * initial_capital / fill_price
+            requested_quantity = abs(requested_change) * initial_capital / fill_price
             record = simulate_order(
                 side=side,
                 order_type="market",
@@ -409,31 +422,27 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
                 signal_timestamp=df.index[i - 1] if i > 0 else date,
                 order_timestamp=date,
             )
+            record["requested_notional"] = abs(requested_change) * initial_capital
+            record["requested_position_change"] = abs(requested_change)
+            record["actual_executed_notional"] = (
+                record["simulated_fill_quantity"] * float(record["fill_price"] or 0.0)
+            )
             filled_fraction = (
                 float(record["simulated_fill_quantity"]) / requested_quantity
                 if requested_quantity > 0 else 0.0
             )
             record["fill_fraction"] = filled_fraction
-            record["requested_quantity"] = traded
-            record["fill_quantity_notional"] = record["simulated_fill_quantity"] * fill_price
             record["execution_model"] = "next_bar" if fill == "next_open" else "close"
             cost_fraction[i] = float(record["execution_cost"]) / initial_capital
             execution_audit.append(record)
+            held += requested_change * filled_fraction
+            actual_positions[i] = held
+            actual_turnovers[i] = abs(requested_change * filled_fraction)
+        df["position"] = actual_positions
+        df["trade"] = actual_turnovers
         df["execution_cost_fraction"] = cost_fraction
         df["execution_audit"] = execution_audit
-        actual_positions = np.zeros(len(df), dtype=float)
-        held = 0.0
-        for i in range(len(df)):
-            target = float(df["position"].iloc[i])
-            record = execution_audit[i]
-            if record is None:
-                actual_positions[i] = target
-            else:
-                fraction = float(record.get("fill_fraction", 1.0))
-                actual_positions[i] = held + (target - held) * fraction
-            held = actual_positions[i]
-        df["position"] = actual_positions
-        df["trade"] = df["position"].diff().abs().fillna(0)
+        df["borrow"] = (-df["position"]).clip(lower=0) * borrow_rate / 252
         df["cash"] = (1 - df["position"].abs()).clip(lower=0) * cash_rate / 252
         if fill == "next_open":
             prev = df["position"].shift(1).fillna(0)

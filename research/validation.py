@@ -171,7 +171,7 @@ def _aggregate_numeric_metrics(folds):
 
 
 def block_bootstrap(values, block_size=20, n_samples=1000, seed=42):
-    """Circular stationary block bootstrap; returns a (n_samples, n) array."""
+    """Circular moving-block bootstrap; returns a (n_samples, n) array."""
     array = np.asarray(values, dtype=float).reshape(-1)
     if len(array) == 0:
         raise ValueError("values must be non-empty")
@@ -234,7 +234,7 @@ def bootstrap_sharpe_ci(
         "ci": percentile_ci(sharpes, confidence),
         "block_size": int(block_size),
         "n_samples": int(n_samples),
-        "method": "stationary-circular-block-bootstrap",
+        "method": "circular-moving-block-bootstrap",
     }
 
 
@@ -245,7 +245,7 @@ def bootstrap_drawdown_distribution(
     confidence=0.95,
     seed=42,
 ):
-    """Bootstrap maximum drawdown on compounded equity; negative values denote loss."""
+    """Circular moving-block bootstrap of maximum compounded-equity drawdown."""
     series = pd.Series(returns, dtype=float).dropna()
     if len(series) < 2:
         raise ValueError("returns require at least two observations")
@@ -266,6 +266,7 @@ def bootstrap_drawdown_distribution(
         "worst": float(np.min(drawdowns)),
         "block_size": int(block_size),
         "n_samples": int(n_samples),
+        "method": "circular-moving-block-bootstrap",
     }
 
 
@@ -277,7 +278,7 @@ def paired_strategy_comparison(
     confidence=0.95,
     seed=42,
 ):
-    """Paired block-bootstrap A-minus-B return difference."""
+    """Paired circular moving-block bootstrap of the A-minus-B return difference."""
     a = pd.Series(strategy_a, dtype=float).dropna()
     b = pd.Series(strategy_b, dtype=float).dropna()
     common = pd.concat([a, b], axis=1, join="inner").dropna()
@@ -302,6 +303,7 @@ def paired_strategy_comparison(
         "two_sided_bootstrap_note": "Bootstrap proportion is descriptive, not a calibrated p-value.",
         "n_samples": int(n_samples),
         "block_size": int(block_size),
+        "method": "circular-moving-block-bootstrap",
     }
 
 
@@ -311,49 +313,76 @@ def deflated_sharpe_ratio(
     number_of_trials,
     periods_per_year=252,
 ):
-    """Approximate Deflated Sharpe Ratio using only declared normality assumptions.
+    """Estimate the probability an annualized Sharpe exceeds the trial-adjusted null.
 
-    The reference Sharpe is the expected maximum of ``number_of_trials`` candidates
-    from a standard normal. The denominator applies a Sharpe-standard-error
-    adjustment using observed skewness and excess kurtosis.
+    The expected maximum is approximated from standard-normal order statistics and
+    scaled by the annualized Sharpe standard error. Returns supply the sample
+    skewness and excess kurtosis used in the standard-error approximation. This
+    descriptive probability assumes independent, approximately normal trial errors;
+    it is not a calibrated p-value and does not correct data leakage or dependence.
     """
     returns = pd.Series(returns, dtype=float).dropna()
     if len(returns) < 3:
         raise ValueError("returns require at least three observations")
     if not np.isfinite(returns.to_numpy()).all():
         raise ValueError("returns must be finite")
-    if isinstance(number_of_trials, bool) or number_of_trials < 1:
+    if isinstance(number_of_trials, (bool, np.bool_)) or not isinstance(
+        number_of_trials, (int, np.integer)
+    ) or number_of_trials < 1:
         raise ValueError("number_of_trials must be a positive integer")
+    try:
+        observed_sharpe = float(observed_sharpe)
+        periods_per_year = float(periods_per_year)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("observed_sharpe and periods_per_year must be numeric") from exc
     if not np.isfinite(observed_sharpe):
         raise ValueError("observed_sharpe must be finite")
     if not np.isfinite(periods_per_year) or periods_per_year <= 0:
         raise ValueError("periods_per_year must be finite and positive")
     n = len(returns)
+    std = float(returns.std(ddof=1))
+    if not np.isfinite(std) or std <= 0:
+        raise ValueError("returns must have finite, nonzero variance")
     gamma = 0.5772156649015329
     m = int(number_of_trials)
-    # Use scipy's inverse normal CDF, which is an existing project dependency.
     from scipy.stats import norm
-    expected_max = (1 - gamma) * norm.ppf(1 - 1 / m) + gamma * norm.ppf(1 - 1 / (m * np.e))
-    std = float(returns.std(ddof=1))
-    mean = float(returns.mean())
-    annualized_sr = mean / std * np.sqrt(periods_per_year) if std > 0 else 0.0
-    skew = float(returns.skew()) if len(returns) > 2 else 0.0
-    kurtosis = float(returns.kurtosis()) if len(returns) > 3 else 0.0
-    standard_error = np.sqrt(max(
-        1e-12,
-        (1 - skew * annualized_sr / np.sqrt(periods_per_year)
-         + (kurtosis - 1) * annualized_sr ** 2 / (4 * periods_per_year)) / n,
-    ))
-    score = (annualized_sr - expected_max) / standard_error
+    if m == 1:
+        expected_max_standard_normal = 0.0
+    else:
+        if m > int(np.finfo(float).max):
+            raise ValueError("number_of_trials is too large for numerical evaluation")
+        tail_probability = 1.0 / float(m)
+        expected_max_standard_normal = (
+            (1 - gamma) * norm.isf(tail_probability)
+            + gamma * norm.isf(tail_probability / np.e)
+        )
+    daily_sharpe = float(returns.mean() / std)
+    skew = float(returns.skew())
+    excess_kurtosis = float(returns.kurtosis())
+    variance_factor = (
+        1 - skew * daily_sharpe
+        + (excess_kurtosis - 1) * daily_sharpe ** 2 / 4
+    )
+    if not np.isfinite(variance_factor) or variance_factor <= 0:
+        raise ValueError("returns do not yield a finite positive Sharpe variance estimate")
+    standard_error = float(np.sqrt(periods_per_year * variance_factor / n))
+    if not np.isfinite(standard_error) or standard_error <= 0:
+        raise ValueError("Sharpe standard error is not finite and positive")
+    expected_max = float(expected_max_standard_normal * standard_error)
+    with np.errstate(over="ignore", invalid="ignore"):
+        score = (observed_sharpe - expected_max) / standard_error
     probability = float(norm.cdf(score))
     return {
-        "observed_annualized_sharpe": annualized_sr,
-        "reported_sharpe": float(observed_sharpe),
+        "observed_annualized_sharpe": observed_sharpe,
         "number_of_trials": m,
         "expected_max_sharpe": float(expected_max),
         "sharpe_standard_error": float(standard_error),
         "deflated_sharpe_probability": probability,
-        "assumptions": "Approximate; assumes large-sample normal errors and accurate trial count.",
+        "assumptions": (
+            "Approximate probability that the observed annualized Sharpe exceeds the "
+            "trial-adjusted null; assumes independent, approximately normal trial errors "
+            "and an accurate trial count."
+        ),
     }
 
 

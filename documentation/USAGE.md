@@ -521,6 +521,27 @@ print(summary(res))
 
 Compute the signal on the **full** history and slice afterwards (as above), so the indicator is warmed up at the start of the scored period. The engine applies `signal.shift(1)` itself, so don't lag the signal manually.
 
+For explicit execution costs, pass an `ExecutionCostModel` and set the legacy `fee_rate`
+to zero. Spread, slippage and impact are reflected in the fill price; commission, fixed
+and minimum fees are accounted separately and each cost is applied once:
+
+```python
+from backtesting.execution import ExecutionCostModel, LiquidityConstraints
+
+res = run_backtest(
+    df,
+    initial_capital=100_000,
+    fee_rate=0.0,
+    fill="next_open",
+    execution_cost=ExecutionCostModel(commission_percent=0.001, spread_bps=5),
+    liquidity=LiquidityConstraints(max_participation=0.1),
+)
+```
+
+Nonzero `fee_rate` combined with `execution_cost` raises `ValueError` to avoid ambiguous
+legacy-fee behavior. Execution audit records report requested and filled quantities,
+requested and executed notionals, remaining quantity, and total simulated execution cost.
+
 ### Write your own strategy
 
 Create `strategies/my_strategy.py`:

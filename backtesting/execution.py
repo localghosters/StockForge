@@ -57,9 +57,13 @@ class ExecutionCostModel:
         slippage = float(self.slippage_bps) / 10000
         impact = float(self.impact_bps) / 10000 * participation ** float(self.impact_power)
         adjustment = half_spread + slippage + impact
-        return reference * (1 + adjustment if side == "buy" else 1 - adjustment)
+        fill = reference * (1 + adjustment if side == "buy" else 1 - adjustment)
+        if not math.isfinite(fill) or fill <= 0:
+            raise ValueError("execution assumptions produce an invalid fill price")
+        return fill
 
     def transaction_cost(self, filled_quantity, fill_price, participation=0.0):
+        """Return commission/fees only; adverse price effects are in the fill price."""
         quantity = float(filled_quantity)
         price = float(fill_price)
         if not math.isfinite(quantity) or quantity < 0:
@@ -68,14 +72,9 @@ class ExecutionCostModel:
             raise ValueError("fill_price must be finite and positive")
         notional = quantity * price
         commission = float(self.commission_fixed) + float(self.commission_percent) * notional
-        commission = max(commission, float(self.minimum_cost))
-        spread = notional * float(self.spread_bps) / 10000
-        slippage = notional * float(self.slippage_bps) / 10000
-        impact = (
-            notional * float(self.impact_bps) / 10000
-            * float(participation) ** float(self.impact_power)
-        )
-        return float(commission + spread + slippage + impact)
+        if quantity == 0:
+            return 0.0
+        return float(max(commission, float(self.minimum_cost)))
 
 
 @dataclass(frozen=True)
@@ -142,7 +141,12 @@ def simulate_order(
     rejection = None
     if available_volume is None:
         available_volume = volume
-    if liquidity.require_volume and (
+    needs_volume = (
+        liquidity.require_volume
+        or liquidity.max_participation < 1
+        or liquidity.min_volume > 0
+    )
+    if needs_volume and (
         available_volume is None or not math.isfinite(float(available_volume))
     ):
         rejection = "volume_unavailable"
@@ -168,13 +172,14 @@ def simulate_order(
                 fill_quantity = min(fill_quantity, capacity)
 
     if rejection is None:
+        normalized_limit = None
         if order_type == "limit":
-            limit = float(limit_price) if limit_price is not None else reference
-            if not math.isfinite(limit) or limit <= 0:
+            normalized_limit = float(limit_price) if limit_price is not None else reference
+            if not math.isfinite(normalized_limit) or normalized_limit <= 0:
                 rejection = "invalid_limit_price"
-            elif side == "buy" and reference > limit:
+            elif side == "buy" and reference > normalized_limit:
                 rejection = "limit_not_reached"
-            elif side == "sell" and reference < limit:
+            elif side == "sell" and reference < normalized_limit:
                 rejection = "limit_not_reached"
         elif order_type == "stop":
             stop = float(stop_price) if stop_price is not None else reference
@@ -198,12 +203,24 @@ def simulate_order(
         cost_model.fill_price(side, reference, participation)
         if fill_quantity > 0 else None
     )
-    cost = (
+    if fill_price is not None and order_type == "limit":
+        fill_price = (
+            min(fill_price, normalized_limit)
+            if side == "buy" else max(fill_price, normalized_limit)
+        )
+    commission_cost = (
         cost_model.transaction_cost(fill_quantity, fill_price, participation)
         if fill_quantity > 0 else 0.0
     )
+    price_impact_cost = (
+        fill_quantity * abs(float(fill_price) - reference)
+        if fill_quantity > 0 else 0.0
+    )
+    cost = commission_cost + price_impact_cost
     remaining = max(0.0, quantity - fill_quantity)
     state = "filled" if remaining <= 1e-12 else ("partially_filled" if fill_quantity > 0 else "rejected")
+    if state == "rejected" and rejection is None:
+        rejection = "no_liquidity"
     return {
         "signal_timestamp": signal_timestamp,
         "order_creation_timestamp": order_timestamp,
@@ -216,6 +233,8 @@ def simulate_order(
         "stop_price": stop_price,
         "simulated_fill_quantity": fill_quantity,
         "fill_price": fill_price,
+        "commission_cost": commission_cost,
+        "price_impact_cost": price_impact_cost,
         "execution_cost": cost,
         "rejected_quantity": remaining if rejection is not None else 0.0,
         "remaining_quantity": remaining,
