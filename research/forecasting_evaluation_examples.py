@@ -12,7 +12,7 @@ from research.forecasting_evaluation import (
 )
 
 
-def _synthetic_prices(seed: int, n: int = 360) -> pd.DataFrame:
+def _synthetic_prices(seed: int, n: int = 200) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     index = pd.bdate_range("2019-01-02", periods=n)
     close = 100 * np.exp(np.cumsum(rng.normal(0.0003, 0.012, n)))
@@ -35,13 +35,13 @@ def generate_forecasting_examples(output_directory: str | Path) -> list[Path]:
     """Write all-model, all-horizon fixtures explicitly labeled as synthetic."""
     output_directory = Path(output_directory)
     config = ForecastEvaluationConfig(
-        train_size=100,
-        test_size=20,
-        final_test_size=20,
+        train_size=40,
+        test_size=10,
+        final_test_size=10,
         seed=17,
         model_params={
-            "random_forest": {"n_estimators": 5, "max_depth": 3, "min_samples_leaf": 4},
-            "gradient_boosting": {"n_estimators": 5, "max_depth": 2, "min_samples_leaf": 4},
+            "random_forest": {"n_estimators": 2, "max_depth": 3, "min_samples_leaf": 4},
+            "gradient_boosting": {"n_estimators": 2, "max_depth": 2, "min_samples_leaf": 4},
         },
     )
     examples = (
