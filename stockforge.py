@@ -40,6 +40,7 @@ MODULES = {
     "risk": ("research.risk", "profit-activated stop and advanced risk research"),
     "validate": ("research.validation_cli", "chronological strategy validation and reproducible JSON/Markdown reports"),
     "paper": ("papertrading.cli", "persistent simulated paper accounts and orders"),
+    "optimise": ("optimisation.cli", "create, run, compare and export strategy optimisation experiments"),
 }
 HELP = f"""StockForge {__version__}: research-backed trend-following signals, a paper tracker and a dashboard.
 
@@ -63,6 +64,7 @@ research
   risk         {MODULES['risk'][1]}
   validate     {MODULES['validate'][1]}
   paper        {MODULES['paper'][1]}
+  optimise     {MODULES['optimise'][1]}  (subcommands: create, run, status, show, list, compare, export, reproduce)
 
 setup
   doctor       check Python, packages, folders and (with --online) data access

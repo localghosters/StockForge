@@ -205,6 +205,8 @@ The sidebar controls drive the research tabs (Overview to Parameter sweep). The 
 
 **Predictive and risk research:** choose a ticker, target, horizon and chronological fold sizes to run Ridge or direction walk-forward research. The tab retains fold-level and aggregate metrics and displays profit-activated stop configuration. Predictions and protective controls are research outputs only and are not applied to live orders.
 
+**Strategy research & optimisation:** create and run parameter experiments on the existing strategies. Choose a strategy, assets, search-space JSON, objectives JSON, algorithm (grid, random, bayesian or walk_forward), budget, seed and chronological split. The tab shows progress, selected parameters, separate validation and final-test metrics, all trials, a Pareto-front chart for two objectives, parameter/cost/slippage sensitivity, market-period and degradation tables, nested walk-forward folds and recent experiments. A JSON download exports the result. It creates research records only and places no orders.
+
 **Overview:** a summary table across all tickers, rebased equity curves, and a bar chart of strategy vs buy & hold total return.
 
 **Ticker detail:** pick one ticker.
@@ -338,6 +340,40 @@ common scored window. Volatility, drawdown, Sharpe, Sortino, Calmar, correlation
 contributions are historical estimates, not predictions. The maximum-Sharpe estimate uses the trailing arithmetic
 mean above the flat cash rate and refuses to optimize when no asset has positive estimated
 excess return. No method is an investment recommendation or guarantee.
+
+### Strategy research and optimisation (`python stockforge.py optimise`)
+
+`optimisation/` creates reproducible experiments over the existing strategies and backtest engine.
+
+```bash
+python stockforge.py optimise create --experiment-id my-exp --assets SPY \
+  --strategy sma_crossover --space '{"short_window":[10,20],"long_window":[50,100]}'
+
+python stockforge.py optimise run --experiment-id my-run --assets SPY \
+  --strategy sma_crossover \
+  --space '{"short_window":[10,20],"long_window":[50,100],"adx_min":[null,20.0],"min_gap_atr":[0,0.5],"use_rsi":[false],"use_macd":[false],"use_volume":[false]}' \
+  --constraints '[{"type":"less_than","left":"short_window","right":"long_window"}]' \
+  --objectives '[{"metric":"sharpe","direction":"max","weight":1.0},{"metric":"max_drawdown","direction":"max","weight":1.0}]' \
+  --algorithm bayesian --budget 8 --seed 42 --test-start 2023-01-01
+
+python stockforge.py optimise status my-run
+python stockforge.py optimise show my-run
+python stockforge.py optimise list
+python stockforge.py optimise compare my-run other-run --metric sharpe --source test_metrics
+python stockforge.py optimise export my-run --format markdown --output results/my-run.md
+python stockforge.py optimise reproduce my-run
+```
+
+Key options:
+
+- **Search space:** `{"param": [values]}` for choices, or `{"param": {"low": 5, "high": 50, "step": 5, "kind": "int"}}` for ranges. Strategies are the names in `strategies/registry.py`. Parameter names match each strategy's `signal()` function.
+- **Algorithms:** `grid` (all valid combinations must fit the budget), `random` (seeded sample), `bayesian` (small Gaussian-process expected-improvement surrogate using numpy/scipy) and `walk_forward` (nested outer folds inside the research period; candidate search is grid if it fits the budget, otherwise seeded random).
+- **Chronology:** the final test period is set by `--test-start` or `--test-fraction` (default 0.2). Validation folds are set by `--folds`, `--validation-size` and `--embargo`; `--rolling --train-size` switches from expanding history. The final test period is never used to select parameters.
+- **Objectives:** any of `sharpe`, `sortino`, `calmar`, `total_return`, `annual_return`, `max_drawdown`, `volatility`, `turnover`, `transaction_cost`, `exposure`, `concentration`, `robustness`. Add `minimum`/`maximum` for hard feasibility bounds. Weights form an explicit weighted sum of direction-signed raw metrics; Pareto fronts are computed separately.
+- **Offline input:** `--csv file.csv --asset NAME` reads a dated OHLCV file. Without `--csv`, prices come from the existing SQLite cache or `yfinance` through `data.fetch` and are cached with `save_prices`.
+- **Database:** `--db path` selects another SQLite file (default `config.DB_PATH`). Tables `research_experiments` and `research_trials` store metadata, metrics, folds, errors and trial status.
+
+`compare` refuses experiments with a different dataset fingerprint, asset set or final test period unless `--allow-mismatched` is given; mismatches are then printed. Validation and final-test metrics are always shown in separate columns or sections. `reproduce` reruns the stored configuration and compares selected parameters and metrics. Failed trials and failed experiments are recorded, not hidden.
 
 ### Lookback sensitivity
 
