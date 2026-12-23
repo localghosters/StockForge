@@ -706,6 +706,31 @@ HELP = {
         "Targets use only prior complete close-to-close returns. The model cannot separate overnight and intraday execution.",
     ),
 
+    "quality_ticker": Help(
+        "Data ticker",
+        "The market-data series to inspect for missing, duplicate, invalid and stale observations.",
+        "Use a provider-returned symbol and a period with enough history.",
+        "A data-quality report does not repair questionable financial observations.",
+    ),
+    "data_quality_check": Help(
+        "Inspect data quality",
+        "Runs the non-mutating validator against the selected downloaded price frame.",
+        "Review warnings before relying on the historical or backtest result.",
+        "Yahoo-adjusted prices and provider outages can affect interpretation.",
+    ),
+    "export_research_report": Help(
+        "Export research report",
+        "Writes the current historical assumptions and results to a reproducible JSON file.",
+        "Use it to keep strategy settings, costs, backtest output and limitations together.",
+        "This is a record of historical simulation, not a profitability claim.",
+    ),
+    "download_research_markdown": Help(
+        "Download Markdown report",
+        "Downloads a human-readable snapshot of the same research assumptions and results.",
+        "Markdown is convenient for sharing or archiving the report.",
+        "It does not add out-of-sample evidence or future forecasts.",
+    ),
+
     # ---------------------------------------------------------------- Scorecard
     "card_tab": Help(
         "Scorecard",

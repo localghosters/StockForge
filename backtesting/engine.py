@@ -4,6 +4,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from backtesting.execution import ExecutionCostModel, LiquidityConstraints, simulate_order
 from portfolio.stops import (
     ProfitActivatedStopConfig,
     ProfitActivatedStopState,
@@ -12,7 +13,8 @@ from portfolio.stops import (
 )
 
 
-def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, cash_rate, config):
+def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, cash_rate, config,
+                            execution_cost=None, liquidity=None):
     if not isinstance(config, ProfitActivatedStopConfig):
         raise ValueError("profit_stop must be a ProfitActivatedStopConfig")
     if config.execution == "ohlc":
@@ -40,6 +42,7 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
         raise ValueError("signals must be finite")
     positions, turnovers, gross_returns, cash_returns = [], [], [], []
     stop_levels, stop_exits, stop_exit_prices, stop_ambiguous, stop_event_labels = [], [], [], [], []
+    execution_cost_fractions, execution_audits = [], []
     stop_state = None
     stopped_until_flat = False
     held = 0.0
@@ -71,6 +74,8 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
             stop_exit_prices.append(np.nan)
             stop_ambiguous.append(False)
             stop_event_labels.append("")
+            execution_cost_fractions.append(0.0)
+            execution_audits.append(None)
             held = 0.0
             continue
 
@@ -149,6 +154,42 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
         if exit_reason == "overnight_gap" and fill == "next_open":
             gross_returns[-1] = held * overnight_return
         fee_cost = traded * fee_rate
+        execution_cost_fraction = 0.0
+        execution_record = None
+        if execution_cost is not None:
+            fill_price = float(row["close"]) if fill == "close" else float(row["open"])
+            side = "buy" if end_position > held else "sell"
+            volume = float(row["volume"]) if "volume" in out and pd.notna(row["volume"]) else None
+            requested_quantity = traded * initial_capital / fill_price
+            execution_record = simulate_order(
+                side=side,
+                order_type="market",
+                requested_quantity=requested_quantity,
+                reference_price=fill_price,
+                available_volume=volume,
+                liquidity=liquidity,
+                cost_model=execution_cost,
+                signal_timestamp=dates[i - 1] if i > 0 else date,
+                order_timestamp=date,
+            )
+            fill_fraction = (
+                float(execution_record["simulated_fill_quantity"]) / requested_quantity
+                if requested_quantity > 0 else 0.0
+            )
+            execution_record["fill_fraction"] = fill_fraction
+            execution_record["execution_model"] = "close" if fill == "close" else "next_bar"
+            execution_cost_fraction = float(execution_record["execution_cost"]) / initial_capital
+            end_position = held + (end_position - held) * fill_fraction
+            if fill == "close":
+                gross_returns[-1] = end_position * (close / prior_close - 1)
+            elif exit_reason == "overnight_gap":
+                gross_returns[-1] = held * overnight_return
+            else:
+                gross_returns[-1] = (
+                    (1 + held * overnight_return)
+                    * (1 + end_position * (close / float(row["open"]) - 1))
+                    - 1
+                )
         borrow_cost = 0.0
         cash_return = max(0.0, 1.0 - abs(end_position)) * cash_rate / 252
         cash_returns.append(cash_return)
@@ -159,6 +200,8 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
         stop_exit_prices.append(exit_price if exit_price is not None else np.nan)
         stop_ambiguous.append(any(event.get("event") == "ambiguous_bar" for event in events))
         stop_event_labels.append(";".join(event["event"] for event in events))
+        execution_cost_fractions.append(execution_cost_fraction)
+        execution_audits.append(execution_record)
         held = end_position
 
     out["raw_position"] = raw_positions
@@ -169,13 +212,17 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
     out["stop_exit"] = stop_exits
     out["stop_ambiguous"] = stop_ambiguous
     out["stop_event"] = stop_event_labels
+    out["execution_cost_fraction"] = execution_cost_fractions
+    out["execution_audit"] = execution_audits
     out["borrow"] = 0.0
     out["cash"] = cash_returns
+    cost_fraction = (
+        pd.Series(execution_cost_fractions, index=out.index)
+        if execution_cost is not None
+        else out["trade"] * fee_rate
+    )
     out["strategy_return"] = (
-        pd.Series(gross_returns, index=out.index)
-        - out["trade"] * fee_rate
-        - out["borrow"]
-        + out["cash"]
+        pd.Series(gross_returns, index=out.index) - cost_fraction - out["borrow"] + out["cash"]
     )
     out["equity"] = initial_capital * (1 + out["strategy_return"].fillna(0)).cumprod()
     out["buy_hold"] = initial_capital * (1 + out["return"].fillna(0)).cumprod()
@@ -183,7 +230,7 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
 
 
 def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", cash_rate=0.0,
-                 profit_stop=None):
+                 profit_stop=None, execution_cost=None, liquidity=None):
     """fill='close': trade at the close that produced the signal (optimistic).
     fill='next_open': trade at the next day's open (needs an 'open' column).
     cash_rate: annual yield on the uninvested part of the portfolio, i.e. 1 - |position|
@@ -195,6 +242,10 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
         raise ValueError("initial_capital must be positive")
     if fee_rate < 0 or borrow_rate < 0 or cash_rate < 0:
         raise ValueError("fee_rate, borrow_rate and cash_rate cannot be negative")
+    if execution_cost is not None and not isinstance(execution_cost, ExecutionCostModel):
+        raise ValueError("execution_cost must be ExecutionCostModel")
+    if liquidity is not None and not isinstance(liquidity, LiquidityConstraints):
+        raise ValueError("liquidity must be LiquidityConstraints")
     if fill not in ("close", "next_open"):
         raise ValueError(f"unknown fill model: {fill}")
     if fill == "next_open" and "open" not in df.columns:
@@ -227,7 +278,8 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
             raise ValueError("open prices must be finite and positive")
     if profit_stop is not None:
         return _run_backtest_with_stop(
-            df, initial_capital, fee_rate, borrow_rate, fill, cash_rate, profit_stop
+            df, initial_capital, fee_rate, borrow_rate, fill, cash_rate, profit_stop,
+            execution_cost, liquidity
         )
     df = df.copy()
     df["return"] = df["close"].pct_change()
@@ -333,7 +385,66 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
     else:
         raise ValueError(f"unknown fill model: {fill}")
     df["cash"] = (1 - df["position"].abs()).clip(lower=0) * cash_rate / 252
-    df["strategy_return"] = gross - df["trade"] * fee_rate - df["borrow"] + df["cash"]
+    execution_audit = []
+    if execution_cost is not None:
+        cost_fraction = np.zeros(len(df), dtype=float)
+        for i, (date, row) in enumerate(df.iterrows()):
+            traded = float(row["trade"])
+            if traded <= 0:
+                execution_audit.append(None)
+                continue
+            fill_price = float(row["open"]) if fill == "next_open" else float(row["close"])
+            previous = float(df["position"].shift(1).iloc[i]) if i > 0 else 0.0
+            side = "buy" if float(row["position"]) > previous else "sell"
+            volume = float(row["volume"]) if "volume" in df and pd.notna(row["volume"]) else None
+            requested_quantity = traded * initial_capital / fill_price
+            record = simulate_order(
+                side=side,
+                order_type="market",
+                requested_quantity=requested_quantity,
+                reference_price=fill_price,
+                available_volume=volume,
+                liquidity=liquidity,
+                cost_model=execution_cost,
+                signal_timestamp=df.index[i - 1] if i > 0 else date,
+                order_timestamp=date,
+            )
+            filled_fraction = (
+                float(record["simulated_fill_quantity"]) / requested_quantity
+                if requested_quantity > 0 else 0.0
+            )
+            record["fill_fraction"] = filled_fraction
+            record["requested_quantity"] = traded
+            record["fill_quantity_notional"] = record["simulated_fill_quantity"] * fill_price
+            record["execution_model"] = "next_bar" if fill == "next_open" else "close"
+            cost_fraction[i] = float(record["execution_cost"]) / initial_capital
+            execution_audit.append(record)
+        df["execution_cost_fraction"] = cost_fraction
+        df["execution_audit"] = execution_audit
+        actual_positions = np.zeros(len(df), dtype=float)
+        held = 0.0
+        for i in range(len(df)):
+            target = float(df["position"].iloc[i])
+            record = execution_audit[i]
+            if record is None:
+                actual_positions[i] = target
+            else:
+                fraction = float(record.get("fill_fraction", 1.0))
+                actual_positions[i] = held + (target - held) * fraction
+            held = actual_positions[i]
+        df["position"] = actual_positions
+        df["trade"] = df["position"].diff().abs().fillna(0)
+        df["cash"] = (1 - df["position"].abs()).clip(lower=0) * cash_rate / 252
+        if fill == "next_open":
+            prev = df["position"].shift(1).fillna(0)
+            overnight = df["open"] / df["close"].shift(1) - 1
+            intraday = df["close"] / df["open"] - 1
+            gross = (1 + prev * overnight) * (1 + df["position"] * intraday) - 1
+        else:
+            gross = df["position"] * df["return"]
+        df["strategy_return"] = gross - cost_fraction - df["borrow"] + df["cash"]
+    else:
+        df["strategy_return"] = gross - df["trade"] * fee_rate - df["borrow"] + df["cash"]
     df["equity"] = initial_capital * (1 + df["strategy_return"].fillna(0)).cumprod()
     df["buy_hold"] = initial_capital * (1 + df["return"].fillna(0)).cumprod()
     df["stop_event"] = ""

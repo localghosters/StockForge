@@ -63,7 +63,7 @@ def _period_key(value, frequency):
 
 
 def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_per_year,
-              initial_target=None, risk_controls=None, risk_history=None):
+              initial_target=None, risk_controls=None, risk_history=None, lookback=126):
     assets = list(returns.columns)
     weights = np.zeros(len(assets), dtype=float)
     rows, target_rows, rebalance_rows = [], [], []
@@ -231,7 +231,7 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
         cost_fraction = fee_rate * turnover
         if cost_fraction >= 1:
             raise ValueError("transaction costs exceed portfolio capital on a rebalance")
-        net_return = (1 + gross_return) * (1 - cost_fraction) - 1
+        net_return = gross_return - cost_fraction
         if not math.isfinite(net_return) or net_return <= -1:
             raise ValueError(f"portfolio equity became invalid on {date.date()}")
 
@@ -389,7 +389,7 @@ def backtest_portfolio(
 
     selected = _simulate(
         scored, target_for_date, rebalance, fee_rate, cash_rate, periods_per_year,
-        risk_controls=risk_controls, risk_history=complete,
+        risk_controls=risk_controls, risk_history=complete, lookback=lookback,
     )
     equal = _simulate(scored, equal_target, rebalance, fee_rate, cash_rate, periods_per_year)
 

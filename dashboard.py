@@ -44,6 +44,10 @@ from research.predictive import (
 from visualisation.help_ui import field, heading, inject_css, inline, metric, note
 from visualisation.scorecard_tab import render_scorecard_tab
 from stockforge import __version__
+from data.validate import data_quality_report
+from portfolio.monitoring import RiskAlertThresholds, generate_risk_alerts, monitoring_metrics
+from papertrading.store import PaperTradingStore
+from research.validation import make_research_report, export_research_report, render_research_report_markdown
 
 st.set_page_config(page_title="StockForge", page_icon="📈", layout="wide")
 inject_css()
@@ -235,9 +239,10 @@ if run:
 out = st.session_state.get("out", {})
 NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-tab_today, tab_paper, tab_portfolio, tab_predict, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
+tab_today, tab_paper, tab_portfolio, tab_predict, tab_market, tab_validation, tab_monitoring, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
     ["Today's signals", "Paper tracking", "Portfolio research", "Predictive & risk",
-     "Scorecard", "Overview", "Ticker detail", "Trades & export", "Parameter sweep"])
+     "Market data", "Validation & reports", "Monitoring", "Scorecard", "Overview",
+     "Ticker detail", "Trades & export", "Parameter sweep"])
 
 with tab_today:
     heading("Today's target weights", "today_tab")
@@ -684,6 +689,108 @@ with tab_predict:
             "The close mode uses close-based triggers; OHLC mode uses next-open entries, "
             "gap-open fills and explicit ambiguous-bar warnings. Costs are charged on entry and exit turnover."
         )
+
+with tab_market:
+    st.subheader("Market data quality and provenance")
+    quality_ticker = field("Data ticker", "quality_ticker", st.selectbox, tickers or ["SPY"], key="quality_ticker")
+    if inline("data_quality_check", st.button, "Inspect data quality", key="quality_check"):
+        try:
+            frame = load_ticker(quality_ticker, config.START_DATE, config.END_DATE)
+            if frame is None:
+                st.error(f"No usable data returned for {quality_ticker}.")
+            else:
+                report = data_quality_report(
+                    frame,
+                    ticker=quality_ticker,
+                    asof=str(frame.index[-1]),
+                    provider="Yahoo Finance via yfinance",
+                    requested_start=config.START_DATE,
+                    requested_end=config.END_DATE,
+                    adjusted="auto-adjusted",
+                )
+                st.json(report)
+                if report["warnings"]:
+                    for warning in report["warnings"]:
+                        st.warning(warning)
+                st.caption("Adjusted vs unadjusted assumptions must be checked against the provider.")
+        except Exception as exc:
+            st.error(f"Data quality check failed: {exc}")
+
+with tab_validation:
+    st.subheader("Validation and reproducible reports")
+    if not out:
+        st.info(NEED_RUN)
+    else:
+        validation_rows = []
+        for ticker, result in out.items():
+            validation_rows.append({
+                "ticker": ticker,
+                "total_return": result["summary"]["total_return"],
+                "sharpe": result["summary"]["sharpe"],
+                "max_drawdown": result["summary"]["max_drawdown"],
+            })
+        st.dataframe(pd.DataFrame(validation_rows), use_container_width=True)
+        st.caption("These are historical backtest summaries, not out-of-sample validation folds.")
+        if inline("export_research_report", st.button, "Export research report", key="export_research"):
+            report = make_research_report(
+                strategy_config={"name": strategy_name, "parameters": strategy_params},
+                data_period={"scored_from": eval_start},
+                assets=list(out),
+                execution_assumptions={"fill": fill},
+                costs={"fee_rate": fee, "cash_yield": cash_rate, "borrow_rate": borrow},
+                benchmark={"name": "buy & hold"},
+                performance={ticker: result["summary"] for ticker, result in out.items()},
+                risk={ticker: {
+                    "max_drawdown": result["summary"]["max_drawdown"],
+                    "sharpe": result["summary"]["sharpe"],
+                } for ticker, result in out.items()},
+                validation={"method": "historical backtest; run validate CLI for chronological folds"},
+                robustness={"method": "parameter sweep and cost sensitivity must be reviewed before promotion"},
+                warnings=["Positive historical results are not evidence of future profitability."],
+            )
+            json_path = export_research_report(report, "results/dashboard_research_report.json")
+            st.success(f"Exported {json_path}")
+            inline("download_research_markdown", st.download_button,
+                "Download Markdown report",
+                render_research_report_markdown(report),
+                file_name="stockforge_research_report.md",
+                mime="text/markdown",
+                key="download_research_markdown",
+            )
+
+with tab_monitoring:
+    st.subheader("Portfolio monitoring and risk alerts")
+    if not out:
+        st.info(NEED_RUN)
+    else:
+        all_alerts = []
+        for ticker, result in out.items():
+            frame = result["result"]
+            metrics = monitoring_metrics(
+                frame["equity"],
+                frame["strategy_return"],
+                weights=pd.Series({"exposure": frame["position"].abs().iloc[-1]}),
+                cash_weight=max(0.0, 1.0 - abs(float(frame["position"].iloc[-1]))),
+            )
+            all_alerts.extend(generate_risk_alerts(
+                metrics,
+                timestamp=str(frame.index[-1]),
+            ))
+        if all_alerts:
+            st.dataframe(pd.DataFrame(all_alerts), use_container_width=True)
+        else:
+            st.success("No configured risk alerts are active.")
+
+    try:
+        paper_store = PaperTradingStore()
+        accounts = paper_store.list_accounts()
+        if accounts:
+            st.subheader("Persistent paper accounts")
+            st.dataframe(pd.DataFrame(accounts), use_container_width=True)
+        else:
+            st.caption("No persistent paper accounts exist. Create one with `python stockforge.py paper create ...`.")
+    except Exception as exc:
+        st.warning(f"Paper account monitoring unavailable: {exc}")
 
 with tab_over:
     heading("Summary", "overview_summary")

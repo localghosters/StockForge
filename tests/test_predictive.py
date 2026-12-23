@@ -107,6 +107,16 @@ def test_logistic_fit_and_classification_metrics():
     assert metrics["brier_score"] >= 0
     one_class_metrics = classification_metrics(np.zeros(4), np.full(4, 0.1))
     assert one_class_metrics["balanced_accuracy"] is None
+    assert one_class_metrics["confusion_matrix"] == [[4, 0], [0, 0]]
+    perfect = classification_metrics(
+        np.array([0, 0, 1, 1]),
+        np.array([0.1, 0.2, 0.8, 0.9]),
+    )
+    assert perfect["precision"] == pytest.approx(1.0)
+    assert perfect["recall"] == pytest.approx(1.0)
+    assert perfect["specificity"] == pytest.approx(1.0)
+    assert perfect["f1"] == pytest.approx(1.0)
+    assert perfect["confusion_matrix"] == [[2, 0], [0, 2]]
     with pytest.raises(ValueError, match="binary labels"):
         classification_metrics(np.full(4, 2), np.full(4, 0.1))
 

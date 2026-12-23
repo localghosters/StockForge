@@ -82,6 +82,26 @@ Linux / macOS / WSL (cron, `crontab -e`):
 
 Check `python stockforge.py track` now and then, and glance at the `last_date` column to confirm the data was current. Automation only produces signals: it never places orders.
 
+## Persistent paper accounts
+
+The persistent paper-trading API and CLI do not connect to a broker:
+
+```bash
+python stockforge.py paper create demo --cash 100000
+python stockforge.py paper list
+python stockforge.py paper balance demo
+python stockforge.py paper order demo buy AAA 10 --type market
+python stockforge.py paper cancel 1
+python stockforge.py paper fills demo
+python stockforge.py paper equity demo
+```
+
+Accounts, orders, fills, transactions and snapshots are stored in `database/stockforge.db`.
+Market, limit and stop orders remain simulated. Supported accounting includes cash, long
+positions, average entry price, realised and unrealised P&L, fees, slippage and equity.
+Short positions are not enabled by the default account and remain unsupported unless the
+account is explicitly configured otherwise by the Python API. No fill is a real market fill.
+
 ## Practical points
 
 - **Rebalancing:** the backtests rebalance daily to the target weights. With a volatility target the weights drift by tiny amounts each day, so in practice you would trade only on meaningful changes. `LIVE_BAND` holds the last logged signal until the new one has moved by more than the band, and `rebalance` skips trades smaller than 0.5% of your capital. `LIVE_BAND` defaults to 0.05: on real data `bandstudy` showed it cuts trade days by about 80% with no measurable cost. Check it in paper trading rather than assuming it matches the backtests, and set it to 0 to turn it off.

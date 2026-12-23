@@ -6,6 +6,11 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Added
 
+- Phase 3 platform integration: chronological strategy validation and validation/test separation, block-bootstrap/paired-comparison/statistical helpers, parameter/cost/slippage robustness surfaces, JSON and Markdown research reports.
+- Deterministic execution-cost and liquidity primitives with partial fills, rejection/expiry states and execution audit records integrated into backtest results.
+- Persistent SQLite paper-trading accounts, positions, orders, fills, transactions and equity snapshots, plus `python stockforge.py paper` CLI commands.
+- Portfolio monitoring metrics and descriptive risk alerts, data-quality reports, cache provenance and a unified dashboard workflow with market, validation/report and monitoring tabs.
+
 - Predictive modelling foundation: historical-only lagged/rolling/ATR/volume feature generation, return/direction/volatility targets, chronological splitting, Ridge and Logistic baselines, walk-forward fold metrics and baseline-oriented limitations. Added `python stockforge.py predict` and a Predictive & risk dashboard section.
 - Profit-activated trailing-stop framework: configurable activation threshold, fixed/ATR/rolling-volatility distances, close-only and OHLC execution modes, gap and intrabar ambiguity handling, and stop events in the historical backtest engine.
 - Reusable advanced risk controls for position/exposure limits, drawdown reduction/reactivation, daily/weekly/monthly loss suspension, volatility targeting, concentration metrics and deterministic stress scenarios.
