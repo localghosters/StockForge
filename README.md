@@ -45,6 +45,7 @@ paper-trading signal generator.
 - **Predictive research:** `python stockforge.py predict` runs interpretable Ridge or directional Logistic walk-forward research with lagged return, rolling-volatility, momentum, ATR and volume features. Results are out-of-sample folds and simple baselines, not guaranteed forecasts.
 - **Advanced risk research:** `research/predictive.py`, `portfolio/stops.py` and `portfolio/risk_controls.py` provide chronological predictive primitives, profit-activated trailing-stop state, exposure/drawdown/loss/volatility controls and deterministic stress scenarios.
 - **Phase 3 research validation:** `python stockforge.py validate` runs chronological strategy folds, parameter/cost/slippage sensitivity, statistical uncertainty helpers and reproducible JSON/Markdown reports. It does not auto-promote winners.
+- **Advanced strategy research and optimisation:** `python stockforge.py optimise` creates, runs, inspects, compares, exports and reproduces experiments. It supports grid, seeded random, Gaussian-process Bayesian and nested walk-forward search over existing strategy parameters; separates research validation folds from a held-out final test period; supports weighted multi-objective scoring with hard constraints and Pareto fronts; reports parameter, cost, slippage, market-period and cross-asset sensitivity; and stores results and trial failures in SQLite. The dashboard has a **Strategy research & optimisation** tab.
 - Execution-cost reports apply spread, slippage and impact through adjusted fill prices, with commissions accounted separately; configured partial fills affect actual turnover. Bootstrap confidence intervals use circular moving blocks (not stationary resampling), and reported Sortino uses a zero MAR unless configured otherwise.
 - **Persistent paper trading:** `python stockforge.py paper` creates and inspects SQLite-backed paper accounts and orders. Fills are simulated; no broker or real-money execution is used.
 - **Execution simulation:** `backtesting.execution` provides commission, fixed/percentage fees, spread/slippage/market-impact assumptions, liquidity limits, partial/rejected fills and requested-versus-filled audit records.
@@ -122,6 +123,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 | Portfolio research | `python stockforge.py portfolio SPY QQQ TLT --method risk_parity --cash-reserve 0.10 --lookback 126 --rebalance monthly --start 2023-01-01` | Downloads/caches adjusted prices, estimates target weights from trailing data, charges turnover fees, and compares with rebalanced equal weight and buy & hold. Methods: `equal_weight`, `inverse_volatility`, `minimum_variance`, `maximum_sharpe`, `risk_parity`. |
 | Predictive research | `python stockforge.py predict SPY --target return --horizon 1 --train 252 --test 63` | Runs chronological walk-forward Ridge regression or direction-classification research and prints per-fold metrics. Historical output only; no live signal is generated. |
 | Validation and reports | `python stockforge.py validate SPY --entry-windows 10,20,30 --train-size 252 --validation-size 63 --test-size 63` | Runs chronological strategy validation and writes JSON/Markdown research reports. It requires sufficient history and never promotes a fold winner automatically. |
+| Strategy optimisation | `python stockforge.py optimise run --assets SPY --strategy sma_crossover --space '{"short_window":[10,20],"long_window":[50,100]}' --algorithm bayesian --budget 8 --seed 42` | Selects parameters on research validation folds only, then scores the untouched final test period once. Use `optimise create`, `status`, `show`, `list`, `compare`, `export` and `reproduce` for the rest of the workflow. Add `--csv file.csv --asset SYN` to run offline. No orders are placed. |
 | Persistent paper trading | `python stockforge.py paper create demo --cash 100000` | Creates a SQLite-backed paper account. Use `paper list`, `paper balance`, `paper order`, `paper cancel`, `paper fills` and `paper equity` to inspect it. |
 | Risk research | `python stockforge.py risk --activation 0.05 --method atr --trail 0.03` | Prints the configured profit-activated trailing-stop assumptions. It does not model intraday fills unless an OHLC simulation supplies the required bars. |
 | Strategy scorecard | `python stockforge.py scorecard [--strategy NAME] [--universe us_small|us_large|etf_assets] [--cash-rate R] [--start DATE]` | Grades a strategy on a US stock list with six pass or fail checks (out of sample, equal weight, next-open fills). `--strategy`: any name in `strategies/registry.py`, for example `regime_long`, `trend_filter`, `sma200` or `buy_and_hold`. `--universe`: `us_small` (25 stocks), `us_large` (about 90) or `config`. Downloads missing data on the first run. |
@@ -222,6 +224,9 @@ StockForge/
 │   └── scorecard.py             # six pass/fail checks and the report
 │
 ├── visualisation/plots.py       # matplotlib overview and detail charts (CLI)
+├── visualisation/optimisation_tab.py # dashboard strategy research and optimisation workspace
+├── optimisation/                # experiment engine: search spaces, objectives, chronology,
+│                                # algorithms, robustness, SQLite store, CLI
 ├── research/                    # study scripts (portfolio, robustness, scorecard, ...)
 ├── live/signals_today.py        # daily paper-trading signals
 ├── live/log.py                  # signal-log reading/writing
@@ -292,6 +297,20 @@ StockForge/
 | Sharpe with doubled costs | above 0 |
 
 Buy & hold Sharpe, worst fall and yearly return are printed next to the strategy for comparison but are not graded. New strategies are added with one function and two dictionary lines in `strategies/registry.py`.
+
+---
+
+## Strategy research and optimisation
+
+`optimisation/` adds a reusable experiment engine built on the existing strategies and `run_backtest` engine. It does not replace them.
+
+- **Experiment framework:** unique IDs, strategy and parameter definitions, assets, dates, execution settings, objectives, status, errors, warnings, dataset fingerprint, software versions and a reproducible configuration hash. `optimisation.experiment.ExperimentConfig` serialises to JSON and reloads.
+- **Chronology:** a final test period is reserved (explicit `test_start` or `test_fraction`). Parameter selection uses sequential validation windows earlier in the research period. Each fold's signals are built from prices truncated at the fold end. The final test period is evaluated once after selection. The nested walk-forward algorithm repeats selection on outer validation folds inside the research period and scores later outer test folds.
+- **Search:** grid, seeded random, Gaussian-process Bayesian expected improvement (numpy/scipy only) and walk-forward-aware optimisation. Constraints, search budgets, duplicate prevention, invalid-configuration rejection, failed-trial recording and optional patience-based early stopping are supported. Grid searches larger than the budget are rejected instead of silently truncated.
+- **Objectives:** Sharpe, Sortino, Calmar, total/annual return, maximum drawdown, volatility, turnover, transaction cost, exposure, concentration and worst-fold robustness. Weighted scores are transparent sums of direction-signed raw metrics; hard minimum/maximum bounds mark trials infeasible; Pareto fronts show trade-offs. Infeasible and failed trials stay visible.
+- **Robustness:** adjacent-parameter sensitivity on validation folds, transaction-cost and slippage sensitivity on the final test period, calendar-period comparisons, cross-asset consistency, validation-to-test degradation, block-bootstrap Sharpe uncertainty (reusing `research.validation`), parameter stability from nested folds and equal-weight portfolio context with correlation and risk contributions.
+- **Persistence:** `optimisation.store.ExperimentStore` stores experiment metadata, metrics, fold results, trials and errors in the existing SQLite database. Price history is not duplicated; experiments store asset names, periods and a dataset fingerprint. `compare` refuses different datasets or test periods unless mismatch is explicitly allowed.
+- **Limitations:** historical results are not forecasts. Selection can overfit validation windows. Bayesian search is a small deterministic surrogate. The portfolio context is equal-weight strategy returns, not a full optimiser. The single-asset concentration measure is mean squared position. Early stopping is a computational heuristic, not a statistical proof.
 
 ---
 

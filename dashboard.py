@@ -43,6 +43,7 @@ from research.predictive import (
 )
 from visualisation.help_ui import field, heading, inject_css, inline, metric, note
 from visualisation.scorecard_tab import render_scorecard_tab
+from visualisation.optimisation_tab import render_optimisation_tab
 from stockforge import __version__
 from data.validate import data_quality_report
 from portfolio.monitoring import RiskAlertThresholds, generate_risk_alerts, monitoring_metrics
@@ -239,10 +240,10 @@ if run:
 out = st.session_state.get("out", {})
 NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-tab_today, tab_paper, tab_portfolio, tab_predict, tab_market, tab_validation, tab_monitoring, tab_card, tab_over, tab_detail, tab_trades, tab_sweep = st.tabs(
+tab_today, tab_paper, tab_portfolio, tab_predict, tab_market, tab_validation, tab_monitoring, tab_card, tab_over, tab_detail, tab_trades, tab_sweep, tab_optimise = st.tabs(
     ["Today's signals", "Paper tracking", "Portfolio research", "Predictive & risk",
      "Market data", "Validation & reports", "Monitoring", "Scorecard", "Overview",
-     "Ticker detail", "Trades & export", "Parameter sweep"])
+     "Ticker detail", "Trades & export", "Parameter sweep", "Strategy research & optimisation"])
 
 with tab_today:
     heading("Today's target weights", "today_tab")
@@ -919,3 +920,6 @@ with tab_sweep:
 
 with tab_card:
     render_scorecard_tab(eval_start, fee, borrow, adx_trend, adx_range, vol_cap, cash_rate)
+
+with tab_optimise:
+    render_optimisation_tab(tickers, eval_start, capital, fee, borrow, short, cash_rate, fill, load_ticker)

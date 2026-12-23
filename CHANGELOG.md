@@ -4,6 +4,10 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+### Added
+
+- Advanced strategy research and optimisation engine (`optimisation/`): reusable experiment framework with unique IDs, status/progress, error and warning tracking, dataset fingerprints and reproducible JSON configurations; chronological research validation folds separated from a held-out final test period; grid, seeded random, Gaussian-process Bayesian and nested walk-forward search with parameter constraints, search budgets, duplicate prevention, invalid-configuration rejection and patience-based early stopping; weighted multi-objective evaluation with hard feasibility bounds and Pareto-front analysis; parameter, transaction-cost, slippage, market-period, cross-asset, fold-consistency and validation-to-test degradation analysis reusing existing backtesting and bootstrap helpers; equal-weight portfolio context; SQLite experiment/trial persistence with compatible-only comparison; `python stockforge.py optimise` (`create`, `run`, `status`, `show`, `list`, `compare`, `export`, `reproduce`) and a **Strategy research & optimisation** dashboard tab. Research only: no orders or automatic promotion.
+
 ### Fixed
 
 - Corrected single-trial Deflated Sharpe calculations and strict trial-count validation; labeled the fixed-size circular moving-block bootstrap accurately.
