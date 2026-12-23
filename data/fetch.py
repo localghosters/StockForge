@@ -4,15 +4,41 @@ import pandas as pd
 import yfinance as yf
 
 from data.validate import validate_prices
+from data.providers import (
+    MarketDataProvider,
+    YahooFinanceProvider,
+    DataProviderError,
+)
 
 
-def download_prices(ticker, start, end=None):
+def download_prices(ticker, start, end=None, provider=None):
+    """Download and validate daily OHLCV through a provider abstraction."""
     ticker = str(ticker).strip().upper()
     if not ticker:
         return pd.DataFrame()
+    provider = provider or YahooFinanceProvider()
+    if not isinstance(provider, MarketDataProvider):
+        raise ValueError("provider must implement MarketDataProvider")
     try:
-        df = yf.download(ticker, start=start, end=end,
-                         auto_adjust=True, progress=False)
+        response = provider.fetch_daily(ticker, start=start, end=end)
+        df = response.frame
+        for msg in response.metadata.get("validation_issues", []):
+            print(f"[data] {ticker}: {msg}")
+        required = {"open", "high", "low", "close", "volume"}
+        if not isinstance(df, pd.DataFrame) or not required.issubset(df.columns):
+            raise DataProviderError(
+                f"{ticker}: incomplete response; missing "
+                f"{', '.join(sorted(required.difference(df.columns if isinstance(df, pd.DataFrame) else set())))}"
+            )
+        df, issues = validate_prices(
+            df.loc[:, ["open", "high", "low", "close", "volume"]].copy(),
+            ticker,
+        )
+        for msg in issues:
+            print(f"[data] {ticker}: {msg}")
+    except DataProviderError as exc:
+        print(f"[data] {ticker}: download failed: {exc}")
+        return pd.DataFrame()
     except Exception as exc:
         print(f"[data] {ticker}: download failed: {exc}")
         return pd.DataFrame()

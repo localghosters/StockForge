@@ -57,6 +57,35 @@ def create_tables():
                 adjustment TEXT
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS market_prices (
+                market TEXT NOT NULL,
+                exchange TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                ticker TEXT NOT NULL,
+                date TEXT NOT NULL,
+                open REAL,
+                high REAL,
+                low REAL,
+                close REAL,
+                volume INTEGER,
+                PRIMARY KEY (market, exchange, ticker, date)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS dataset_manifests (
+                dataset_id TEXT PRIMARY KEY,
+                market TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                exchange TEXT NOT NULL,
+                ticker TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                fingerprint_sha256 TEXT NOT NULL,
+                data_sha256 TEXT NOT NULL,
+                manifest_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
 
 
 def save_prices(ticker, df, provenance=None):
@@ -102,6 +131,91 @@ def load_prices(ticker, start=None):
             query, conn, params=params,
             parse_dates=["date"], index_col="date",
         )
+
+
+def save_market_prices(market, exchange, currency, ticker, df):
+    """Save independently identifiable daily observations for a market."""
+    rows = []
+    for row in df.itertuples():
+        volume = getattr(row, "volume", None)
+        try:
+            volume = int(volume) if pd.notna(volume) and math.isfinite(float(volume)) else None
+        except (TypeError, ValueError, OverflowError):
+            volume = None
+        rows.append((
+            str(market), str(exchange).upper(), str(currency).upper(), str(ticker).upper(),
+            row.Index.strftime("%Y-%m-%d"), row.open, row.high, row.low, row.close, volume,
+        ))
+    with get_connection() as conn:
+        conn.executemany(
+            """
+            INSERT OR REPLACE INTO market_prices
+            (market, exchange, currency, ticker, date, open, high, low, close, volume)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+
+
+def load_market_prices(market, exchange, ticker, start=None):
+    query = """
+        SELECT date, open, high, low, close, volume
+        FROM market_prices
+        WHERE market = ? AND exchange = ? AND ticker = ?
+    """
+    params = [str(market), str(exchange).upper(), str(ticker).upper()]
+    if start:
+        query += " AND date >= ?"
+        params.append(str(start))
+    query += " ORDER BY date"
+    with get_connection() as conn:
+        return pd.read_sql_query(
+            query, conn, params=params,
+            parse_dates=["date"], index_col="date",
+        )
+
+
+def save_dataset_manifest(manifest):
+    import json
+    from datetime import datetime, timezone
+    payload = manifest.to_dict()
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT manifest_json FROM dataset_manifests WHERE dataset_id = ?",
+            (payload["dataset_id"],),
+        ).fetchone()
+        canonical = json.dumps(payload, sort_keys=True)
+        if existing is not None:
+            if existing[0] != canonical:
+                raise ValueError(
+                    f"dataset_id {payload['dataset_id']!r} already exists with a different manifest"
+                )
+            return
+        conn.execute(
+            """
+            INSERT INTO dataset_manifests
+            (dataset_id, market, currency, exchange, ticker, provider,
+             fingerprint_sha256, data_sha256, manifest_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload["dataset_id"], payload["market"], payload["currency"],
+                payload["exchange"], payload["ticker"], payload["provider"],
+                payload["fingerprint_sha256"], payload["data_sha256"],
+                canonical,
+                datetime.now(timezone.utc).isoformat(),
+            ),
+        )
+
+
+def load_dataset_manifest(dataset_id):
+    import json
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT manifest_json FROM dataset_manifests WHERE dataset_id = ?",
+            (str(dataset_id),),
+        ).fetchone()
+    return json.loads(row[0]) if row else None
 
 
 def save_scorecard_run(result):

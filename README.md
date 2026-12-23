@@ -51,6 +51,7 @@ paper-trading signal generator.
 - **Persistent paper trading:** `python stockforge.py paper` creates and inspects SQLite-backed paper accounts and orders. Fills are simulated; no broker or real-money execution is used.
 - **Execution simulation:** `backtesting.execution` provides commission, fixed/percentage fees, spread/slippage/market-impact assumptions, liquidity limits, partial/rejected fills and requested-versus-filled audit records.
 - **Monitoring and data quality:** `portfolio.monitoring` produces portfolio metrics and descriptive alerts; `data.validate.data_quality_report()` reports missing, duplicate, invalid, stale and incomplete observations plus provider/provenance assumptions.
+- **Phase 2A multi-market data foundation:** India (NSE/BSE) and the US (NYSE/NASDAQ) are supported as independent market profiles. Versioned CSV datasets with SHA-256 fingerprints/manifests, provider abstractions, offline fixtures, trading calendars, corporate-action records and point-in-time universe loaders are available under `data/`.
 - **Diagnostics:** trade log, action log, trade statistics, regime table, per-strategy contribution, year-by-year table.
 - **Web dashboard (Streamlit + Plotly):** candlestick chart with buy/sell markers and regime shading, equity vs buy & hold, drawdown, diagnostics, CSV export, and a parameter-sweep heatmap.
 - **Robustness tools:** 20-year multi-asset comparison, cost sensitivity, bootstrap Sharpe confidence intervals, a random-timing luck test, and a paired Sharpe-difference test against buy & hold.
