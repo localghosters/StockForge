@@ -44,6 +44,10 @@ from research.predictive import (
 from visualisation.help_ui import field, heading, inject_css, inline, metric, note
 from visualisation.scorecard_tab import render_scorecard_tab
 from visualisation.optimisation_tab import render_optimisation_tab
+from visualisation.intelligence_tab import render_market_intelligence_tab
+from visualisation.forecasting_tab import render_forecasting_tab
+from visualisation.portfolio_intelligence_tab import render_portfolio_intelligence_tab
+from visualisation.reports_tab import render_reports_tab
 from stockforge import __version__
 from data.validate import data_quality_report
 from portfolio.monitoring import RiskAlertThresholds, generate_risk_alerts, monitoring_metrics
@@ -240,10 +244,11 @@ if run:
 out = st.session_state.get("out", {})
 NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-tab_today, tab_paper, tab_portfolio, tab_predict, tab_market, tab_validation, tab_monitoring, tab_card, tab_over, tab_detail, tab_trades, tab_sweep, tab_optimise = st.tabs(
+tab_today, tab_paper, tab_portfolio, tab_predict, tab_market, tab_validation, tab_monitoring, tab_card, tab_over, tab_detail, tab_trades, tab_sweep, tab_optimise, tab_intel, tab_forecast, tab_pintel, tab_reports = st.tabs(
     ["Today's signals", "Paper tracking", "Portfolio research", "Predictive & risk",
      "Market data", "Validation & reports", "Monitoring", "Scorecard", "Overview",
-     "Ticker detail", "Trades & export", "Parameter sweep", "Strategy research & optimisation"])
+     "Ticker detail", "Trades & export", "Parameter sweep", "Strategy research & optimisation",
+     "Market intelligence", "Forecasting lab", "Portfolio intelligence", "Research reports"])
 
 with tab_today:
     heading("Today's target weights", "today_tab")
@@ -923,3 +928,16 @@ with tab_card:
 
 with tab_optimise:
     render_optimisation_tab(tickers, eval_start, capital, fee, borrow, short, cash_rate, fill, load_ticker)
+
+with tab_intel:
+    render_market_intelligence_tab(load_ticker, tickers or list(config.LIVE_TICKERS), config.START_DATE)
+
+with tab_forecast:
+    render_forecasting_tab(load_ticker, (tickers[0] if tickers else config.LIVE_TICKERS[0]), config.START_DATE)
+
+with tab_pintel:
+    render_portfolio_intelligence_tab(load_ticker, tickers or list(config.LIVE_TICKERS), config.START_DATE)
+
+with tab_reports:
+    render_reports_tab(load_ticker, (tickers[0] if tickers else config.LIVE_TICKERS[0]),
+                      config.START_DATE, fee, cash_rate)

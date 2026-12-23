@@ -97,6 +97,8 @@ def make_targets(prices, horizon=1, kind="return"):
     elif kind in {"direction", "classification"}:
         target = (close.shift(-horizon) > close).astype(float)
         target.iloc[-horizon:] = np.nan
+    elif kind in {"price", "future_price"}:
+        target = close.shift(-horizon)
     elif kind in {"volatility", "realized_volatility"}:
         returns = close.pct_change(fill_method=None)
         forward_returns = pd.concat(
@@ -108,7 +110,7 @@ def make_targets(prices, horizon=1, kind="return"):
         else:
             target = forward_returns.std(axis=1, ddof=1)
     else:
-        raise ValueError("unknown target kind; choose return, direction or volatility")
+        raise ValueError("unknown target kind; choose return, direction, price or volatility")
     return target.replace([np.inf, -np.inf], np.nan)
 
 
