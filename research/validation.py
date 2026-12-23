@@ -99,7 +99,8 @@ def walk_forward_strategy_validation(
             metrics = validation_evaluator(selection_period, dict(params))
             if not isinstance(metrics, Mapping) or selection_metric not in metrics:
                 raise ValueError(f"validation evaluator must return metric {selection_metric!r}")
-            score = float(metrics[selection_metric])
+            raw_score = metrics[selection_metric]
+            score = -np.inf if raw_score is None else float(raw_score)
             candidates.append((dict(params), score, dict(metrics)))
         finite = [(params, score, metrics) for params, score, metrics in candidates if np.isfinite(score)]
         if not finite:

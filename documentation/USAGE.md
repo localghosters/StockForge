@@ -35,6 +35,8 @@ prices ──► signals ──► backtest ──► results ──► metrics,
 4. **Output:** a table of results, plus diagnostics, charts and statistics on top.
 
 Every entry point (the CLI, the dashboard, the research scripts) is a different front-end on this same flow.
+See [Canonical multi-market evaluation](CANONICAL_EVALUATION.md) for execution, cost assumptions,
+benchmarks, reproducibility and current data limitations.
 
 **Two honest warnings before you start**
 
@@ -183,6 +185,7 @@ A browser tab opens (normally http://localhost:8501). To use another port: `stre
 | **Extra tickers** | Comma-separated Yahoo symbols, e.g. `TCS.NS, NVDA, SPY`. |
 | **Scored from** | Start of the scored period (earlier data is warm-up). |
 | **Starting capital**, **Fee rate** | As in `config.py`. |
+| **Spread**, **slippage** | Optional simulated execution-price costs in basis points for strategy and portfolio research; zero by default. Reports identify them as assumptions, not realized broker costs. |
 | **Allow shorting**, **Short borrow rate** | Shorting applies to the original, Donchian, and RSI(2) strategies. Trend filters and momentum are long-only. |
 | **Cash yield (annual)** | Yield on the part of the portfolio that isn't invested. Default from `config.CASH_RATE`. Affects the strategy only (buy & hold is fully invested) and the Sharpe shown is in excess of it. |
 | **Strategy** | *Regime-gated (original)*, either trend filter, *Donchian breakout (20/10)*, *RSI(2) mean reversion*, or *12-1 month momentum*. The last three are standalone experimental baselines; they are not robustness-validated recommendations. |
@@ -201,7 +204,7 @@ The sidebar controls drive the research tabs (Overview to Parameter sweep). The 
 
 **Paper tracking:** press **Update tracker** to simulate following your logged signals (weights decided at a close take effect at the next open, every change pays the fee) against equal-weight buy & hold of the same assets: total return, max drawdown, an equity chart with drawdowns, and the current target weights. It warns when there are too few days to judge.
 
-**Portfolio research:** choose a basket, allocation method, trailing lookback, minimum history, rebalance frequency, scored-from date, fee, cash yield and per-asset weight bounds. The tab shows the resulting allocation and historical risk contributions, correlation matrix, portfolio/equal-weight/buy-and-hold performance, equity and drawdown charts, and rebalance history. It runs only when you press **Run portfolio research**.
+**Portfolio research:** choose a basket, allocation method, trailing lookback, minimum history, rebalance frequency, scored-from date, fee, spread, slippage, cash yield and per-asset weight bounds. The tab shows the resulting allocation and historical risk contributions, correlation matrix, portfolio/equal-weight/buy-and-hold performance, equity and drawdown charts, and rebalance history. It runs only when you press **Run portfolio research**.
 
 **Predictive and risk research:** choose a ticker, target, horizon and chronological fold sizes to run Ridge or direction walk-forward research. The tab retains fold-level and aggregate metrics and displays profit-activated stop configuration. Predictions and protective controls are research outputs only and are not applied to live orders.
 

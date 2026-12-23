@@ -42,7 +42,7 @@ def main():
         prices = load_prices(ticker)
         out = run_pipeline(prices, config.EVAL_START, config.INITIAL_CAPITAL,
                            config.FEE_RATE, config.SHORT_BORROW_RATE, config.ALLOW_SHORT,
-                           cash_rate=config.CASH_RATE)
+                           cash_rate=config.CASH_RATE, asset=ticker)
         result, trades, actions = out["result"], out["trades"], out["actions"]
         results[ticker] = result
 

@@ -17,9 +17,12 @@ def run_research_workflow(
     eval_start,
     capital=100000,
     fee_rate=0.001,
-    fill="close",
+    fill="next_open",
     strategy_params=None,
     execution_assumptions=None,
+    asset="selected_asset",
+    market=None,
+    benchmark_prices=None,
 ):
     """Connect data quality, features, predictive evaluation, backtest, and reporting."""
     if prices is None or getattr(prices, "empty", True):
@@ -50,6 +53,9 @@ def run_research_workflow(
         strategy_params=strategy_params,
         fill=fill,
         gated=False,
+        asset=asset,
+        market=market,
+        benchmark_prices=benchmark_prices,
     )
     report = make_research_report(
         strategy_config={"strategy_params": strategy_params or {}, "allow_short": False},

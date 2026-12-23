@@ -9,7 +9,12 @@ import pandas as pd
 import config
 from data.fetch import download_prices
 from database.db import create_tables, load_prices, save_prices
+from backtesting.execution import ExecutionCostModel
 from portfolio.backtest import backtest_portfolio
+from portfolio.risk import analyze_portfolio, drawdown_series
+from data.evaluation import evaluation_profile
+from data.markets import infer_market
+from research.canonical_evaluation import evaluate_portfolio
 from portfolio.risk_controls import (
     ConcentrationControl,
     DrawdownControl,
@@ -71,6 +76,229 @@ def _get_prices(ticker):
     return frame
 
 
+def _instruction_weights(rebalances, index, assets):
+    instructions = pd.DataFrame(np.nan, index=index, columns=assets, dtype=float)
+    if rebalances is None or rebalances.empty:
+        return instructions
+    for date, row in rebalances.iterrows():
+        if date in instructions.index:
+            instructions.loc[date, assets] = row.reindex(assets).to_numpy(dtype=float)
+    return instructions
+
+
+def _legacy_metric_view(evaluation, periods_per_year, risk_free_rate):
+    daily = evaluation["daily"]
+    weights = evaluation["weights"]
+    metrics = analyze_portfolio(
+        daily["portfolio_return"],
+        weights=weights,
+        turnover=daily["turnover"],
+        risk_free_rate=risk_free_rate,
+        periods_per_year=periods_per_year,
+    )
+    metrics.update(evaluation["report"]["metrics"])
+    return metrics
+
+
+def evaluate_portfolio_prices(
+    prices,
+    *,
+    method="equal_weight",
+    lookback=126,
+    min_observations=60,
+    rebalance="monthly",
+    fee_rate=0.001,
+    cash_rate=0.0,
+    min_weight=0.0,
+    max_weight=1.0,
+    start=None,
+    cash_reserve=0.0,
+    risk_controls=None,
+    costs=None,
+    benchmark_prices=None,
+    liquidity=None,
+    initial_capital=100000.0,
+):
+    """Use trailing allocation rules for decisions and the canonical next-open engine for P&L."""
+    assets = list(prices)
+    if not assets:
+        raise ValueError("at least one asset is required")
+    market_keys = {infer_market(asset).market for asset in assets}
+    if len(market_keys) > 1:
+        raise ValueError("portfolio assets cross the India/US market boundary")
+    market = next(iter(market_keys), "United States")
+    profile = evaluation_profile(market)
+    returns = prices_to_returns(prices)
+    decision = backtest_portfolio(
+        returns,
+        method=method,
+        lookback=lookback,
+        min_observations=min_observations,
+        rebalance=rebalance,
+        fee_rate=fee_rate,
+        cash_rate=cash_rate,
+        min_weight=min_weight,
+        max_weight=max_weight,
+        cash_reserve=cash_reserve,
+        start=start,
+        risk_controls=risk_controls,
+    )
+    equal_decision = (
+        decision if method == "equal_weight" else backtest_portfolio(
+            returns,
+            method="equal_weight",
+            lookback=lookback,
+            min_observations=min_observations,
+            rebalance=rebalance,
+            fee_rate=fee_rate,
+            cash_rate=cash_rate,
+            min_weight=min_weight,
+            max_weight=max_weight,
+            cash_reserve=cash_reserve,
+            start=start,
+        )
+    )
+    index = decision["daily"].index
+    instructions = _instruction_weights(decision["rebalances"], index, assets)
+    equal_instructions = _instruction_weights(equal_decision["rebalances"], index, assets)
+    buy_hold_instructions = _instruction_weights(
+        decision["buy_hold_rebalances"], index, assets
+    )
+
+    selected = evaluate_portfolio(
+        prices,
+        instructions,
+        market=market,
+        start=index[0],
+        end=index[-1],
+        fill="next_open",
+        fee_rate=fee_rate,
+        costs=costs,
+        cash_rate=cash_rate,
+        risk_free_rate=cash_rate,
+        periods_per_year=profile.periods_per_year,
+        liquidity=liquidity,
+        initial_capital=initial_capital,
+        benchmark_prices=benchmark_prices,
+        strategy=method,
+    )
+    equal = evaluate_portfolio(
+        prices,
+        equal_instructions,
+        market=market,
+        start=index[0],
+        end=index[-1],
+        fill="next_open",
+        fee_rate=fee_rate,
+        costs=costs,
+        cash_rate=cash_rate,
+        risk_free_rate=cash_rate,
+        periods_per_year=profile.periods_per_year,
+        liquidity=liquidity,
+        initial_capital=initial_capital,
+        strategy="equal_weight",
+    )
+    buy_hold = evaluate_portfolio(
+        prices,
+        buy_hold_instructions,
+        market=market,
+        start=index[0],
+        end=index[-1],
+        fill="next_open",
+        fee_rate=fee_rate,
+        costs=costs,
+        cash_rate=cash_rate,
+        risk_free_rate=cash_rate,
+        periods_per_year=profile.periods_per_year,
+        liquidity=liquidity,
+        initial_capital=initial_capital,
+        strategy="buy_hold",
+    )
+
+    selected_daily = selected["daily"]
+    daily = pd.DataFrame(index=selected_daily.index)
+    daily["portfolio_return"] = selected_daily["portfolio_return"]
+    daily["portfolio_gross_return"] = (
+        selected_daily["portfolio_return"]
+        + selected_daily["transaction_cost"] / selected_daily["equity"].shift(1).fillna(initial_capital)
+    )
+    daily["portfolio_transaction_cost"] = (
+        selected_daily["transaction_cost"] / selected_daily["equity"].shift(1).fillna(initial_capital)
+    )
+    daily["portfolio_equity"] = selected_daily["equity"] / initial_capital
+    daily["portfolio_drawdown"] = drawdown_series(selected_daily["portfolio_return"])
+    daily["portfolio_turnover"] = selected_daily["turnover"]
+    for name, result in (("equal_weight", equal), ("buy_hold", buy_hold)):
+        base = result["daily"]
+        daily[f"{name}_return"] = base["portfolio_return"]
+        daily[f"{name}_transaction_cost"] = (
+            base["transaction_cost"] / base["equity"].shift(1).fillna(initial_capital)
+        )
+        daily[f"{name}_equity"] = base["equity"] / initial_capital
+        daily[f"{name}_drawdown"] = drawdown_series(base["portfolio_return"])
+
+    metrics = {
+        "portfolio": _legacy_metric_view(
+            selected, profile.periods_per_year, cash_rate
+        ),
+        "equal_weight": _legacy_metric_view(
+            equal, profile.periods_per_year, cash_rate
+        ),
+        "buy_hold": _legacy_metric_view(
+            buy_hold, profile.periods_per_year, cash_rate
+        ),
+    }
+    latest_history = returns.loc[returns.index <= index[-1]].tail(lookback)
+    risk = analyze_portfolio(
+        selected_daily["portfolio_return"],
+        weights=selected["weights"],
+        turnover=selected_daily["turnover"],
+        asset_returns=latest_history,
+        risk_free_rate=cash_rate,
+        periods_per_year=profile.periods_per_year,
+    )
+    rebalances = selected_daily.loc[
+        selected_daily["turnover"] > 1e-12
+    ].join(selected["weights"])
+    buy_hold_rebalances = buy_hold["daily"].loc[
+        buy_hold["daily"]["turnover"] > 1e-12
+    ].join(buy_hold["weights"])
+    report = selected["report"]
+    warnings = list(decision["warnings"]) + list(report["warnings"])
+    if benchmark_prices is None:
+        warnings.append(
+            f"No {profile.benchmark} benchmark prices were supplied; benchmark-relative performance is undefined."
+        )
+    return {
+        "method": method,
+        "daily": daily,
+        "weights": selected["weights"],
+        "rebalances": rebalances,
+        "metrics": metrics,
+        "risk": risk,
+        "correlation": latest_history.corr(),
+        "risk_contributions": risk["risk_contributions"],
+        "warnings": list(dict.fromkeys(warnings)),
+        "assumptions": {
+            **decision["assumptions"],
+            "fill": "next_open",
+            "return_timing": "weights are decided from prior-close information and executed at the next open",
+            "transaction_cost_classification": "simulated_estimate",
+            "market": profile.market,
+            "currency": profile.currency,
+            "benchmark": profile.benchmark,
+            "cost_source": report["assumptions"]["cost_schedule_source"],
+        },
+        "buy_hold_rebalances": buy_hold_rebalances,
+        "risk_events": decision["risk_events"],
+        "risk_controls": decision["risk_controls"],
+        "canonical_report": report,
+        "return_start": selected_daily.index[0],
+        "return_end": selected_daily.index[-1],
+        "assets": assets,
+    }
+
+
 def run_portfolio_research(
     tickers,
     method="equal_weight",
@@ -85,16 +313,35 @@ def run_portfolio_research(
     price_loader=None,
     cash_reserve=0.0,
     risk_controls=None,
+    benchmark_loader=None,
+    costs=None,
+    liquidity=None,
+    initial_capital=100000.0,
 ):
-    """Download/cache prices and run the shared deterministic portfolio engine."""
+    """Download/cache prices and run the canonical next-open portfolio engine."""
     tickers = list(dict.fromkeys(str(ticker).strip().upper() for ticker in tickers if str(ticker).strip()))
     if not tickers:
         raise ValueError("select at least one asset")
     loader = price_loader or _get_prices
     prices = {ticker: loader(ticker) for ticker in tickers}
-    returns = prices_to_returns(prices)
-    result = backtest_portfolio(
-        returns,
+    inferred_markets = {infer_market(ticker).market for ticker in tickers}
+    if len(inferred_markets) > 1:
+        raise ValueError("portfolio assets cross the India/US market boundary")
+    market = next(iter(inferred_markets), "United States")
+    benchmark_prices = None
+    benchmark_warning = None
+    benchmark_loader = benchmark_loader or loader
+    profile = evaluation_profile(market)
+    try:
+        candidate = benchmark_loader(profile.benchmark)
+        if isinstance(candidate, pd.DataFrame) and not candidate.empty:
+            benchmark_prices = candidate
+        else:
+            benchmark_warning = f"{profile.benchmark}: benchmark data is unavailable"
+    except (ValueError, KeyError, OSError) as exc:
+        benchmark_warning = f"{profile.benchmark}: benchmark data is unavailable ({exc})"
+    result = evaluate_portfolio_prices(
+        prices,
         method=method,
         lookback=lookback,
         min_observations=min_observations,
@@ -103,13 +350,16 @@ def run_portfolio_research(
         cash_rate=config.CASH_RATE if cash_rate is None else cash_rate,
         min_weight=min_weight,
         max_weight=max_weight,
-        cash_reserve=cash_reserve,
         start=start or config.EVAL_START,
+        cash_reserve=cash_reserve,
         risk_controls=risk_controls,
+        costs=costs,
+        benchmark_prices=benchmark_prices,
+        liquidity=liquidity,
+        initial_capital=initial_capital,
     )
-    result["assets"] = tickers
-    result["return_start"] = result["daily"].index[0]
-    result["return_end"] = result["daily"].index[-1]
+    if benchmark_warning:
+        result["warnings"].append(benchmark_warning)
     return result
 
 
@@ -162,6 +412,12 @@ def main(argv=None):
     parser.add_argument("--start", default=config.EVAL_START, help="first scored date; earlier data is training only")
     parser.add_argument("--fee-rate", type=float, default=config.LIVE_FEE_RATE,
                         help="fee per unit of traded notional")
+    parser.add_argument("--spread-bps", type=float, default=0.0,
+                        help="simulated spread assumption in basis points")
+    parser.add_argument("--slippage-bps", type=float, default=0.0,
+                        help="simulated slippage assumption in basis points")
+    parser.add_argument("--initial-capital", type=float, default=100000.0,
+                        help="starting portfolio equity")
     parser.add_argument("--cash-rate", type=float, default=config.CASH_RATE,
                         help="annual yield on residual cash")
     parser.add_argument("--min-weight", type=float, default=0.0)
@@ -244,6 +500,12 @@ def main(argv=None):
             rebalance=args.rebalance,
             fee_rate=args.fee_rate,
             cash_rate=args.cash_rate,
+            costs=ExecutionCostModel(
+                commission_percent=args.fee_rate,
+                spread_bps=args.spread_bps,
+                slippage_bps=args.slippage_bps,
+            ),
+            initial_capital=args.initial_capital,
             min_weight=args.min_weight,
             max_weight=args.max_weight,
             start=args.start,
