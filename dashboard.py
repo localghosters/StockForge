@@ -20,6 +20,7 @@ import config
 from strategies import trend_filter, trend_breakout, mean_reversion, momentum
 from backtesting.pipeline import SWEEP_METRICS, SWEEP_PARAMS, run_pipeline, sweep_grid
 from backtesting.engine import run_backtest
+from portfolio.stops import ProfitActivatedStopConfig
 from portfolio.backtest import backtest_portfolio
 from portfolio.risk_controls import (
     DrawdownControl,
