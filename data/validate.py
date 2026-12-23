@@ -94,7 +94,7 @@ def validate_prices(df, name=""):
 
 
 def data_quality_report(df, ticker="", asof=None, provider=None, requested_start=None,
-                        requested_end=None, adjusted=None):
+                        requested_end=None, adjusted=None, market=None, holidays=None):
     """Create a non-mutating data-quality and provenance report."""
     if not isinstance(df, pd.DataFrame) or df.empty:
         return {
@@ -132,8 +132,14 @@ def data_quality_report(df, ticker="", asof=None, provider=None, requested_start
             | (values["high"] < values["low"])
         ).sum())
     unique = df[~df.index.duplicated()].sort_index()
-    bdays = pd.bdate_range(unique.index.min(), unique.index.max())
-    missing_dates = bdays.difference(unique.index)
+    if market:
+        from data.trading_calendar import detect_missing_sessions
+        missing_dates = pd.DatetimeIndex(detect_missing_sessions(
+            unique, market=market, holidays=holidays
+        ))
+    else:
+        bdays = pd.bdate_range(unique.index.min(), unique.index.max())
+        missing_dates = bdays.difference(unique.index)
     missing_volume = int(df["volume"].isna().sum()) if "volume" in df else int(len(df))
     asof_date = pd.Timestamp(asof).tz_localize(None) if asof is not None else unique.index.max().tz_localize(None) if getattr(unique.index, "tz", None) is not None else unique.index.max()
     now = pd.Timestamp.now(tz="UTC").tz_localize(None)

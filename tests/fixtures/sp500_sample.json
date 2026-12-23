@@ -1,0 +1,9 @@
+{
+  "name": "S&P 500",
+  "source": "offline test fixture only; not market constituent data",
+  "coverage": {"start": "2024-01-01", "end": "2024-12-31"},
+  "records": [
+    {"ticker": "AAA", "exchange": "NYSE", "start": "2024-01-01", "end": "2024-06-30", "status": "active"},
+    {"ticker": "BBB", "exchange": "NASDAQ", "start": "2024-07-01", "end": null, "status": "delisted"}
+  ]
+}
