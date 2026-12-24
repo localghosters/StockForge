@@ -8,6 +8,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 - Fixed: the CLI and dashboard portfolio backtest ignored risk actions between scheduled rebalances.
 - Fixed: the equal-weight benchmark inherited risk controls when the method was equal weight.
 - Added: `python -m research.capital_utilization` and `documentation/CAPITAL_UTILIZATION.md`.
+- Added: `python -m research.trend_diagnostics` and `documentation/TREND_DIAGNOSTICS.md`.
 
 ## [Unreleased]
 
