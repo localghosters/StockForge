@@ -62,3 +62,47 @@ def test_opportunity_cost_of_separate_market_states_sums_to_the_whole(prices):
     first, second = td.opportunity_cost(result[odd_weeks]), td.opportunity_cost(result[~odd_weeks])
     for name, value in whole.items():
         assert first[name] + second[name] == pytest.approx(value, abs=1e-10)
+
+
+def _hand_made(opens, closes, position):
+    index = pd.bdate_range("2020-01-01", periods=len(closes))
+    frame = pd.DataFrame({"open": opens, "close": closes}, index=index, dtype=float)
+    return frame, pd.DataFrame(
+        {"position": position, "strategy_return": 0.0}, index=index)
+
+
+def test_exit_outcome_stops_at_the_reentry_fill():
+    # Out at day 1's open (100), back at day 3's open (98). Day 3 then closes at 80,
+    # which happens while invested and must not count as a fall avoided.
+    prices, vote = _hand_made([100, 100, 97, 98], [100, 99, 96, 80], [1, 0, 0, 1])
+    row = td.exits(prices, vote).iloc[0]
+    assert row["further_fall_while_out"] == pytest.approx(96 / 100 - 1)
+    assert row["market_move_while_out"] == pytest.approx(98 / 100 - 1)
+    assert row["days_out"] == 2
+
+
+def test_rebound_before_reinvest_ends_at_the_reentry_open():
+    # Trough closes at 80; the vote is back at day 3's open (88), which then closes at 95.
+    prices, vote = _hand_made(
+        [100, 95, 82, 88, 96], [100, 80, 85, 95, 101], [1, 0, 0, 1, 1])
+    row = td.episodes(prices, vote, vote).iloc[0]
+    assert row["days_to_reinvest"] == 2
+    assert row["market_rebound_before_reinvest"] == pytest.approx(88 / 80 - 1)
+
+
+def test_opportunity_cost_matches_a_day_by_day_recalculation(prices):
+    """Recompute from the raw columns, including periods that start mid-history."""
+    result = td.backtest(prices, td.signal_variant(prices), "2012-01-01", 0.001, 0.0)
+    chunk = result.loc["2018-01-01":"2021-12-31"]
+    previous_close = result["close"].shift(1).loc[chunk.index]
+    market = chunk["close"] / previous_close - 1
+    missed = avoided = 0.0
+    for day in chunk.index:
+        gap = chunk.at[day, "gross_strategy_return"] - market[day]
+        if market[day] > 0:
+            missed -= gap
+        else:
+            avoided += gap
+    parts = td.opportunity_cost(chunk)
+    assert parts["missed_upside"] == pytest.approx(missed)
+    assert parts["avoided_loss"] == pytest.approx(avoided)

@@ -137,8 +137,11 @@ def episodes(prices, result, vote, threshold=DRAWDOWN_EPISODE):
             "exposure_at_trough": exposure.loc[trough],
             "days_to_reinvest": (close.index.get_loc(reentry) - close.index.get_loc(trough)
                                  if reentry is not None else np.nan),
-            "market_rebound_before_reinvest": (close.loc[reentry] / close.loc[trough] - 1
-                                               if reentry is not None else np.nan),
+            # Re-entry fills at that day's open, so the rest of the day is not "before" it.
+            # Zero when the vote was still on at the trough.
+            "market_rebound_before_reinvest": (
+                np.nan if reentry is None else 0.0 if reentry == trough
+                else prices["open"].loc[reentry] / close.loc[trough] - 1),
         })
     return pd.DataFrame(rows)
 
@@ -160,13 +163,18 @@ def exits(prices, vote):
         back = later[0] if len(later) else None
         end = back if back is not None else result.index[-1]
         price = opens.loc[date]
+        # Prices seen while out: closes before the re-entry day, then the re-entry fill.
+        if back is None:
+            seen = close.loc[date:]
+        else:
+            seen = pd.concat([close.loc[date:back].iloc[:-1], opens.loc[[back]]])
         rows.append({
             "exit": date,
             "drawdown_from_high_at_exit": prior.loc[date] / high.loc[date] - 1,
             "reentry": back,
             "days_out": close.index.get_loc(end) - close.index.get_loc(date),
             "market_move_while_out": (opens.loc[back] if back is not None else close.iloc[-1]) / price - 1,
-            "further_fall_while_out": min(close.loc[date:end].min() / price - 1, 0.0),
+            "further_fall_while_out": min(seen.min() / price - 1, 0.0),
         })
     return pd.DataFrame(rows)
 
