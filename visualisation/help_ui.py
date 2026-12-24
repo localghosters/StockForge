@@ -22,7 +22,7 @@ import secretshield
 
 import streamlit as st
 
-from visualisation.help_text import HELP
+from visualisation.help_text import HELP, Help
 
 _CSS = """
 /* ---- contextual help icons (visualisation/help_ui.py) ---- */
@@ -75,7 +75,12 @@ def _body(entry):
 
 def help_icon(topic, container=None, suffix=""):
     """The ? button for HELP[topic]. `suffix` keeps the widget key unique if a topic is shown twice."""
-    entry = HELP[topic]
+    entry = HELP.get(topic)
+    if entry is None:
+        entry = Help(
+            "Help unavailable",
+            f"No contextual help is available for {topic!r}.",
+        )
     with (container or st).popover(f"Help: {entry.title}", icon=":material/help:", type="tertiary",
                                    key=f"help_{topic}{suffix}"):
         _body(entry)

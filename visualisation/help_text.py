@@ -921,6 +921,104 @@ HELP = {
         "Lets you compare periods of different length.",
         "Over a short period it can look very large or small.",
     ),
+    "m_cagr": _metric(
+        "Compound annual growth rate (CAGR)",
+        "The total growth over the scored period expressed as an equivalent compounded yearly rate.",
+        "A positive CAGR means the ending value is higher than the starting value on an annualized basis; "
+        "a negative CAGR means it is lower.",
+        "It smooths the path into one rate, so it does not show volatility, drawdowns or the timing of gains "
+        "and losses. Short periods can produce extreme values, and historical CAGR does not predict future returns.",
+    ),
+    "m_annualized_volatility": _metric(
+        "Annualized volatility",
+        "The standard deviation of daily returns scaled to a yearly estimate.",
+        "Higher values mean returns varied more from day to day.",
+        "It treats upside and downside variation alike and annualizes observed history; it is not a forecast.",
+    ),
+    "m_sortino_ratio": _metric(
+        "Sortino ratio",
+        "Annualized excess return divided by downside deviation.",
+        "Higher values mean more return relative to downside variation.",
+        "It depends on the selected period and can be undefined when there is no downside variation.",
+    ),
+    "m_calmar_ratio": _metric(
+        "Calmar ratio",
+        "Compound annual growth rate divided by the absolute maximum drawdown.",
+        "Higher values indicate more annualized growth relative to the worst peak-to-trough loss.",
+        "It is sensitive to the period and may be undefined when there is no drawdown.",
+    ),
+    "m_win_rate": _metric(
+        "Win rate",
+        "The share of evaluated trade outcomes that were positive.",
+        "A higher value means more outcomes were positive, but says nothing by itself about the size of wins or losses.",
+        "A high win rate can still lose money if losses are larger than wins.",
+    ),
+    "m_profit_factor": _metric(
+        "Profit factor",
+        "Gross positive trade outcomes divided by the absolute gross negative trade outcomes.",
+        "Above 1 means gross wins exceeded gross losses in this sample.",
+        "It does not include the number of trades or show how results may change in another period.",
+    ),
+    "m_turnover": _metric(
+        "Turnover",
+        "The total traded portfolio weight over the scored period.",
+        "Larger values indicate more trading and potentially greater transaction costs.",
+        "It is a cumulative portfolio multiple, not a return percentage.",
+    ),
+    "m_average_exposure": _metric(
+        "Average exposure",
+        "The average absolute portfolio position over the scored period.",
+        "A value near 100% means the strategy was usually fully exposed; a lower value means it held less.",
+        "Exposure does not indicate whether positions were profitable.",
+    ),
+    "m_transaction_costs": _metric(
+        "Transaction costs",
+        "The estimated currency amount charged for simulated trades.",
+        "Higher costs reduce the result available to the strategy.",
+        "The estimate depends on the configured fee and execution assumptions; it is not a broker quote.",
+    ),
+    "m_borrow_costs": _metric(
+        "Borrow costs",
+        "The estimated currency cost of borrowing shares for simulated short positions.",
+        "Higher costs reduce the result when short positions are held.",
+        "It depends on the configured borrow rate and simulation assumptions.",
+    ),
+    "m_gross_total_return": _metric(
+        "Gross total return",
+        "The strategy's total return before simulated transaction and borrow costs.",
+        "Compare it with net total return to see the effect of modeled costs.",
+        "It is a historical backtest result, not a forecast.",
+    ),
+    "m_net_total_return": _metric(
+        "Net total return",
+        "The strategy's total return after modeled transaction and borrow costs.",
+        "This is the return after the costs included in the simulation.",
+        "Actual execution costs may differ from the model.",
+    ),
+    "m_completed_trade_count": _metric(
+        "Completed trades",
+        "The number of trades that were closed during the scored period.",
+        "Use the count to judge how much evidence supports the other trade statistics.",
+        "A small sample can make trade-based metrics unstable.",
+    ),
+    "m_open_trade_count": _metric(
+        "Open trades",
+        "The number of trades still open at the end of the scored period.",
+        "These positions have not yet produced a completed trade outcome.",
+        "Open trades can change the interpretation of completed-trade statistics.",
+    ),
+    "m_average_holding_period": _metric(
+        "Average holding period",
+        "The average number of days a completed trade was held.",
+        "A longer period means trades typically remained open for more days.",
+        "The average can hide large differences between individual trades.",
+    ),
+    "m_benchmark_relative_performance": _metric(
+        "Benchmark-relative performance",
+        "The strategy's total return minus the benchmark's total return over the same period.",
+        "Positive means the strategy outperformed the benchmark over this sample; negative means it lagged.",
+        "It does not account for differences in risk, and past relative performance may not persist.",
+    ),
     "m_sharpe": _metric(
         "Sharpe",
         "Annualised average daily return per unit of daily ups and downs. If a cash yield is set it is "
