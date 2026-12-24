@@ -900,7 +900,7 @@ with tab_detail:
         currency = o["summary"]["canonical_report"]["currency"]
         for c, (k, v) in zip(st.columns(len(summary_metrics)), summary_metrics):
             metric(k.replace("_", " "), format_metric(k, v, currency),
-                   metric_help.get(k, f"m_{k}"), container=c)
+                   metric_help.get(k, f"m_{k}"), container=c, suffix=f"_{k}")
         show_regimes = inline("shade_regimes", st.checkbox, "Shade regimes (green trend, blue range, red crisis)", True)
         heading("Price, equity and drawdown", "detail_chart", level="bold")
         st.plotly_chart(detail_figure(o["result"], o["actions"], show_regimes), use_container_width=True)
