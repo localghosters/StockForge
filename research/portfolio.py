@@ -13,6 +13,7 @@ from backtesting.execution import ExecutionCostModel
 from portfolio.backtest import backtest_portfolio
 from portfolio.risk import analyze_portfolio, drawdown_series
 from data.evaluation import evaluation_profile
+from portfolio.metric_formatting import format_metric, format_metric_frame
 from data.markets import infer_market
 from research.canonical_evaluation import evaluate_portfolio
 from portfolio.risk_controls import (
@@ -384,13 +385,29 @@ def _print_result(result):
          "concentration_hhi", "effective_number_of_assets", "largest_weight"]
     ]
     print("\nPerformance comparison")
-    print(comparison.round(4).to_string())
+    print(format_metric_frame(
+        comparison,
+        {
+            "total_return": "total_return",
+            "annual_return": "annual_return",
+            "annualized_volatility": "annualized_volatility",
+            "sharpe": "sharpe",
+            "sortino": "sortino",
+            "calmar": "calmar",
+            "max_drawdown": "max_drawdown",
+            "current_drawdown": "current_drawdown",
+            "average_invested_exposure": "average_invested_exposure",
+            "average_cash_exposure": "average_cash_exposure",
+            "turnover_per_year": "turnover_per_year",
+            "largest_weight": "average_exposure",
+        },
+    ).to_string())
 
     latest = result["weights"].iloc[-1].sort_values(ascending=False)
     print("\nLatest simulated weights (cash is uninvested)")
     print(latest[latest.abs() > 1e-8].map(lambda value: f"{value:.2%}").to_string())
     print(f"\nRebalances: {len(result['rebalances'])}")
-    print(f"Latest turnover: {result['rebalances']['turnover'].iloc[-1]:.2%}")
+    print(f"Latest turnover: {format_metric('turnover', result['rebalances']['turnover'].iloc[-1])}")
     print("\nHistorical risk contributions (latest weights and trailing sample covariance)")
     print(result["risk_contributions"].round(4).to_string())
     if not result["risk_events"].empty:

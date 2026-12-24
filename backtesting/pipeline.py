@@ -60,6 +60,7 @@ def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
     trades = trade_log(result)
     summary_metrics = summary(result, rf=cash_rate)
     summary_metrics.update({
+        "sharpe": canonical["report"]["metrics"]["sharpe_ratio"],
         "cagr": canonical["report"]["metrics"]["cagr"],
         "annualized_volatility": canonical["report"]["metrics"]["annualized_volatility"],
         "sharpe_ratio": canonical["report"]["metrics"]["sharpe_ratio"],

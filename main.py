@@ -6,6 +6,7 @@ import config
 from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
 from backtesting.pipeline import run_pipeline
+from portfolio.metric_formatting import format_metric, format_metric_frame
 from visualisation.plots import plot_overview, plot_detail
 
 RESULTS_DIR = config.BASE_DIR / "results"
@@ -47,29 +48,55 @@ def main():
         results[ticker] = result
 
         print("\nRegime table (stock = what the stock did on those days)")
-        print(out["regimes"].round(4))
+        currency = out["summary"]["canonical_report"]["currency"]
+        print(format_metric_frame(
+            out["regimes"],
+            {
+                "in_market": "average_exposure",
+                "strategy": "total_return",
+                "stock": "total_return",
+                "fees": "fees_drag",
+            },
+            currency,
+        ))
 
         print("\nReturn of each strategy before fees")
         for name, value in out["contrib"].items():
             print(f"  {name}: {value:.2%}")
 
         print("\nTrade statistics")
-        print(pd.Series(out["stats"]).round(3).to_string())
+        print(pd.Series({
+            name: format_metric(name, value, currency)
+            for name, value in out["stats"].items()
+        }).to_string())
 
         print("\nResults by side (return is per trade)")
         if len(trades):
-            print(trades.groupby("side")["return"]
-                  .agg(trades="count", avg="mean", best="max", worst="min").round(4))
+            side_results = trades.groupby("side")["return"].agg(
+                trades="count", avg="mean", best="max", worst="min"
+            )
+            print(format_metric_frame(
+                side_results, {
+                    "avg": "total_return",
+                    "best": "total_return",
+                    "worst": "total_return",
+                }, currency,
+            ))
 
         print("\nLast 8 actions")
         print(actions.tail(8).to_string(index=False))
 
         print("\nYear by year")
-        print(out["yearly"].round(3))
+        print(format_metric_frame(
+            out["yearly"], {"strategy": "total_return", "buy_hold": "total_return"},
+            currency,
+        ))
 
         print("\nSummary")
         for name, value in out["summary"].items():
-            print(f"  {name}: {value:.2f}" if name == "sharpe" else f"  {name}: {value:.2%}")
+            if name == "canonical_report":
+                continue
+            print(f"  {name}: {format_metric(name, value, currency)}")
 
         if config.SHOW_CHARTS and ticker in config.DETAIL_TICKERS:
             plot_detail(result, ticker, actions)

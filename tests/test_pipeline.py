@@ -57,6 +57,8 @@ def test_pipeline_can_disable_regime_gating_for_standalone_strategies():
                               strategies=[always_on], gated=False)
     assert gated["result"]["signal"].eq(0.0).all()
     assert standalone["result"]["signal"].eq(1.0).all()
+    assert gated["summary"]["sharpe"] is None
+    assert gated["summary"]["sharpe"] == gated["summary"]["sharpe_ratio"]
 
 
 def test_sweep_grid_shape_and_config_restored():

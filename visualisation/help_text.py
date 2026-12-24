@@ -876,7 +876,8 @@ HELP = {
         "Summary table",
         "One row per backtested ticker, measured from the Scored from date, with fees applied.",
         "",
-        "Percentages are shown for everything except Sharpe.",
+        "Returns, drawdowns and exposures are percentages; Sharpe, Sortino, Calmar and profit factor are ratios. "
+        "Turnover is shown in portfolio multiples, costs in the asset's currency, and unavailable metrics as N/A.",
         terms=(
             ("total return", "Gain or loss of the strategy over the whole period."),
             ("annual return", "The same, expressed as a steady yearly growth rate (compounded)."),

@@ -7,6 +7,7 @@ import pytest
 from backtesting.execution import LiquidityConstraints
 from data.costs import CostComponent, MarketCostSchedule
 from data.evaluation import benchmark_definition
+from portfolio.diagnostics import trade_log
 from research.canonical_evaluation_examples import generate_example_reports
 from research.canonical_evaluation import (
     EvaluationConfig,
@@ -186,6 +187,85 @@ def test_metrics_are_explicit_when_undefined_and_report_is_reproducible(tmp_path
     assert "sharpe_ratio" in report["metrics"]["undefined_metrics"]
     path = write_evaluation_report(tmp_path / "report.json", report)
     assert json.loads(path.read_text()) == report
+
+
+def test_zero_cost_negative_return_metrics_reconcile_with_equity_and_benchmark():
+    prices = _prices().copy()
+    prices.loc[:, "open"] = [100, 100, 95, 90, 85, 80]
+    prices.loc[:, "high"] = prices["open"] + 1
+    prices.loc[:, "low"] = prices["open"] - 1
+    prices.loc[:, "close"] = prices["open"]
+    evaluation = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=pd.Series(1.0, index=prices.index),
+        config=EvaluationConfig("United States", "USD", fee_rate=0.0),
+    )
+    result = evaluation["result"]
+    metrics = evaluation["report"]["metrics"]
+    assert metrics["transaction_costs"] == 0.0
+    assert metrics["borrow_costs"] == 0.0
+    assert metrics["total_return"] < 0
+    assert metrics["total_return"] == pytest.approx(
+        result["equity"].iloc[-1] / result["equity"].iloc[0] - 1
+    )
+    assert metrics["maximum_drawdown"] == pytest.approx(
+        (result["equity"] / result["equity"].cummax() - 1).min()
+    )
+    assert result["buy_hold"].iloc[-1] < result["buy_hold"].iloc[0]
+
+
+def test_risk_cost_and_turnover_metrics_match_independent_recomputations():
+    prices = _prices().reindex(pd.bdate_range("2024-01-02", periods=7)).copy()
+    prices["open"] = [100, 100, 110, 100, 105, 90, 120]
+    prices["high"] = prices["open"] + 1
+    prices["low"] = prices["open"] - 1
+    prices["close"] = prices["open"]
+    prices["volume"] = 10000
+    signal = pd.Series([1, 1, -1, -1, 0, 1, 1], index=prices.index)
+    capital, fee_rate, borrow_rate = 10000.0, 0.001, 0.02
+    evaluation = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=signal,
+        config=EvaluationConfig(
+            "United States", "USD", initial_capital=capital, fee_rate=fee_rate,
+            borrow_rate=borrow_rate, allow_short=True,
+        ),
+    )
+    result = evaluation["result"]
+    metrics = evaluation["report"]["metrics"]
+    returns = result["strategy_return"].fillna(0.0)
+    wealth = (1 + returns).cumprod()
+    std = returns.std(ddof=1)
+    downside = np.minimum(returns.to_numpy(), 0.0)
+    previous_equity = result["equity"].shift(1).fillna(capital)
+    short_exposure = (-result["position"]).clip(lower=0)
+    episodes = trade_log(result.assign(regime="TEST"))
+    gross_wins = episodes.loc[episodes["return"] > 0, "return"].sum()
+    gross_losses = -episodes.loc[episodes["return"] < 0, "return"].sum()
+
+    assert metrics["cagr"] == pytest.approx(wealth.iloc[-1] ** (252 / len(returns)) - 1)
+    assert metrics["annualized_volatility"] == pytest.approx(std * np.sqrt(252))
+    assert metrics["sharpe_ratio"] == pytest.approx(returns.mean() / std * np.sqrt(252))
+    assert metrics["sortino_ratio"] == pytest.approx(
+        returns.mean() * np.sqrt(252) / np.sqrt(np.mean(downside ** 2))
+    )
+    assert metrics["maximum_drawdown"] == pytest.approx(
+        (result["equity"] / result["equity"].cummax() - 1).min()
+    )
+    assert metrics["profit_factor"] == pytest.approx(gross_wins / gross_losses)
+    assert metrics["turnover"] == pytest.approx(result["position"].diff().abs().fillna(
+        result["position"].abs()
+    ).sum())
+    assert metrics["transaction_costs"] == pytest.approx(
+        result["trade"].sum() * fee_rate * capital
+    )
+    assert metrics["borrow_costs"] == pytest.approx(
+        (short_exposure * borrow_rate / 252 * previous_equity).sum()
+    )
 
 
 def test_portfolio_and_single_asset_strategy_share_execution_results():

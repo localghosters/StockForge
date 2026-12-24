@@ -22,6 +22,7 @@ from backtesting.pipeline import SWEEP_METRICS, SWEEP_PARAMS, run_pipeline, swee
 from backtesting.engine import run_backtest
 from backtesting.execution import ExecutionCostModel
 from portfolio.stops import ProfitActivatedStopConfig
+from portfolio.metric_formatting import format_metric, format_metric_frame
 from portfolio.risk_controls import (
     DrawdownControl,
     HoldingPeriodControl,
@@ -64,7 +65,6 @@ BUY_ACTIONS = {"BUY", "COVER and BUY", "COVER"}
 SELL_ACTIONS = {"SELL", "SHORT", "SELL and SHORT"}
 REGIME_COLORS = {"TREND": "rgba(46,160,67,0.10)", "RANGE": "rgba(56,139,253,0.10)",
                  "CRISIS": "rgba(248,81,73,0.15)"}
-PCT_KEYS_EXCLUDED = {"sharpe"}
 STRATEGY_CHOICES = {  # label -> (strategy modules, parameter override, regime gating)
     "Regime-gated (original)": (None, None, True),
     "Trend filter 50/100/200": ([trend_filter], {}, True),
@@ -104,10 +104,6 @@ def run_one(ticker, eval_start, capital, fee, borrow, short,
                             spread_bps=spread_bps,
                             slippage_bps=slippage_bps,
                         ))
-
-
-def fmt(key, value):
-    return f"{value:.2f}" if key in PCT_KEYS_EXCLUDED else f"{value:.2%}"
 
 
 # ----------------------------------------------------------------- figures
@@ -832,8 +828,14 @@ with tab_over:
     if not out:
         st.info(NEED_RUN)
     else:
-        st.dataframe(pd.DataFrame({t: {k: fmt(k, v) for k, v in o["summary"].items()}
-                                   for t, o in out.items()}).T, use_container_width=True)
+        summary_table = pd.DataFrame({
+            ticker: {
+                name: format_metric(name, value, result["summary"]["canonical_report"]["currency"])
+                for name, value in result["summary"].items() if name != "canonical_report"
+            }
+            for ticker, result in out.items()
+        }).T
+        st.dataframe(summary_table, use_container_width=True)
         left, right = st.columns(2)
         heading("Strategy equity", "overview_equity", level="bold", container=left)
         left.plotly_chart(overview_figure(out), use_container_width=True)
@@ -848,8 +850,11 @@ with tab_detail:
         t = st.selectbox("Ticker", list(out))
         o = out[t]
         metric_help = {"buy_hold_return": "m_bh_return", "buy_hold_drawdown": "m_bh_drawdown"}
-        for c, (k, v) in zip(st.columns(len(o["summary"])), o["summary"].items()):
-            metric(k.replace("_", " "), fmt(k, v), metric_help.get(k, f"m_{k}"), container=c)
+        summary_metrics = [(k, v) for k, v in o["summary"].items() if k != "canonical_report"]
+        currency = o["summary"]["canonical_report"]["currency"]
+        for c, (k, v) in zip(st.columns(len(summary_metrics)), summary_metrics):
+            metric(k.replace("_", " "), format_metric(k, v, currency),
+                   metric_help.get(k, f"m_{k}"), container=c)
         show_regimes = inline("shade_regimes", st.checkbox, "Shade regimes (green trend, blue range, red crisis)", True)
         heading("Price, equity and drawdown", "detail_chart", level="bold")
         st.plotly_chart(detail_figure(o["result"], o["actions"], show_regimes), use_container_width=True)
@@ -861,12 +866,26 @@ with tab_detail:
             st.plotly_chart(go.Figure(go.Bar(x=contrib.index, y=contrib.values))
                             .update_layout(height=280, yaxis_tickformat=".0%"), use_container_width=True)
             heading("Trade statistics", "trade_stats", level="bold")
-            st.dataframe(pd.Series(o["stats"]).round(3).rename("value"), use_container_width=True)
+            currency = o["summary"]["canonical_report"]["currency"]
+            st.dataframe(pd.Series({
+                name: format_metric(name, value, currency)
+                for name, value in o["stats"].items()
+            }).rename("value"), use_container_width=True)
         with right:
             heading("Regime table (stock = what the stock did on those days)", "regime_table", level="bold")
-            st.dataframe(o["regimes"].round(4), use_container_width=True)
+            st.dataframe(format_metric_frame(
+                o["regimes"], {
+                    "in_market": "average_exposure",
+                    "strategy": "total_return",
+                    "stock": "total_return",
+                    "fees": "fees_drag",
+                }, currency,
+            ), use_container_width=True)
             heading("Year by year", "yearly", level="bold")
-            st.dataframe(o["yearly"].round(3), use_container_width=True)
+            st.dataframe(format_metric_frame(
+                o["yearly"], {"strategy": "total_return", "buy_hold": "total_return"},
+                currency,
+            ), use_container_width=True)
 
 with tab_trades:
     heading("Trades & export", "trades_tab")
@@ -878,11 +897,22 @@ with tab_trades:
         trades = o["trades"]
         if len(trades):
             heading("By side (return per trade)", "by_side", level="bold")
-            st.dataframe(trades.groupby("side")["return"]
-                         .agg(trades="count", avg="mean", best="max", worst="min").round(4),
-                         use_container_width=True)
+            currency = o["summary"]["canonical_report"]["currency"]
+            side_results = trades.groupby("side")["return"].agg(
+                trades="count", avg="mean", best="max", worst="min"
+            )
+            st.dataframe(format_metric_frame(
+                side_results, {
+                    "avg": "total_return",
+                    "best": "total_return",
+                    "worst": "total_return",
+                }, currency,
+            ), use_container_width=True)
         heading("Trade log", "trade_log", level="bold")
-        st.dataframe(trades, use_container_width=True, hide_index=True)
+        st.dataframe(
+            format_metric_frame(trades, {"return": "total_return"}),
+            use_container_width=True, hide_index=True,
+        )
         heading("Action log", "action_log", level="bold")
         st.dataframe(o["actions"], use_container_width=True, hide_index=True)
         d1, d2 = st.columns(2)

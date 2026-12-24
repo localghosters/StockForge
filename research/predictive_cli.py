@@ -3,6 +3,12 @@
 import argparse
 
 import config
+from portfolio.metric_formatting import format_metric
+from research.baseline_comparison import (
+    baseline_comparison_text,
+    baselines_from_flat_metrics,
+    compare_regression_baselines,
+)
 from data.fetch import download_prices
 from research.predictive import (
     FeatureConfig,
@@ -57,12 +63,23 @@ def main(argv=None):
     print(f"Chronological folds: {len(result['folds'])}")
     print("Aggregate metrics:")
     for name, value in result["aggregate"].items():
-        print(f"  {name}: {value:.6f}")
+        print(
+            f"  {name}: "
+            f"{format_metric(name, value, percentage=args.target in {'return', 'volatility'})}"
+        )
+    if kind == "return":
+        comparison = compare_regression_baselines(
+            result["aggregate"], baselines_from_flat_metrics(result["aggregate"])
+        )
+        print(f"Baseline assessment: {baseline_comparison_text(comparison)}")
     print("Fold results:")
     for fold in result["folds"]:
         print(
             f"  {fold['test_start'].date()} to {fold['test_end'].date()}: "
-            + ", ".join(f"{name}={value:.6f}" for name, value in fold["metrics"].items())
+            + ", ".join(
+                f"{name}={format_metric(name, value, percentage=args.target in {'return', 'volatility'})}"
+                for name, value in fold["metrics"].items()
+            )
         )
     print("Historical model output only; not a forecast or investment recommendation.")
     return 0
