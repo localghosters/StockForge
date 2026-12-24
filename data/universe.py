@@ -104,7 +104,7 @@ US_LARGE = [
 US_SMALL = US_LARGE[:25]
 
 # Diversified asset classes: the universe the project's trend-filter evidence is about.
-ETF_ASSETS = ["SPY", "QQQ", "EFA", "TLT", "GLD"]
+ETF_ASSETS = ["SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"]
 
 UNIVERSES = {
     "us_small": US_SMALL,

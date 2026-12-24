@@ -111,11 +111,12 @@ python stockforge.py signals --no-log
 ```
 
 With no ticker arguments, the basket comes from `LIVE_TICKERS` in `config.py` (currently
-`SPY`, `QQQ`, `EFA`, `TLT`, `GLD`). The default annual volatility target is
-`LIVE_VOL_TARGET` (currently `0.10`); `0` disables it for a run. The trend score is the
-share of configured 50/100/200-day lookbacks that price is above; volatility targeting
-can scale exposure down. Each asset gets its signal divided by the number of basket
-assets, so weights are capped at `1/N`; uninvested weight is cash.
+`SPY`, `QQQ`, `EFA`, `TLT`, `GLD`, `IEF`, `EEM`, `VNQ`, `DBC`). The default annual
+volatility target is `LIVE_VOL_TARGET` (currently `0.15`); `0` disables it for a run.
+The trend score is the share of configured 100/150/200-day lookbacks that price is above;
+volatility targeting can scale exposure down. Each asset gets its signal divided by the
+number of basket assets, so weights are capped at `1/N`; after 60 tracked days, a 7.5%
+portfolio drawdown halves targets until recovery above 3.75%. Uninvested weight is cash.
 
 The output includes ticker, last date and close, distance from the 200-day average,
 signal, weight and (when applicable) previous weight/change status. `--band` sets the
@@ -486,16 +487,17 @@ Edit `config.py` to change global defaults. The most-used settings are:
 
 | Setting | Default | Used for |
 |---|---|---|
-| `TICKERS` | `AAPL`, `MSFT`, `RELIANCE.NS`, `GOOGL`, `JPM`, `XOM`, `INFY.NS`, `HDFCBANK.NS` | Original backtest and dashboard universe. |
-| `START_DATE`, `END_DATE` | `2018-01-01`, `None` | Price history interval; leave warm-up history before evaluation. |
-| `EVAL_START` | `2023-01-01` | Default scored-period start. |
+| `TICKERS` | `SPY`, `QQQ`, `EFA`, `TLT`, `GLD`, `IEF`, `EEM`, `VNQ`, `DBC` | Default ETF universe for the CLI backtest and dashboard. |
+| `START_DATE`, `END_DATE` | `2004-01-01`, `None` | Price history interval; earlier data is warm-up. |
+| `EVAL_START` | `2012-01-01` | Default scored-period start. |
 | `INITIAL_CAPITAL`, `FEE_RATE` | `100000`, `0.001` | Original backtest capital and proportional turnover fee. |
-| `ALLOW_SHORT`, `SHORT_BORROW_RATE` | `True`, `0.02` | Original backtest shorting and annual borrow assumption. |
+| `ALLOW_SHORT`, `SHORT_BORROW_RATE` | `False`, `0.02` | Shorting is disabled by default. |
 | `CASH_RATE` | `0.0` | Flat annual yield assumed on uninvested capital. |
-| `LIVE_TICKERS` | `SPY`, `QQQ`, `EFA`, `TLT`, `GLD` | Default live signal/tracker basket. |
-| `LIVE_VOL_TARGET`, `LIVE_FEE_RATE`, `LIVE_BAND` | `0.10`, `0.001`, `0.05` | Signal risk scaling, paper-tracker fee and signal rebalance band. |
-| `LIVE_LOOKBACKS` | `(50, 100, 200)` | Moving averages in the live trend vote. |
-| `SHOW_CHARTS`, `SAVE_FILES`, `DETAIL_TICKERS` | `True`, `False`, `["AAPL"]` | Original CLI chart and output behavior. |
+| `LIVE_TICKERS` | `SPY`, `QQQ`, `EFA`, `TLT`, `GLD`, `IEF`, `EEM`, `VNQ`, `DBC` | Default live signal/tracker basket. |
+| `LIVE_VOL_TARGET`, `LIVE_FEE_RATE`, `LIVE_BAND` | `0.15`, `0.001`, `0.05` | Signal volatility target, paper-tracker fee and signal rebalance band. |
+| `LIVE_LOOKBACKS` | `(100, 150, 200)` | Moving averages in the live trend vote. |
+| `LIVE_DRAWDOWN_REDUCTION`, `LIVE_DRAWDOWN_REACTIVATION`, `LIVE_DRAWDOWN_REDUCED_EXPOSURE` | `-0.075`, `-0.0375`, `0.5` | After 60 tracked days, halve paper-signal targets at a 7.5% drawdown until recovery above 3.75%. |
+| `SHOW_CHARTS`, `SAVE_FILES`, `DETAIL_TICKERS` | `True`, `False`, `["SPY"]` | CLI chart and output behavior. |
 
 The original backtest also uses the regime thresholds `ADX_TREND`, `ADX_RANGE`,
 `VOL_CAP`, and the crossover periods `SHORT_WINDOW`, `LONG_WINDOW`. Read `config.py` for

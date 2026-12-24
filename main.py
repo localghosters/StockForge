@@ -8,6 +8,7 @@ from database.db import create_tables, save_prices, load_prices
 from backtesting.pipeline import run_pipeline
 from portfolio.metric_formatting import format_metric, format_metric_frame
 from visualisation.plots import plot_overview, plot_detail
+from strategies import trend_filter
 
 RESULTS_DIR = config.BASE_DIR / "results"
 
@@ -42,7 +43,13 @@ def main():
 
         prices = load_prices(ticker)
         out = run_pipeline(prices, config.EVAL_START, config.INITIAL_CAPITAL,
-                           config.FEE_RATE, config.SHORT_BORROW_RATE, config.ALLOW_SHORT,
+                           config.FEE_RATE, config.SHORT_BORROW_RATE, allow_short=False,
+                           strategy_params={"trend_filter": {
+                               "lookbacks": config.LIVE_LOOKBACKS,
+                               "target_vol": config.LIVE_VOL_TARGET or None,
+                               "band": config.LIVE_BAND,
+                           }},
+                           fill="next_open", strategies=[trend_filter], gated=False,
                            cash_rate=config.CASH_RATE, asset=ticker)
         result, trades, actions = out["result"], out["trades"], out["actions"]
         results[ticker] = result

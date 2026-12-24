@@ -14,7 +14,7 @@ have watched it behave for a meaningful stretch.
    ```bash
    python stockforge.py signals
    ```
-   The basket and volatility target come from `LIVE_TICKERS` and `LIVE_VOL_TARGET` in `config.py`. You can also pass your own tickers: `python stockforge.py signals SPY QQQ GLD`.
+   The basket, lookbacks and volatility target come from `LIVE_TICKERS`, `LIVE_LOOKBACKS` and `LIVE_VOL_TARGET` in `config.py`. The default basket is SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ and DBC. You can also pass your own tickers: `python stockforge.py signals SPY QQQ GLD`.
 2. Check `last_date` in the output. If it is not the most recent trading day, the data
    provider hasn't published it yet; run it again later.
 3. Read the table:
@@ -23,14 +23,16 @@ have watched it behave for a meaningful stretch.
    |---|---|
    | `close` | Last close used |
    | `sma200_gap` | Close vs its 200-day average (negative = below) |
-   | `signal` | Trend score 0–1: the share of the 50/100/200-day averages price is above, scaled down by the vol target if used |
-   | `weight` | Share of the portfolio: `signal / number of assets`. Each asset is capped at `1/N`. |
+   | `signal` | Trend score 0–1: the share of the configured moving averages price is above, scaled down by the vol target if used |
+   | `weight` | Share of the portfolio: `signal / number of assets`, halved while the drawdown guard is active. Each asset is capped at `1/N`. |
+   | `portfolio_drawdown`, `drawdown_scale`, `drawdown_guard_active` | Simulated paper-portfolio drawdown and whether the 7.5% guard is scaling targets. The guard is inactive until 60 trading days exist. |
    | `prev_weight`, `changed` | Weight on the previous logged run, and whether it moved by more than 1 percentage point (`--min-change`) |
 
    Weights sum to at most 100%; the remainder is cash. A mostly-cash portfolio is normal
    when most assets are in downtrends: that is the mechanism that limited drawdowns in the backtests.
-4. Each run is appended to `results/signals_log.csv` (git-ignored).
-5. Execute on paper at **the next session's open**. That matches the `next_open` fill
+4. After 60 trading days of paper-equity history, the signal generator halves all target weights when portfolio drawdown reaches 7.5% and restores normal targets after drawdown recovers above 3.75%. Until enough history exists the guard is shown as inactive. This uses simulated paper equity, not broker holdings or actual account P&L.
+5. Each run is appended to `results/signals_log.csv` (git-ignored).
+6. Execute on paper at **the next session's open**. That matches the `next_open` fill
    model the backtests assume. Record the fill price you would have got.
 
 ## Turning weights into trades
@@ -47,7 +49,7 @@ takes the latest logged targets and last closes and prints, for each asset, the 
 python stockforge.py track
 ```
 
-reads `results/signals_log.csv` and simulates following your signals with the same timing the backtests assume (weights decided at a close take effect at the next open, every change pays the fee `LIVE_FEE_RATE`). It compares the result with equal-weight buy & hold of the same assets and prints total return, max drawdown, average exposure and turnover. Until there are 60 trading days of history it says so and withholds annualised figures: a few weeks of results mean almost nothing. The dashboard's *Paper tracking* tab shows the same thing with charts.
+reads `results/signals_log.csv` and simulates following your signals with the same timing the backtests assume (weights decided at a close take effect at the next open, every change pays the fee `LIVE_FEE_RATE`). It compares the result with equal-weight buy & hold of the same assets and prints total return, max drawdown, average exposure and turnover. Until there are 60 trading days of history it says so and withholds annualised figures: a few weeks of results mean almost nothing. The live signal drawdown guard also stays inactive until it has those 60 paper-trading days. The dashboard's *Paper tracking* tab shows the same thing with charts.
 
 Days you didn't run the script keep the previous weights, and running it twice for the same market day is harmless (the later run wins).
 
@@ -149,6 +151,7 @@ These assumptions are deterministic research inputs, not predictions of real fil
   Real rates change over time, so treat any single number as an assumption.
 - **Shorting:** the live script is long-only. Retail short selling in Indian cash equities
   is generally restricted, so don't add shorts without checking what your broker and the rules allow.
+- **Drawdown guard:** the 7.5% trigger halves paper target weights and restores them only after recovery above 3.75%. It is checked after each logged paper session, so gaps and overnight losses can exceed the trigger. It does not place broker stop orders or protect actual holdings.
 
 ## When to stop and re-think
 

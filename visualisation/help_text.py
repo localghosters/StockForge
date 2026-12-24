@@ -34,6 +34,8 @@ def _metric(title, what, read, note=""):
 
 _LOOKBACKS = "/".join(str(n) for n in config.LIVE_LOOKBACKS)
 _UNI = {k: len(v) for k, v in UNIVERSES.items()}
+_DRAWDOWN_REDUCTION = abs(config.LIVE_DRAWDOWN_REDUCTION) * 100
+_DRAWDOWN_REACTIVATION = abs(config.LIVE_DRAWDOWN_REACTIVATION) * 100
 
 HELP = {
     # ------------------------------------------------------------------ whole app
@@ -152,9 +154,16 @@ HELP = {
         "Ambiguous bars are not silently treated as exact trigger-price fills.",
         "Close-only results do not model intraday movements.",
     ),
-    "risk_controls_enabled": Help(
-        "Enable protective portfolio controls",
-        "Applies optional exposure, drawdown, periodic-loss, volatility-target and holding-period rules to the selected portfolio simulation.",
+    "portfolio_drawdown_guard_enabled": Help(
+        "Enable portfolio drawdown guard",
+        "Applies the portfolio-level exposure reduction rule to the allocation simulation.",
+        f"The default guard halves exposure after a {_DRAWDOWN_REDUCTION:g}% drawdown and restores it above "
+        f"{_DRAWDOWN_REACTIVATION:g}%.",
+        "It uses prior simulated equity only; it is not a stop order and cannot prevent losses.",
+    ),
+    "advanced_risk_controls_enabled": Help(
+        "Enable additional portfolio controls",
+        "Applies optional exposure, periodic-loss, volatility-target and holding-period rules to the selected portfolio simulation.",
         "These controls can reduce exposure or suspend simulated positions when prior outcomes or configured limits warrant it.",
         "Controls use prior realized returns only. They are simulations, not guarantees, and can affect turnover and fees.",
     ),
@@ -173,7 +182,7 @@ HELP = {
     "risk_drawdown": Help(
         "Drawdown reduction threshold",
         "Drawdown from the highest historical simulated equity at which exposure is reduced.",
-        "The multiplier below remains in force until drawdown recovers to a quarter of the reduction threshold.",
+        "The multiplier below remains in force until drawdown recovers to half of the reduction threshold.",
         "Only prior equity is used for each decision; the trigger does not prevent losses.",
     ),
     "risk_reduced_exposure": Help(
@@ -406,16 +415,18 @@ HELP = {
         "Today's target weights",
         "For each asset in the basket the dashboard checks whether its price is above its moving averages "
         f"({_LOOKBACKS} days by default). The share of averages it is above becomes the asset's trend score "
-        "(0 to 1) and each asset gets up to an equal share of the portfolio, scaled by that score. "
-        "What is not invested is cash.",
+        "(0 to 1) and each asset gets up to an equal share of the portfolio, scaled by that score and the "
+        "volatility target. After 60 paper-trading days, a portfolio drawdown of "
+        f"{_DRAWDOWN_REDUCTION:g}% halves target weights until recovery above "
+        f"{_DRAWDOWN_REACTIVATION:g}%. What is not invested is cash.",
         "Gives a rule-based target allocation to follow on paper.",
         "Run it after the market closes. No orders are placed.",
     ),
     "basket": Help(
         "Basket",
-        "The assets the signals are computed for. The default (LIVE_TICKERS in config.py) is five ETFs, "
-        "each standing for a different kind of asset: SPY (large US stocks), QQQ (large US tech-heavy "
-        "stocks), EFA (stocks in other developed countries), TLT (long-term US government bonds) and GLD (gold).",
+        "The default (LIVE_TICKERS in config.py) is nine US-listed ETFs: SPY and QQQ (US stocks), "
+        "EFA and EEM (developed and emerging markets), TLT and IEF (long- and intermediate-term US "
+        "Treasuries), GLD (gold), VNQ (US real estate) and DBC (commodities).",
         "A basket of different asset types is what the trend-filter research in this project is based on.",
         "Each asset gets an equal share of the portfolio, so adding or removing assets changes every weight.",
     ),

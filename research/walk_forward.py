@@ -13,7 +13,7 @@ the same dates.
 
 --rule sma   chooses the window of "close above the N-day average" (N from 50 to 300 days).
 --rule vote  chooses among 12 trend-vote rules: 4 lookback sets x {no, 10%, 15%} volatility target,
-             including the live rule (50/100/200 vote with a 10% target).
+             including the live rule (50/100/200 vote with the configured LIVE_VOL_TARGET).
 
 How to read it: if walk-forward is no better than the fixed reference rule, re-tuning adds
 nothing and the benefit comes from the trend filter itself. If it is worse, tuning to the past is
@@ -44,7 +44,8 @@ SMA_REFERENCE = 200
 LOOKBACK_SETS = {"30/60/120": (30, 60, 120), "50/100/200": (50, 100, 200),
                  "100/150/200": (100, 150, 200), "50/100/150/200/250": (50, 100, 150, 200, 250)}
 VOL_TARGETS = {"no vt": None, "vt10": 0.10, "vt15": 0.15}
-LIVE_LABEL = "50/100/200 vt10"
+LIVE_VOL_LABEL = "no vt" if not config.LIVE_VOL_TARGET else f"vt{int(round(config.LIVE_VOL_TARGET * 100))}"
+LIVE_LABEL = f"50/100/200 {LIVE_VOL_LABEL}"
 VOTE_FIXED = [LIVE_LABEL, "50/100/200 no vt", "100/150/200 vt10"]
 
 

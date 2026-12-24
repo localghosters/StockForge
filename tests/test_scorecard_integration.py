@@ -61,7 +61,9 @@ def test_registry_has_the_live_rule_and_it_matches_the_config():
 
 
 def test_etf_assets_universe_exists_and_matches_the_live_basket_default():
-    assert UNIVERSES["etf_assets"] == ETF_ASSETS == ["SPY", "QQQ", "EFA", "TLT", "GLD"]
+    assert UNIVERSES["etf_assets"] == ETF_ASSETS == [
+        "SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"
+    ]
 
 
 def _import_runner():
@@ -89,7 +91,7 @@ def test_scorecard_runs_end_to_end_on_the_etf_universe_with_a_cash_rate():
         mod.create_tables = lambda: None
         res = {s: mod.run_scorecard(s, "etf_assets", "2024-01-01", cash_rate=0.03) for s in ("buy_and_hold", "live_rule", "regime_long")}
         for name, r in res.items():
-            assert r is not None and r["total"] == 6 and r["stocks"] == 5 and r["cash_rate"] == 0.03, name
+            assert r is not None and r["total"] == 6 and r["stocks"] == 9 and r["cash_rate"] == 0.03, name
             assert any(m == "Cash yield" and v.startswith("3.00%") for m, v in r["info"])
         random_row = [c for c in res["buy_and_hold"]["checks"] if c[0] == "Random timing p"][0]
         assert random_row[3] is False                                  # buy and hold has no timing skill
@@ -124,7 +126,7 @@ def test_report_lines_keep_a_space_between_label_and_value():
 
 def test_live_lookbacks_and_band_defaults_are_sane_and_used():
     import live.signals_today as sg
-    assert tuple(config.LIVE_LOOKBACKS) == (50, 100, 200) and 0 <= config.LIVE_BAND <= 0.3
+    assert tuple(config.LIVE_LOOKBACKS) == (100, 150, 200) and 0 <= config.LIVE_BAND <= 0.3
     prices = _prices(5)
     saved = config.LIVE_LOOKBACKS
     try:
