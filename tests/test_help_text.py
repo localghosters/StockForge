@@ -147,6 +147,46 @@ def test_unknown_help_topic_renders_fallback_instead_of_crashing(monkeypatch):
     )
 
 
+def test_repeated_metric_help_topics_use_distinct_popover_keys(monkeypatch):
+    from unittest.mock import MagicMock
+    from visualisation import help_ui
+
+    streamlit = MagicMock()
+    monkeypatch.setattr(help_ui, "st", streamlit)
+
+    help_ui.metric("Sharpe", "0.8", "m_sharpe", suffix="_sharpe")
+    help_ui.metric("Sharpe ratio", "0.8", "m_sharpe", suffix="_sharpe_ratio")
+    help_ui.metric("CAGR", "5%", "m_cagr", suffix="_cagr")
+
+    keys = [call.kwargs["key"] for call in streamlit.popover.call_args_list]
+    assert keys == [
+        "help_m_sharpe_sharpe",
+        "help_m_sharpe_sharpe_ratio",
+        "help_m_cagr_cagr",
+    ]
+    assert len(keys) == len(set(keys))
+    assert streamlit.markdown.call_args_list[0].args[0] == f"**{HELP['m_sharpe'].title}**"
+    assert any(call.args[0] == f"**{HELP['m_cagr'].title}**" for call in streamlit.markdown.call_args_list)
+
+
+def test_dashboard_summary_metrics_use_the_summary_key_as_help_suffix():
+    dashboard = ast.parse((ROOT / "dashboard.py").read_text())
+    metric_call = next(
+        node for node in ast.walk(dashboard)
+        if isinstance(node, ast.Call) and _name(node) == "metric"
+        and node.args and isinstance(node.args[0], ast.Call)
+        and isinstance(node.args[0].func, ast.Attribute)
+        and node.args[0].func.attr == "replace"
+    )
+    suffix = next(keyword.value for keyword in metric_call.keywords if keyword.arg == "suffix")
+
+    assert isinstance(suffix, ast.JoinedStr)
+    assert len(suffix.values) == 2
+    assert isinstance(suffix.values[0], ast.Constant) and suffix.values[0].value == "_"
+    assert isinstance(suffix.values[1], ast.FormattedValue)
+    assert isinstance(suffix.values[1].value, ast.Name) and suffix.values[1].value.id == "k"
+
+
 def test_every_input_widget_has_help():
     """Coverage audit: an input widget called directly (not through field/inline) needs a reason."""
     bare = []
