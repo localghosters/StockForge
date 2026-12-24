@@ -190,10 +190,11 @@ regime. The pipeline also contains long-only trend filters and raw/filtered SMA 
 strategies, but `main.py` does not expose a CLI switch to select them; use the dashboard,
 Python API, scorecard, or another research command where supported.
 
-The engine applies a signal with a one-bar delay. It supports `close` fills (optimistic)
-and `next_open` fills (more realistic); costs apply to turnover, shorts can incur borrow
-cost, and uninvested capital can earn the configured flat cash rate. Buy & hold is shown
-as a comparison.
+The engine applies a signal only after the signal bar has completed. The compatible
+`close` setting executes at the next available close; `next_open` executes at the next
+open and separates overnight and intraday returns. The result includes gross and net
+returns, costs on actual position changes, turnover, open/closed trade status and borrow
+costs. Buy & hold is shown as a comparison.
 
 ### Dashboard
 
@@ -548,8 +549,8 @@ library examples, dashboard explanations and troubleshooting. Use
 
 ## What the results do and do not mean
 
-- A backtest is a simulation with the supplied price data and assumptions. Close fills
-  are optimistic; next-open fills are the more realistic supported model.
+- A backtest is a simulation with the supplied price data and assumptions. The `close`
+  API option means next available close; next-open additionally models the overnight gap.
 - Fees, spread, slippage, liquidity, taxes, and market impact in real trading can differ
   from the assumptions. Not every CLI simulates all of them.
 - Historical parameter search can overfit even when validation folds and a final test

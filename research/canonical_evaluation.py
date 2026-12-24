@@ -18,6 +18,7 @@ from backtesting.execution import (
     LiquidityConstraints,
     simulate_order,
 )
+from portfolio.diagnostics import trade_log
 from data.costs import MarketCostSchedule
 from data.dataset import fingerprint_dataset
 from data.evaluation import evaluation_profile
@@ -66,7 +67,7 @@ class EvaluationConfig:
 
     @property
     def fill_label(self):
-        return "optimistic_close_fill" if self.fill == "close" else "next_available_open"
+        return "next_available_close" if self.fill == "close" else "next_available_open"
 
 
 def _validate_prices(prices: pd.DataFrame, name: str) -> pd.DataFrame:
@@ -99,14 +100,11 @@ def _cost_resolver(costs, fee_rate):
     return None, None
 
 
-def _episode_returns(position: pd.Series, returns: pd.Series) -> list[float]:
-    signs = np.sign(position.astype(float))
-    episodes = []
-    active = signs != 0
-    groups = (signs != signs.shift(fill_value=0)).cumsum()
-    for _, values in returns[active].groupby(groups[active]):
-        episodes.append(float((1 + values.fillna(0)).prod() - 1))
-    return episodes
+def _episode_returns(result: pd.DataFrame) -> list[float]:
+    episodes = trade_log(result)
+    if "is_open" in episodes:
+        episodes = episodes[~episodes["is_open"]]
+    return episodes["return"].astype(float).tolist()
 
 
 def _risk_metrics(returns: pd.Series, initial_capital: float, periods_per_year: int,
@@ -187,9 +185,14 @@ def _risk_metrics(returns: pd.Series, initial_capital: float, periods_per_year: 
 
 def _cost_breakdown(result: pd.DataFrame, schedule: MarketCostSchedule | None,
                     initial_capital: float, fee_rate: float) -> tuple[float, dict]:
+    if "transaction_cost" in result:
+        total = float(result["transaction_cost"].sum())
+    elif "execution_audit" not in result:
+        total = float((result["trade"] * fee_rate).sum() * initial_capital)
+    else:
+        total = float(result["execution_cost_fraction"].sum() * initial_capital)
     if "execution_audit" not in result:
-        return float((result["trade"] * fee_rate).sum() * initial_capital), {}
-    total = float(result["execution_cost_fraction"].sum() * initial_capital)
+        return total, {}
     breakdown = {}
     if schedule is not None:
         for date, audit in result["execution_audit"].items():
@@ -227,7 +230,7 @@ def _matched_benchmark(result: pd.DataFrame, benchmark_prices: pd.DataFrame,
         execution_cost=resolver,
         liquidity=liquidity,
     )
-    values = benchmark_result["strategy_return"].fillna(0.0)
+    values = benchmark_result["strategy_return"].iloc[1:].fillna(0.0)
     amount, _ = _cost_breakdown(
         benchmark_result, schedule, config.initial_capital,
         config.fee_rate if resolver is None else 0.0,
@@ -236,7 +239,7 @@ def _matched_benchmark(result: pd.DataFrame, benchmark_prices: pd.DataFrame,
         values, config.initial_capital, config.periods_per_year,
         config.risk_free_rate, position=benchmark_result["position"],
         turnover=benchmark_result["trade"], transaction_cost=amount,
-        trade_returns=_episode_returns(benchmark_result["position"], values),
+        trade_returns=_episode_returns(benchmark_result),
     )
     return benchmark_result, metrics
 
@@ -334,7 +337,7 @@ def evaluate_strategy(
         result, schedule, config.initial_capital,
         config.fee_rate if resolver is None else 0.0,
     )
-    returns = result["strategy_return"].fillna(0.0)
+    returns = result["strategy_return"].iloc[1:].fillna(0.0)
     metrics = _risk_metrics(
         returns,
         config.initial_capital,
@@ -343,10 +346,21 @@ def evaluate_strategy(
         position=result["position"],
         turnover=result["trade"],
         transaction_cost=total_cost,
-        trade_returns=_episode_returns(result["position"], returns),
+        trade_returns=_episode_returns(result),
     )
     metrics["borrow_costs"] = float(
         (result["borrow"].fillna(0) * result["equity"].shift(1).fillna(config.initial_capital)).sum()
+    )
+    metrics["gross_total_return"] = float(
+        (1 + result["gross_strategy_return"].fillna(0)).prod() - 1
+    )
+    metrics["net_total_return"] = metrics["total_return"]
+    episodes = trade_log(result)
+    completed = episodes[~episodes["is_open"]]
+    metrics["completed_trade_count"] = int(len(completed))
+    metrics["open_trade_count"] = int(episodes["is_open"].sum())
+    metrics["average_holding_period"] = (
+        float(completed["days"].mean()) if len(completed) else None
     )
     benchmark = None
     if benchmark_prices is not None:
@@ -370,7 +384,7 @@ def evaluate_strategy(
         "fill": config.fill,
         "fill_label": config.fill_label,
         "signal_information_cutoff": "daily close",
-        "execution": "next available open" if config.fill == "next_open" else "same-session close (optimistic)",
+        "execution": "next available open" if config.fill == "next_open" else "next available close",
         "transaction_cost_classification": "simulated_estimate",
         "cost_schedule_source": schedule.source if schedule else "caller-supplied flat assumptions",
         "cost_schedule_type": schedule.assumption_type if schedule else "simulated_estimate",
@@ -409,8 +423,6 @@ def evaluate_strategy(
             "Historical evaluation is not evidence of future profitability.",
             *(["No benchmark data supplied; benchmark-relative performance is undefined."]
               if benchmark is None else []),
-            *(["Close-fill evaluation is optimistic."]
-              if config.fill == "close" else []),
         ],
     }
     identity = {
@@ -600,12 +612,14 @@ def _simulate_weight_portfolio(
 
         turnover = 0.0
         order_records = []
-        target = targets.loc[date].copy()
-        has_target = target.notna().all()
-        target.name = (
-            index[offset - 1] if fill == "next_open" and offset else
-            None if fill == "next_open" else date
+        target_date = index[offset - 1] if fill == "close" and offset else date
+        target = (
+            targets.loc[target_date].copy()
+            if fill != "close" or offset
+            else pd.Series(np.nan, index=names, dtype=float)
         )
+        has_target = target.notna().all()
+        target.name = index[offset - 1] if offset else None
         if fill == "next_open" and has_target:
             turnover, order_records = apply_target(
                 date, target, opens, equity_open,
@@ -616,7 +630,7 @@ def _simulate_weight_portfolio(
             for name in names
         }
         equity_close = cash + sum(close_values.values())
-        if fill == "close" and has_target:
+        if fill == "close" and offset and has_target:
             refs = {name: float(frame_rows[name]["close"]) for name in names}
             turnover, order_records = apply_target(
                 date, target, refs, equity_close,
@@ -635,13 +649,15 @@ def _simulate_weight_portfolio(
             for name in names
         }
         cash_weight = cash / equity_close
+        transaction_cost = sum(
+            float(item["execution_cost"]) for item in order_records
+        )
         rows.append({
             "portfolio_return": daily_return,
+            "gross_portfolio_return": daily_return + transaction_cost / previous_equity,
             "equity": equity_close,
             "turnover": turnover,
-            "transaction_cost": sum(
-                float(item["execution_cost"]) for item in order_records
-            ),
+            "transaction_cost": transaction_cost,
             "cash_weight": cash_weight,
             "gross_exposure": sum(abs(value) for value in current_weights.values()),
             "execution_audit": order_records,
@@ -649,6 +665,9 @@ def _simulate_weight_portfolio(
         weight_rows.append({**current_weights, "cash": cash_weight})
         previous_equity = equity_close
     daily = pd.DataFrame(rows, index=index)
+    daily["gross_equity"] = initial_capital * (
+        1 + daily["gross_portfolio_return"]
+    ).cumprod()
     daily.index.name = index.name
     weights = pd.DataFrame(weight_rows, index=index)
     weights.index.name = index.name
@@ -676,7 +695,7 @@ def evaluate_portfolio(
     benchmark_name: str | None = None,
     strategy: str = "target_weight_portfolio",
 ) -> dict:
-    """Run a multi-asset portfolio on the same next-open execution assumptions."""
+    """Run a multi-asset portfolio with next-open or next-close execution."""
     profile = evaluation_profile(market)
     names = list(prices)
     if not names:
@@ -729,7 +748,7 @@ def evaluate_portfolio(
         cash_rate=cash_rate,
         periods_per_year=periods_per_year,
     )
-    returns = daily["portfolio_return"]
+    returns = daily["portfolio_return"].iloc[1:]
     metrics = _risk_metrics(
         returns,
         initial_capital,
@@ -739,6 +758,10 @@ def evaluate_portfolio(
         transaction_cost=float(daily["transaction_cost"].sum()),
     )
     metrics["borrow_costs"] = 0.0
+    metrics["gross_total_return"] = float(
+        (1 + daily["gross_portfolio_return"]).prod() - 1
+    )
+    metrics["net_total_return"] = metrics["total_return"]
     metrics["average_exposure"] = float(daily["gross_exposure"].mean())
     benchmark = None
     if benchmark_prices is not None:
@@ -759,7 +782,7 @@ def evaluate_portfolio(
             execution_cost=resolver,
             liquidity=liquidity,
         )
-        benchmark_returns = base_result["strategy_return"].fillna(0)
+        benchmark_returns = base_result["strategy_return"].iloc[1:].fillna(0)
         benchmark_cost, _ = _cost_breakdown(
             base_result, schedule, initial_capital,
             fee_rate if resolver is None else 0.0,
@@ -812,6 +835,7 @@ def evaluate_portfolio(
             "fill": fill,
             "fill_label": config.fill_label,
             "signal_information_cutoff": "daily close",
+            "execution": "next available open" if fill == "next_open" else "next available close",
             "transaction_cost_classification": "simulated_estimate",
             "cost_schedule_source": schedule.source if schedule else "caller-supplied flat assumptions",
             "currency": config.currency,
@@ -819,7 +843,6 @@ def evaluate_portfolio(
         },
         "warnings": [
             "Historical evaluation is not evidence of future profitability.",
-            *(["Close-fill evaluation is optimistic."] if fill == "close" else []),
             *(["No benchmark data supplied; benchmark-relative performance is undefined."]
               if benchmark is None else []),
         ],

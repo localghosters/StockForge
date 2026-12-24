@@ -147,11 +147,11 @@ python main.py
 |---|---|
 | **Regime table** | Days spent in each market regime (`prev_regime` = the regime the previous day), how much of the time you were invested there (`in_market`), the strategy's return (`strategy`), what the stock did on those days (`stock`), and fees paid. Shows *where* the strategy makes or loses money. |
 | **Return of each strategy before fees** | Contribution of each sub-strategy (`trend_breakout`, `mean_reversion`). |
-| **Trade statistics** | `trades`, `time_in_market`, `fees_drag`, `borrow_drag`, `win_rate`, `profit_factor`, `avg_win`, `avg_loss`, `avg_days_held`. Profit factor is gross winning trade returns divided by gross losing trade returns; it is undefined when there are no losses. |
+| **Trade statistics** | Total `trades`, `completed_trades`, `open_trades`, `time_in_market`, `fees_drag`, `borrow_drag`, `win_rate`, `profit_factor`, `avg_win`, `avg_loss` and average completed holding period. Open trades are marked explicitly and excluded from win rate and profit factor. |
 | **Results by side** | Long vs short trades: count, average, best and worst return per trade. |
 | **Last 8 actions** | Recent BUY / SELL / SHORT / COVER decisions with price and regime. |
 | **Year by year** | Strategy vs buy & hold per calendar year. |
-| **Summary** | `total_return`, `annual_return`, `sharpe`, `max_drawdown`, `buy_hold_return`, `buy_hold_drawdown`. |
+| **Summary** | Gross and net total return, `annual_return`, `sharpe`, `max_drawdown`, buy-and-hold return/drawdown, cost totals and trade counts. |
 
 **Quick judgement of the summary:** compare `max_drawdown` with `buy_hold_drawdown` and `sharpe`
 with buy & hold's. A strategy that sits out a big rally will show a low `total_return` against
@@ -189,7 +189,7 @@ A browser tab opens (normally http://localhost:8501). To use another port: `stre
 | **Allow shorting**, **Short borrow rate** | Shorting applies to the original, Donchian, and RSI(2) strategies. Trend filters and momentum are long-only. |
 | **Cash yield (annual)** | Yield on the part of the portfolio that isn't invested. Default from `config.CASH_RATE`. Affects the strategy only (buy & hold is fully invested) and the Sharpe shown is in excess of it. |
 | **Strategy** | *Regime-gated (original)*, either trend filter, *Donchian breakout (20/10)*, *RSI(2) mean reversion*, or *12-1 month momentum*. The last three are standalone experimental baselines; they are not robustness-validated recommendations. |
-| **Fill model** | *Close (optimistic)* or *Next open (realistic)*. Prefer next open. |
+| **Fill model** | *Next close* or *Next open*. Signals never execute on the close that produced them; next open also models the overnight gap separately from open-to-close movement. |
 | **Regime thresholds** | ADX trend/range and the volatility cap. They change the original strategy and the regime shading on the chart. |
 | **Strategy parameters** | Breakout windows and mean-reversion settings; these affect the original strategy and their respective standalone choices. |
 | **Run backtest** | Runs everything with the current settings. |
@@ -272,12 +272,12 @@ python -m research.robustness --cash-rate 0.03  # strategies earn 3%/yr on uninv
 
 It downloads data from 2004, evaluates five variants (original long-only, original long+short,
 "close above the 200-day average", the trend filter, and the trend filter with a 10% vol target)
-under three settings (close fill at 10 bps, next-open at 10 bps, next-open at 30 bps), over two
+under three settings (next-close fill at 10 bps, next-open at 10 bps, next-open at 30 bps), over two
 periods (2006–2014 and 2015–now). Nothing is tuned. It prints five tables:
 
 | Table | How to read it |
 |---|---|
-| **Average across tickers** | Compare each row's `annual`, `sharpe`, `max_dd` with the `bh_*` columns (buy & hold). `exposure` is the average fraction invested; `turnover/yr` times the fee is the annual cost drag. Trust the `next-open` rows. If a variant only works in the `close fill` row, it's an artefact of optimistic fills. |
+| **Average across tickers** | Compare each row's `annual`, `sharpe`, `max_dd` with the `bh_*` columns (buy & hold). `exposure` is the average fraction invested; `turnover/yr` times the fee is the annual cost drag. Compare next-close and next-open assumptions; a result that is sensitive to fill timing needs further investigation. |
 | **How often does it beat buy & hold on Sharpe** | `sum` of `count` tickers. Zero means it never wins on a per-ticker basis. |
 | **Diversified portfolios** | Equal-weight portfolios of the asset-class ETFs and of all tickers: strategy vs buy & hold. This is the table that matters for the trend filter. |
 | **Is the Sharpe gap real or noise** | `diff_vs_bh` with a 95% interval. If the interval includes 0, the difference from buy & hold isn't provable either way. |
@@ -285,7 +285,7 @@ periods (2006–2014 and 2015–now). Nothing is tuned. It prints five tables:
 
 **Good signs:** results hold in both periods, survive 30 bps, beat random timing, and the
 diversified portfolio improves risk-adjusted return or drawdown.
-**Bad signs:** it only works with close fills, in one period, or on one or two tickers.
+**Bad signs:** it only works with one fill assumption, in one period, or on one or two tickers.
 
 For the full evaluation protocol see [METHODOLOGY.md](METHODOLOGY.md).
 
@@ -771,7 +771,7 @@ Interpretation: an interval containing 0 means "can't tell from nothing"; a `p_v
 
 **Why is my strategy's return so much lower than buy & hold?** Strategies that go to cash miss rallies, and by default the engine pays 0% on cash (set `CASH_RATE` to model a yield). Judge them on drawdown and Sharpe as well as return.
 
-**What's the difference between the two fill models?** `close` assumes you trade at the same close that triggered the signal (optimistic). `next_open` trades at the next day's open (realistic). Use `next_open` for any decision.
+**What's the difference between the two fill models?** The compatible `close` setting executes at the next available close, one bar after the signal close. `next_open` executes at the next day's open and separates the prior position's overnight return from the new position's intraday return. Neither executes at the close that generated the signal.
 
 **Why do the heatmap's best cells not hold up later?** Because picking the best of many cells fits noise. Tune on earlier data, check on later data, and look for broad stable regions.
 

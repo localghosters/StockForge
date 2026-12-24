@@ -54,7 +54,8 @@ def main(argv=None):
     drawdown = result["equity"] / result["equity"].cummax() - 1
     print(f"Ticker: {args.ticker}")
     print(f"Period: {result.index[0].date()} to {result.index[-1].date()}")
-    print(f"Execution: {args.execution}; fill model: {fill}; fee: {args.fee_rate:.3%}")
+    fill_label = "next close" if fill == "close" else "next open"
+    print(f"Execution: {args.execution}; fill model: {fill_label}; fee: {args.fee_rate:.3%}")
     print(f"Activation: {config.activation_threshold:.2%}; distance method: {config.trail_method}")
     print(f"Ending equity: {result['equity'].iloc[-1]:.2f}")
     print(f"Total return: {result['equity'].iloc[-1] / args.capital - 1:.2%}")

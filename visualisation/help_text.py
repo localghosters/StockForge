@@ -311,10 +311,10 @@ HELP = {
         "Decides how realistic the backtest is.",
         "",
         terms=(
-            ("Close (optimistic)",
-             "Trades at the same close that produced the signal. In real life you only know that close once "
-             "the market has shut, so this flatters the result."),
-            ("Next open (realistic)",
+            ("Next close",
+             "A signal generated from one day's close is filled at the following available close. This supports "
+             "close-only data without using the signal bar's price as its fill."),
+            ("Next open",
              "Trades at the next day's opening price, which is what you could actually do after seeing the close."),
         ),
     ),
@@ -1075,7 +1075,7 @@ HELP = {
         "See how sensitive the result is to a setting. A result that holds across a neighbourhood of "
         "values is more believable than a single lucky cell.",
         "Choosing the best-looking cell on the scored period is overfitting: tune on earlier data, then "
-        "check on later data. The sweep always tests the original regime-gated strategy with close fills, "
+        "check on later data. The sweep always tests the original regime-gated strategy with next-close fills, "
         "whatever Strategy and Fill model are chosen in the sidebar.",
     ),
     "sweep_ticker": Help(

@@ -36,7 +36,7 @@ VARIANTS = {   # labels used in the output -> the shared strategy definitions in
     "trend 50/100/200 + 10% vol": STRATEGIES["trend_filter_vol10"],
 }
 SETTINGS = {  # name -> (fee per unit traded, fill model)
-    "close fill, 10bps": (0.001, "close"),
+    "next-close fill, 10bps": (0.001, "close"),
     "next-open, 10bps": (0.001, "next_open"),
     "next-open, 30bps": (0.003, "next_open"),
 }

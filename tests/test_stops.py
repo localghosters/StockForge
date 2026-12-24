@@ -103,13 +103,13 @@ def test_atr_and_rolling_volatility_distances_use_only_prior_history():
 
 
 def test_backtest_close_stop_uses_effective_position_and_records_event():
-    index = pd.bdate_range("2024-01-01", periods=6)
+    index = pd.bdate_range("2024-01-01", periods=7)
     df = pd.DataFrame({
-        "open": [100, 104, 110, 108, 106, 100],
-        "high": [100, 104, 110, 108, 106, 100],
-        "low": [100, 104, 110, 108, 106, 100],
-        "close": [100, 104, 110, 108, 106, 100],
-        "signal": [1, 1, 1, 1, 1, 1],
+        "open": [100, 104, 110, 108, 106, 100, 100],
+        "high": [100, 104, 110, 108, 106, 100, 100],
+        "low": [100, 104, 110, 108, 106, 100, 100],
+        "close": [100, 104, 110, 108, 106, 100, 100],
+        "signal": [1, 1, 1, 1, 1, 1, 1],
     }, index=index)
     stop = ProfitActivatedStopConfig(activation_threshold=0.05, trail_percent=0.05)
     result = run_backtest(df, 10000, 0.001, profit_stop=stop)
@@ -117,16 +117,17 @@ def test_backtest_close_stop_uses_effective_position_and_records_event():
     assert (result["position"] >= 0).all()
     assert (result["stop_event"] == "activated").any()
     assert (result["stop_event"] == "exit").any()
+    assert result["position"].iloc[-1] == 0.0
 
 
-def test_close_stop_includes_trigger_bar_return_and_entry_exit_fees():
-    index = pd.bdate_range("2024-01-01", periods=4)
+def test_close_stop_waits_for_next_close_after_trigger_and_charges_exit_fee():
+    index = pd.bdate_range("2024-01-01", periods=5)
     df = pd.DataFrame({
-        "open": [100, 100, 110, 100],
-        "high": [100, 100, 110, 100],
-        "low": [100, 100, 110, 100],
-        "close": [100, 100, 110, 100],
-        "signal": [1, 1, 1, 1],
+        "open": [100, 100, 110, 100, 100],
+        "high": [100, 100, 110, 100, 100],
+        "low": [100, 100, 110, 100, 100],
+        "close": [100, 100, 110, 100, 100],
+        "signal": [1, 1, 1, 1, 1],
     }, index=index)
     fee = 0.001
     result = run_backtest(
@@ -135,10 +136,11 @@ def test_close_stop_includes_trigger_bar_return_and_entry_exit_fees():
             activation_threshold=0.05, trail_percent=0.03
         ),
     )
-    assert result.loc[index[3], "strategy_return"] == pytest.approx((100 / 110 - 1) - fee)
+    assert result.loc[index[3], "strategy_return"] == pytest.approx(100 / 110 - 1)
+    assert result.loc[index[4], "strategy_return"] == pytest.approx(-fee)
     assert result.loc[index[1], "trade"] == pytest.approx(1.0)
-    assert result.loc[index[3], "trade"] == pytest.approx(1.0)
-    assert result.loc[index[3], "stop_exit_price"] == pytest.approx(100.0)
+    assert result.loc[index[4], "trade"] == pytest.approx(1.0)
+    assert result.loc[index[4], "stop_exit_price"] == pytest.approx(100.0)
 
 
 def test_ohlc_gap_exit_uses_open_fill_and_costs_and_does_not_reenter():
@@ -158,7 +160,9 @@ def test_ohlc_gap_exit_uses_open_fill_and_costs_and_does_not_reenter():
         ),
     )
     assert result.loc[index[2], "stop_exit_price"] == pytest.approx(90.0)
-    assert result.loc[index[2], "strategy_return"] == pytest.approx((90 / 110 - 1) - fee)
+    assert result.loc[index[2], "strategy_return"] == pytest.approx(
+        (90 / 110 - 1) - fee * (90 / 110)
+    )
     assert result.loc[index[2]:, "position"].eq(0).all()
 
 
@@ -173,14 +177,14 @@ def test_ohlc_execution_requires_open_fill_and_long_positions():
 
 
 def test_stop_partial_fill_turnover_and_fee_use_actual_position_change():
-    index = pd.bdate_range("2024-01-01", periods=4)
+    index = pd.bdate_range("2024-01-01", periods=5)
     df = pd.DataFrame({
-        "open": [100, 100, 100, 100],
-        "high": [100, 100, 100, 100],
-        "low": [100, 100, 100, 100],
-        "close": [100, 100, 90, 90],
-        "volume": [1000, 1000, 10, 1000],
-        "signal": [1, 1, 1, 1],
+        "open": [100, 100, 100, 90, 90],
+        "high": [100, 100, 110, 90, 90],
+        "low": [100, 100, 110, 90, 90],
+        "close": [100, 100, 110, 90, 90],
+        "volume": [1000, 1000, 1000, 1000, 10],
+        "signal": [1, 1, 1, 1, 1],
     }, index=index)
     result = run_backtest(
         df,
@@ -193,17 +197,17 @@ def test_stop_partial_fill_turnover_and_fee_use_actual_position_change():
         execution_cost=ExecutionCostModel(commission_percent=0.01),
         liquidity=LiquidityConstraints(max_participation=0.5),
     )
-    row = result.loc[index[2]]
+    row = result.loc[index[4]]
     audit = row["execution_audit"]
-    assert audit["requested_quantity"] == pytest.approx(1000 / 90)
-    assert audit["requested_notional"] == pytest.approx(1000.0)
+    assert audit["requested_quantity"] == pytest.approx(891 / 90)
+    assert audit["requested_notional"] == pytest.approx(891.0)
     assert audit["simulated_fill_quantity"] == pytest.approx(5.0)
-    assert audit["remaining_quantity"] == pytest.approx(1000 / 90 - 5)
+    assert audit["remaining_quantity"] == pytest.approx(891 / 90 - 5)
     assert audit["actual_executed_notional"] == pytest.approx(450.0)
-    assert row["trade"] == pytest.approx(0.45)
-    assert row["execution_cost_fraction"] == pytest.approx(0.0045)
-    assert row["strategy_return"] == pytest.approx(-0.55 * 0.1 - 0.0045)
-    assert row["equity"] == pytest.approx(1000 * (1 - 0.01) * (1 - 0.0595))
+    assert row["trade"] == pytest.approx(5 / 9.9)
+    assert row["execution_cost_fraction"] == pytest.approx(4.5 / 891)
+    assert row["strategy_return"] == pytest.approx(-4.5 / 891)
+    assert row["equity"] == pytest.approx(891 - 4.5)
 
 
 def test_stop_execution_model_handles_bars_without_trades():

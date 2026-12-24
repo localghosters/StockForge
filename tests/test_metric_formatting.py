@@ -34,6 +34,9 @@ def test_percentages_ratios_turnover_currency_and_counts_keep_their_units():
     assert format_metric("observation_count", 252) == "252"
     assert format_metric("observation_count", 252.5) == "N/A"
     assert format_metric("average_exposure", 0.5) == "50.00%"
+    assert format_metric("gross_total_return", 0.1) == "10.00%"
+    assert format_metric("completed_trade_count", 3) == "3"
+    assert format_metric("average_holding_period", 2.5) == "2.50 days"
 
 
 def test_cli_and_dashboard_tables_share_formatted_metric_units():

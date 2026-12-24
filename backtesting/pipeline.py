@@ -58,10 +58,12 @@ def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
     if extra_columns:
         result[extra_columns] = signals.loc[result.index, extra_columns]
     trades = trade_log(result)
+    stats = trade_stats(trades, result, fee)
     summary_metrics = summary(result, rf=cash_rate)
     summary_metrics.update({
         "sharpe": canonical["report"]["metrics"]["sharpe_ratio"],
         "cagr": canonical["report"]["metrics"]["cagr"],
+        "annual_return": canonical["report"]["metrics"]["cagr"],
         "annualized_volatility": canonical["report"]["metrics"]["annualized_volatility"],
         "sharpe_ratio": canonical["report"]["metrics"]["sharpe_ratio"],
         "sortino_ratio": canonical["report"]["metrics"]["sortino_ratio"],
@@ -71,6 +73,12 @@ def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
         "turnover": canonical["report"]["metrics"]["turnover"],
         "average_exposure": canonical["report"]["metrics"]["average_exposure"],
         "transaction_costs": canonical["report"]["metrics"]["transaction_costs"],
+        "borrow_costs": canonical["report"]["metrics"]["borrow_costs"],
+        "gross_total_return": canonical["report"]["metrics"]["gross_total_return"],
+        "net_total_return": canonical["report"]["metrics"]["net_total_return"],
+        "completed_trade_count": canonical["report"]["metrics"]["completed_trade_count"],
+        "open_trade_count": canonical["report"]["metrics"]["open_trade_count"],
+        "average_holding_period": canonical["report"]["metrics"]["average_holding_period"],
         "benchmark_relative_performance": canonical["report"]["metrics"][
             "benchmark_relative_performance"
         ],
@@ -81,7 +89,7 @@ def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
         "trades": trades,
         "actions": action_log(result),
         "summary": summary_metrics,
-        "stats": trade_stats(trades, result, fee),
+        "stats": stats,
         "regimes": regime_table(result, fee),
         "contrib": strategy_contribution(result),
         "yearly": yearly_table(result),

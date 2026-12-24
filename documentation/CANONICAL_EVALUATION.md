@@ -9,11 +9,12 @@ that mix inferred India and US symbols are rejected.
 ## Execution and costs
 
 The default signal cutoff is the daily close and the default execution is the next available
-open. `fill="close"` remains available for comparison but every report labels it
-`optimistic_close_fill` and includes an optimism warning. Cash yield, risk-free rate, short
-borrow rate, starting capital and liquidity limits are explicit inputs. If OHLCV volume is
-unavailable, liquidity controls that require volume fail rather than treating missing
-liquidity as unlimited.
+open. The compatible API value `fill="close"` means the next available close; it never
+executes at the close that generated the signal. Both fill modes use a one-bar signal
+delay. Reports label these as `next_available_open` and `next_available_close`.
+Cash yield, risk-free rate, short borrow rate, starting capital and liquidity limits are
+explicit inputs. If OHLCV volume is unavailable, liquidity controls that require volume
+fail rather than treating missing liquidity as unlimited.
 
 `data.costs.MarketCostSchedule` defines effective-dated cost components by market and
 currency. Components can represent brokerage, exchange fees, taxes based on notional or
@@ -61,12 +62,16 @@ inventing a symbol. Supply benchmark OHLCV data explicitly for reproducible comp
 Benchmarks must cover every scored session; evaluation fails on missing matched observations
 instead of filling gaps. Comparisons use the same period, fill and cost assumptions.
 
-Reports include total return, CAGR, annualized volatility, Sharpe, Sortino, maximum drawdown,
-Calmar, win rate, profit factor, turnover, exposure, transaction costs, and benchmark-relative
-return. Undefined metrics are `null` and named in `undefined_metrics`; they are not replaced
-with zero or an arbitrary finite value. Strategy win rate and profit factor use position
-episodes; portfolio versions use daily returns. Returns, benchmark comparisons and costs
-remain in the market's native currency—INR and USD are never combined or converted
+Strategy reports include gross and net total return, CAGR, annualized volatility, Sharpe,
+Sortino, maximum drawdown, Calmar, completed/open trade counts, average completed holding
+period, win rate, profit factor, turnover, exposure, transaction costs, and
+benchmark-relative return. Gross return excludes transaction and borrow costs; net return
+deducts them. Still-open positions are identified and excluded from win rate and profit
+factor. Portfolio reports expose gross/net returns, but use daily portfolio returns for
+win rate and profit factor. Annualization uses scored return intervals, excluding the
+initial equity anchor. Undefined metrics are `null` and named in `undefined_metrics`; they
+are not replaced with zero or an arbitrary finite value. Returns, benchmark comparisons and
+costs remain in the market's native currency—INR and USD are never combined or converted
 implicitly.
 
 ## Walk-forward, reports and examples
