@@ -29,6 +29,9 @@ def test_pipeline_returns_all_sections():
     for col in ("equity", "buy_hold", "position", "regime", "close"):
         assert col in res.columns
     assert res["equity"].iloc[0] == pytest.approx(100_000)
+    assert out["summary"]["borrow_costs"] == pytest.approx(
+        out["summary"]["canonical_report"]["metrics"]["borrow_costs"]
+    )
 
 
 def test_pipeline_respects_allow_short():

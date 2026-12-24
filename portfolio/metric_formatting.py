@@ -9,6 +9,7 @@ import numpy as np
 _PERCENT_METRICS = {
     "annual_return",
     "annualized_volatility",
+    "gross_total_return",
     "accuracy",
     "cagr",
     "average_cash_exposure",
@@ -26,6 +27,7 @@ _PERCENT_METRICS = {
     "f1",
     "max_drawdown",
     "maximum_drawdown",
+    "net_total_return",
     "total_return",
     "time_in_market",
     "win_rate",
@@ -52,6 +54,10 @@ _CURRENCY_METRICS = {
 _COUNT_METRICS = {
     "days",
     "n_trades",
+    "completed_trade_count",
+    "open_trade_count",
+    "completed_trades",
+    "open_trades",
     "observation_count",
     "sample_count",
     "trades",
@@ -107,7 +113,7 @@ def format_metric(name, value, currency=None, percentage=False) -> str:
         if number < 0 or not number.is_integer():
             return "N/A"
         return f"{number:,.0f}"
-    if key == "avg_days_held":
+    if key in {"avg_days_held", "average_holding_period"}:
         return f"{number:.2f} days"
     return f"{number:.6g}"
 

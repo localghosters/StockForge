@@ -36,12 +36,13 @@ results independently reproduced here. No profitability conclusion is warranted.
 3. Strategy indicators and primitives include rolling means/SMA, true range and ATR, ADX,
    RSI, rolling volatility rank, MACD, volume confirmation, regime labels and lagged
    momentum/returns. Signals flow through `strategies.selector` into
-   `backtesting.pipeline` and `backtesting.engine`; the engine applies yesterday's signal
-   to today's return. It supports close or next-open fills, fees on turnover, short-borrow
-   costs, cash yield and optional explicit execution-cost/liquidity models.
+   `backtesting.pipeline` and `backtesting.engine`; the engine applies a signal only after
+   the signal bar has completed. Its `close` API value means next available close, while
+   `next_open` executes at the next open. It reports gross/net returns, turnover, costs,
+   short-borrow costs, cash yield and optional execution-cost/liquidity models.
 4. The dashboard, CLI and research scripts reuse portions of this shared pipeline, but
-   defaults differ. `run_pipeline` defaults to close fills; the dashboard offers a
-   next-open option, while research workflows choose their own assumptions. The daily
+   defaults differ. `run_pipeline` defaults to next-open fills; the dashboard offers
+   next-open and next-close, while research workflows choose their own assumptions. The daily
    signal, rebalance and paper-account features create plans or simulated fills only; no
    broker or live order execution is present.
 5. Portfolio research supports equal weight, inverse volatility, minimum variance,
@@ -65,6 +66,19 @@ results independently reproduced here. No profitability conclusion is warranted.
 ## Correctness and methodology findings
 
 ### Confirmed defects fixed on this audit branch
+
+- **Same-close lookahead and incomplete attribution:** `fill="close"` previously assigned
+  the signal-bar move to a position entered at that same bar's close. It now executes at
+  the next available close, and close-only trailing-stop triggers likewise wait for the
+  next close before exiting. Multi-asset close targets are delayed one session.
+- **Equity-scaled costs and gross/net reports:** execution-model quantities and proportional
+  fees previously used starting capital even after equity changed. Orders now scale from
+  marked equity, actual costs are retained in currency units, and gross/net daily returns
+  and equity curves are reported separately. Borrow costs are charged on the effective
+  short exposure for the period.
+- **Open-trade reporting:** terminal positions are labeled open, are not treated as
+  completed wins/losses in profit factor, and are surfaced separately from completed
+  trade counts and average completed holding period.
 
 - **Incomplete volatility labels:** for a multi-day volatility horizon, pandas computed
   standard deviation from the remaining forward returns at the end of the series. Those
@@ -91,6 +105,34 @@ results independently reproduced here. No profitability conclusion is warranted.
 
 ### Remaining limitations and risks
 
+- **Regime-gated strategy behavior:** the default ensemble uses prior-bar Donchian
+  breakout levels in the `TREND` regime and RSI(2)/rolling-mean mean reversion in the
+  `RANGE` regime. Regime labels use ADX strength and a rolling volatility rank, not
+  trend direction; consequently, a breakout short can occur during a broader rising
+  market. The CLI currently enables shorting (`ALLOW_SHORT=True`) and configures a 2%
+  annual borrow rate; the API pipeline defaults to long-only unless requested otherwise.
+  An opposing entry condition can reverse a position directly, which correctly creates
+  two units of turnover and can incur both sides' execution costs. Those are strategy
+  and configuration risks, not evidence of a sign or execution defect. RSI(2) entries
+  and close-based exits can also produce short holding periods and turnover. Strategy
+  state is generated from current-bar close data and the engine executes the resulting
+  target on the next eligible bar; no strategy parameters were changed in this audit.
+  One behavior to review with real histories is that regime gating masks a strategy's
+  already-computed state rather than resetting it. A still-open internal state can
+  therefore become active again when its regime returns, without a new entry event.
+  This may increase re-entry turnover; its impact and intended policy are unmeasured, so
+  it was not changed as part of this accounting fix.
+- **Seven-asset empirical attribution not reproducible:** AAPL, GOOGL, JPM, XOM,
+  RELIANCE.NS, INFY.NS and HDFCBANK.NS could not be evaluated in this environment.
+  The local SQLite price cache had no history for these assets, and the Yahoo Finance
+  request failed at DNS resolution. The previously observed curves were not available
+  as local inputs. Therefore no gross/net return, buy-and-hold, short-exposure,
+  transaction-cost, borrow-cost, turnover, holding-period or regime-attribution figures
+  are claimed for these assets. In particular, the available evidence cannot establish
+  whether shorting or turnover caused their reported underperformance. Re-run the
+  canonical evaluator on a reproducible shared date range and capital base before drawing
+  asset-level conclusions; do not treat fixture tests as market evidence.
+
 - **Survivorship and hindsight:** configured tickers and current large-company lists are
   not point-in-time universes. Historical tests using them omit delisted names and can
   overstate results. This is acknowledged in the README but not eliminated in code.
@@ -98,20 +140,20 @@ results independently reproduced here. No profitability conclusion is warranted.
   heuristic can misclassify unusual market events. Experiments store fingerprints and
   metadata, not immutable source prices; a fingerprint identifies changed inputs but
   cannot restore an old dataset. The new fingerprint covers all supplied columns.
-- **Execution realism:** close fills are optimistic when a signal depends on that close.
-  The validation CLI still uses close fills with no explicit spread, slippage or liquidity
-  constraints. Explicit execution-cost models are available elsewhere but are not the
-  default for every experiment. Daily bars cannot establish exact intraday fill ordering.
-- **Portfolio-vs-strategy consistency:** portfolio allocation research uses lagged
-  close-to-close returns and fee assumptions, not the same next-open execution path as the
-  strategy engine. Results from these two paths should not be compared as if execution
-  assumptions were identical.
-- **Evaluation gaps:** historical walk-forward and held-out testing are supported, as are
-  Sharpe/Sortino, CAGR/annual return, total return, drawdown, turnover and transaction-cost
-  metrics. There was no reproducible real-market run in this audit. The framework does not
-  provide one canonical report that applies the same benchmark, costs, fills, win rate and
-  profit factor to every strategy/portfolio/model. Optimization also lacks trade-level
-  win-rate and profit-factor objectives.
+- **Execution realism:** next-close avoids same-close leakage but cannot represent next-open
+  gaps, spreads, slippage or intraday path. The validation CLI still uses close fills with
+  a proportional fee and no explicit liquidity constraints. Explicit execution-cost models
+  are available elsewhere but are not the default for every experiment. Daily bars cannot
+  establish exact intraday fill ordering.
+- **Portfolio-vs-strategy consistency:** the canonical OHLC portfolio evaluator supports
+  the same next-open and next-close labels, while the separate return-only allocation
+  simulator remains close-to-close and cannot model next-open gaps or intraday costs.
+  Keep results from those different portfolio paths distinct.
+- **Evaluation gaps:** strategy and canonical portfolio reports cover gross/net return,
+  costs and matched fill assumptions, but trade-level win rate and profit factor are
+  strategy-only; portfolio statistics use daily returns. There was no reproducible
+  real-market run in this audit. Optimization also lacks trade-level win-rate and
+  profit-factor objectives.
 - **Forecast-to-trade gap:** models produce forecasts and uncertainty summaries, but there
   is no validated conversion from forecast outputs to portfolio weights or signals. Do not
   interpret forecasting support as evidence of strategy profitability.
@@ -139,8 +181,8 @@ results independently reproduced here. No profitability conclusion is warranted.
    immutable OHLCV research dataset; require dataset provenance in experiment reports.
 2. Make one canonical evaluation path the default: preserve pre-test indicator history,
    use next-open fills, explicit costs/slippage, liquidity assumptions, cash rates and
-   matched buy-and-hold/market benchmarks. Keep close-fill experiments explicitly labeled
-   optimistic.
+   matched buy-and-hold/market benchmarks. Keep next-close and next-open assumptions
+   explicitly labeled and comparable.
 3. Standardize reports across strategy and portfolio evaluations, including trade-level
    profit factor, win rate, CAGR, total return, Sharpe/Sortino, drawdown, exposure, costs,
    out-of-sample folds and market-period breakdowns.

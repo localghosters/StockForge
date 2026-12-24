@@ -33,7 +33,7 @@ def _prices():
     )
 
 
-def test_next_open_execution_and_close_fill_is_labeled_optimistic():
+def test_next_open_and_next_close_execute_only_after_the_signal_bar():
     prices = _prices()
     signal = pd.Series([1, 1, 1, 0, 0, 0], index=prices.index)
     realistic = evaluate_strategy(
@@ -49,15 +49,20 @@ def test_next_open_execution_and_close_fill_is_labeled_optimistic():
     assert result["strategy_return"].iloc[2] == pytest.approx(0.10)
     assert realistic["report"]["assumptions"]["fill_label"] == "next_available_open"
 
-    optimistic = evaluate_strategy(
+    next_close = evaluate_strategy(
         prices,
         market="US",
         asset="AAPL",
         signal=signal,
         config=EvaluationConfig("United States", "USD", fill="close"),
     )
-    assert optimistic["report"]["assumptions"]["fill_label"] == "optimistic_close_fill"
-    assert "Close-fill evaluation is optimistic." in optimistic["report"]["warnings"]
+    close_result = next_close["result"]
+    assert next_close["report"]["assumptions"]["fill_label"] == "next_available_close"
+    assert "Close-fill evaluation is optimistic." not in next_close["report"]["warnings"]
+    assert close_result["position"].tolist()[:5] == [0, 1, 1, 1, 0]
+    assert close_result["strategy_return"].iloc[1] == pytest.approx(0.0)
+    assert close_result["strategy_return"].iloc[2] == pytest.approx(0.10)
+    assert close_result["strategy_return"].iloc[4] == pytest.approx(100 / 110 - 1)
 
 
 def test_effective_dated_market_fees_and_category_breakdown():
@@ -237,15 +242,16 @@ def test_risk_cost_and_turnover_metrics_match_independent_recomputations():
     )
     result = evaluation["result"]
     metrics = evaluation["report"]["metrics"]
-    returns = result["strategy_return"].fillna(0.0)
+    returns = result["strategy_return"].iloc[1:].fillna(0.0)
     wealth = (1 + returns).cumprod()
     std = returns.std(ddof=1)
     downside = np.minimum(returns.to_numpy(), 0.0)
     previous_equity = result["equity"].shift(1).fillna(capital)
     short_exposure = (-result["position"]).clip(lower=0)
     episodes = trade_log(result.assign(regime="TEST"))
-    gross_wins = episodes.loc[episodes["return"] > 0, "return"].sum()
-    gross_losses = -episodes.loc[episodes["return"] < 0, "return"].sum()
+    closed_episodes = episodes[~episodes["is_open"]]
+    gross_wins = closed_episodes.loc[closed_episodes["return"] > 0, "return"].sum()
+    gross_losses = -closed_episodes.loc[closed_episodes["return"] < 0, "return"].sum()
 
     assert metrics["cagr"] == pytest.approx(wealth.iloc[-1] ** (252 / len(returns)) - 1)
     assert metrics["annualized_volatility"] == pytest.approx(std * np.sqrt(252))
@@ -261,11 +267,19 @@ def test_risk_cost_and_turnover_metrics_match_independent_recomputations():
         result["position"].abs()
     ).sum())
     assert metrics["transaction_costs"] == pytest.approx(
-        result["trade"].sum() * fee_rate * capital
+        result["transaction_cost"].sum()
     )
     assert metrics["borrow_costs"] == pytest.approx(
         (short_exposure * borrow_rate / 252 * previous_equity).sum()
     )
+    assert metrics["gross_total_return"] == pytest.approx(
+        result["gross_equity"].iloc[-1] / capital - 1
+    )
+    assert metrics["net_total_return"] == pytest.approx(
+        result["equity"].iloc[-1] / capital - 1
+    )
+    assert metrics["completed_trade_count"] == int((~episodes["is_open"]).sum())
+    assert metrics["open_trade_count"] == int(episodes["is_open"].sum())
 
 
 def test_portfolio_and_single_asset_strategy_share_execution_results():
@@ -292,6 +306,32 @@ def test_portfolio_and_single_asset_strategy_share_execution_results():
         atol=1e-10,
         rtol=1e-10,
     )
+    for metric in ("total_return", "cagr", "annualized_volatility", "sharpe_ratio"):
+        assert portfolio["report"]["metrics"][metric] == pytest.approx(
+            strategy["report"]["metrics"][metric]
+        )
+
+
+def test_portfolio_next_close_targets_are_delayed_until_the_next_close():
+    index = pd.bdate_range("2024-01-02", periods=3)
+    prices = pd.DataFrame({
+        "open": [100.0, 110.0, 121.0],
+        "close": [100.0, 110.0, 121.0],
+    }, index=index)
+    targets = pd.DataFrame({"AAPL": [1.0, 1.0, 1.0]}, index=index)
+
+    portfolio = evaluate_portfolio(
+        {"AAPL": prices},
+        targets,
+        market="US",
+        fill="close",
+    )
+
+    assert portfolio["weights"]["AAPL"].tolist() == pytest.approx([0.0, 1.0, 1.0])
+    assert portfolio["daily"]["portfolio_return"].tolist() == pytest.approx(
+        [0.0, 0.0, 0.1]
+    )
+    assert portfolio["report"]["assumptions"]["fill_label"] == "next_available_close"
 
 
 def test_portfolio_liquidity_limits_and_currency_isolation():

@@ -40,7 +40,7 @@ paper-trading signal generator.
 - **Daily workflow:** `python stockforge.py signals` gives today's target weights for a trend-following basket after each market close; `python stockforge.py track` compares your paper portfolio with buy & hold. One entry point, `doctor` to check the install.
 - **Data pipeline:** downloads split/dividend-adjusted daily OHLCV via `yfinance`, caches it in a local SQLite database.
 - **Strategies:** regime-gated trend breakout and mean reversion (original), a long-only multi-lookback **trend filter** with optional volatility targeting, and the legacy SMA crossover in raw and entry-filtered (ADX, ATR separation, RSI, MACD, volume) forms.
-- **Backtest engine:** next-bar execution, fees on turnover, short borrow cost, and two fill models: `close` (optimistic) and `next_open` (realistic).
+- **Backtest engine:** causal next-bar execution, gross and net return accounting, costs on actual position changes, short borrow cost, and next-close or next-open fills.
 - **Portfolio research:** `python stockforge.py portfolio` constructs long-only portfolios using equal weight, inverse volatility, minimum variance, maximum Sharpe or risk parity; rolling estimates, rebalancing fees, cash, risk analytics and equal-weight/buy-and-hold comparisons are included.
 - **Predictive research:** `python stockforge.py predict` runs interpretable Ridge or directional Logistic walk-forward research with lagged return, rolling-volatility, momentum, ATR and volume features. Results are out-of-sample folds and simple baselines, not guaranteed forecasts.
 - **Advanced risk research:** `research/predictive.py`, `portfolio/stops.py` and `portfolio/risk_controls.py` provide chronological predictive primitives, profit-activated trailing-stop state, exposure/drawdown/loss/volatility controls and deterministic stress scenarios.
@@ -270,7 +270,7 @@ StockForge/
 **Engine** (`backtesting/engine.py`).
 
 - `position = signal.shift(1)`: a signal known at today's close is held from the next bar.
-- `fill="close"` assumes you trade at the close that produced the signal (optimistic). `fill="next_open"` trades at the next day's open: the old position earns the overnight gap, the new one earns open→close.
+- `fill="close"` preserves the API name but executes at the next available close; a signal never earns a return from the bar whose close generated it. `fill="next_open"` executes at the next open: the old position earns the overnight gap, and the new one earns open→close.
 - Fees are charged on turnover; short positions pay `SHORT_BORROW_RATE / 252` per day; the uninvested part of the portfolio (`1 − |position|`) earns `CASH_RATE / 252` per day (0 by default). Buy & hold is always fully invested, so it earns no cash yield.
 - Outputs `equity`, `buy_hold`, `strategy_return`, `position`, `trade`, and the signal/regime columns.
 

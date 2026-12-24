@@ -33,8 +33,8 @@ def test_default_cash_rate_changes_nothing():
 
 def test_fully_invested_earns_no_cash_yield():
     df = _prices(); df["signal"] = 1.0
-    a = run_backtest(df, 1000, 0.001, cash_rate=0.0)["equity"].iloc[-1]
-    b = run_backtest(df, 1000, 0.001, cash_rate=0.08)["equity"].iloc[-1]
+    a = run_backtest(df, 1000, 0.001, cash_rate=0.0, fill="next_open")["equity"].iloc[-1]
+    b = run_backtest(df, 1000, 0.001, cash_rate=0.08, fill="next_open")["equity"].iloc[-1]
     assert a == pytest.approx(b, rel=1e-12)
 
 
@@ -47,8 +47,8 @@ def test_partial_position_earns_yield_on_the_remainder():
 
 def test_cash_does_not_apply_to_short_positions_as_extra_cash():
     df = _prices(); df["signal"] = -1.0                       # fully short: nothing uninvested
-    a = run_backtest(df, 1000, 0.0, 0.02, cash_rate=0.0)["equity"].iloc[-1]
-    b = run_backtest(df, 1000, 0.0, 0.02, cash_rate=0.05)["equity"].iloc[-1]
+    a = run_backtest(df, 1000, 0.0, 0.02, cash_rate=0.0, fill="next_open")["equity"].iloc[-1]
+    b = run_backtest(df, 1000, 0.0, 0.02, cash_rate=0.05, fill="next_open")["equity"].iloc[-1]
     assert a == pytest.approx(b, rel=1e-12)
 
 
@@ -78,7 +78,7 @@ def test_sharpe_rf_default_matches_plain_formula_and_subtracts_cash():
 def test_pipeline_summary_sharpe_is_excess_of_cash_rate():
     from portfolio.metrics import sharpe_ratio
     out = run_pipeline(_prices(1500), "2021-01-01", 1000, 0.001, 0.0, False, cash_rate=0.04)
-    expected = sharpe_ratio(out["result"]["strategy_return"].fillna(0), 0.04)
+    expected = sharpe_ratio(out["result"]["strategy_return"].iloc[1:].fillna(0), 0.04)
     assert out["summary"]["sharpe"] == pytest.approx(expected, rel=1e-12)
 
 

@@ -210,8 +210,8 @@ with st.sidebar:
     }
     if strategy_name in strategy_notes:
         st.caption(strategy_notes[strategy_name])
-    fill_label = field("Fill model", "fill", st.selectbox, ["Next open (realistic)", "Close (optimistic)"])
-    fill = "next_open" if fill_label.startswith("Next") else "close"
+    fill_label = field("Fill model", "fill", st.selectbox, ["Next open", "Next close"])
+    fill = "next_open" if fill_label == "Next open" else "close"
     cash_rate = field("Cash yield (annual)", "cash_yield", st.number_input, 0.0, 0.25,
                       float(config.CASH_RATE), step=0.005, format="%.3f")
     borrow = field("Short borrow rate", "borrow", st.number_input, 0.0, 1.0,

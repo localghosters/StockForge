@@ -8,7 +8,7 @@ be, the protocol to follow before trusting a result, and a log of what has been 
 | Risk | What StockForge does |
 |---|---|
 | **Lookahead bias** | Indicators use only past data. Volatility rank is a rolling window. Channels use `.shift(1)`. A signal known at today's close is held from the *next* bar (`position = signal.shift(1)`). |
-| **Optimistic fills** | `fill="close"` assumes you trade at the close that produced the signal. `fill="next_open"` trades at the next open and is the one to believe. Compare both. |
+| **Signal/fill timing** | Signals use information available through a bar's close. `fill="close"` executes at the next available close; `fill="next_open"` executes at the next open. Neither fill uses the signal bar's close as its execution price. |
 | **Ignoring costs** | Fees are charged on turnover (a long→short flip pays twice), shorts pay borrow. Stress the fee rate (10 bps vs 30 bps) to see how fragile a result is. |
 | **Warm-up leakage** | Data before `EVAL_START` only warms indicators up; only the scored period counts. |
 | **Bad data** | `data/validate.py` repairs unambiguous bad rows from Yahoo (zero opens, NaNs, price spikes that revert within 5 days) and prints what it did. Real crashes and splits are never removed, only flagged. Read the `[data]` messages and sanity-check buy & hold numbers before trusting a study. |
@@ -138,7 +138,11 @@ When `execution_cost` is supplied to `run_backtest`, set the legacy `fee_rate=0`
 nonzero legacy rate with the explicit model is rejected rather than silently combining or
 discarding costs. Partial fills incur costs only on the executed quantity, and reported
 turnover is the actual position change; execution audits retain requested and filled
-quantities and notionals separately.
+quantities and notionals separately. Strategy result frames expose
+`gross_strategy_return` before transaction and borrow costs, `transaction_cost` in
+currency units, `borrow` as a return fraction, `strategy_return` after those costs, and
+separate gross and net equity curves. Cost amounts are sized from current marked equity;
+partial fills charge only the executed amount.
 
 `LiquidityConstraints` can impose participation, volume,
 maximum-order and partial-fill limits. Volume is only available when the input data
