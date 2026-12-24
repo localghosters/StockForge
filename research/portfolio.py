@@ -445,8 +445,10 @@ def main(argv=None):
                         help="optional risk-control cap for any active asset position")
     parser.add_argument("--max-exposure", type=float,
                         help="optional gross/net portfolio exposure cap")
-    parser.add_argument("--drawdown-reduction", type=float,
-                        help="reduce exposure after this portfolio drawdown (e.g. -0.20)")
+    parser.add_argument("--drawdown-reduction", type=float, default=config.LIVE_DRAWDOWN_REDUCTION,
+                        help="reduce exposure after this portfolio drawdown")
+    parser.add_argument("--no-drawdown-control", action="store_true",
+                        help="disable the default portfolio drawdown guard")
     parser.add_argument("--reduced-exposure", type=float, default=0.5,
                         help="exposure multiplier while drawdown protection is active")
     parser.add_argument("--daily-loss-limit", type=float,
@@ -478,11 +480,11 @@ def main(argv=None):
             max_gross_exposure=1.0 if args.max_exposure is None else args.max_exposure,
             max_net_exposure=1.0 if args.max_exposure is None else args.max_exposure,
         )
-    if args.drawdown_reduction is not None:
+    if not args.no_drawdown_control and args.drawdown_reduction is not None:
         risk_controls["drawdown"] = DrawdownControl(
             reduction_threshold=args.drawdown_reduction,
             warning_threshold=args.drawdown_reduction / 2,
-            reactivation_threshold=args.drawdown_reduction / 4,
+            reactivation_threshold=args.drawdown_reduction / 2,
             reduced_multiplier=args.reduced_exposure,
         )
     if any(value is not None for value in (

@@ -105,23 +105,24 @@ Everything lives in `config.py`. These are the settings you're most likely to ch
 
 | Setting | Default | What it does |
 |---|---|---|
-| `TICKERS` | 8 stocks | Which tickers `main.py` and the dashboard use. Yahoo Finance symbols: US stocks like `AAPL`; NSE stocks end in `.NS` (`INFY.NS`); BSE in `.BO`; indices start with `^` (`^NSEI`). |
-| `START_DATE` | `2018-01-01` | How far back to download. Must leave **at least a year** of history before `EVAL_START` so indicators can warm up. |
-| `EVAL_START` | `2023-01-01` | The scored period starts here. Earlier data is warm-up only. |
+| `TICKERS` | `SPY`, `QQQ`, `EFA`, `TLT`, `GLD`, `IEF`, `EEM`, `VNQ`, `DBC` | Default ETF tickers for `main.py` and the dashboard. |
+| `START_DATE` | `2004-01-01` | How far back to download; earlier data is warm-up for indicators. |
+| `EVAL_START` | `2012-01-01` | The scored period starts here. Earlier data is warm-up only. |
 | `INITIAL_CAPITAL` | `100000` | Starting equity. |
 | `FEE_RATE` | `0.001` | 10 bps per unit of turnover. Try `0.003` to see how fragile a result is. |
-| `ALLOW_SHORT` | `True` | Turn shorting on/off. **Set to `False`**: shorting lost money in every robustness test. |
+| `ALLOW_SHORT` | `False` | Shorting is off by default; the live rule is long-only. |
 | `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on shorts. |
 | `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio (cash). Leave at 0 for the original behaviour. When you set it, Sharpe is reported **in excess of it** so idle cash can't inflate it. Use a short-term rate appropriate for your currency; real rates change over time and this is one flat number. |
-| `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD"]` | The basket for `stockforge.py signals`, `track` and the dashboard's live tabs. Change it to instruments you can actually trade, and run `research.robustness` on them first. |
-| `LIVE_VOL_TARGET` | `0.10` | Annual volatility target per asset for the live signals. `0` or `None` turns it off (`--vol-target 0` does it for one run). |
+| `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"]` | The basket for `stockforge.py signals`, `track` and the dashboard's live tabs. Change it to instruments you can actually trade, and run `research.robustness` on them first. |
+| `LIVE_VOL_TARGET` | `0.15` | Annual volatility target per asset for the live signals. `0` or `None` turns it off (`--vol-target 0` does it for one run). |
 | `LIVE_FEE_RATE` | `0.001` | Cost per unit traded, used by the paper tracker. |
 | `LIVE_BAND` | `0.05` | Rebalance band for the live signals (0 = off): keep last time's logged signal unless the new one moved by more than this. On real data 0.05 cut trade days by about 80% with no measurable cost. |
-| `LIVE_LOOKBACKS` | `(50, 100, 200)` | Moving-average lookbacks of the live trend vote. Change only deliberately: walk-forward favoured the slower `(100, 150, 200)`, but not conclusively (see `METHODOLOGY.md`). |
+| `LIVE_LOOKBACKS` | `(100, 150, 200)` | Moving-average lookbacks of the live trend vote. |
+| `LIVE_DRAWDOWN_REDUCTION`, `LIVE_DRAWDOWN_REACTIVATION`, `LIVE_DRAWDOWN_REDUCED_EXPOSURE` | `-0.075`, `-0.0375`, `0.5` | After 60 tracked days, halve paper-signal targets at a 7.5% drawdown until recovery above 3.75%. |
 | `ADX_TREND`, `ADX_RANGE`, `VOL_CAP` | `25`, `20`, `0.80` | Regime thresholds for the original strategy. |
 | `SAVE_FILES` | `False` | Write CSVs and the overview chart to `results/`. |
 | `SHOW_CHARTS` | `True` | Open matplotlib charts from `main.py`. |
-| `DETAIL_TICKERS` | `["AAPL"]` | Which tickers get the detailed price-and-decisions chart. |
+| `DETAIL_TICKERS` | `["SPY"]` | Which tickers get the detailed price-and-decisions chart. |
 
 The full table is in the [README](../README.md#configuration). The dashboard overrides most of these from its sidebar for the current session, so you often don't need to edit the file.
 
@@ -463,7 +464,7 @@ The earlier studies are in-sample: they use the same history to choose and to ju
 
 How to read it: if walk-forward is not clearly better than the fixed 200-day window, re-tuning adds nothing and the benefit comes from the trend filter itself. If it is worse, tuning to the past is chasing noise. Look at `max_dd` against buy & hold too: that is the part the earlier studies found to be real. `--rolling` uses a fixed-length training window instead of an expanding one. It needs at least `--train-years` (default 8) of history before the first test year.
 
-`--rule vote` runs the same test on the rule that `signals` actually uses: each year it re-chooses among 12 trend-vote rules (four lookback sets, 30/60/120, 50/100/200, 100/150/200 and 50/100/150/200/250, each with no, a 10% or a 15% volatility target) and compares the result with the live rule (50/100/200 with a 10% target), the same vote without a target, and buy & hold.
+`--rule vote` re-chooses among 12 trend-vote rules each year (four lookback sets, 30/60/120, 50/100/200, 100/150/200 and 50/100/150/200/250, each with no, a 10% or a 15% volatility target). Its comparison with the 50/100/200 + 10% rule is a historical baseline; current signal defaults are 100/150/200 + 15%.
 
 ### Band study
 
@@ -484,7 +485,7 @@ python stockforge.py scorecard --strategy live_rule --universe etf_assets --cash
 python stockforge.py scorecard --strategy buy_and_hold --universe etf_assets   # the control
 ```
 
-Grades one registered strategy (`strategies/registry.py`: `regime_long`, `regime_long_short`, `trend_filter`, `trend_filter_vol10`, `live_rule`, `sma_crossover`, `sma_crossover_filtered`, `sma200`, `buy_and_hold`) on a stock list: equal weight, next-open fills, the fee from `config.py`, from `--start` (default `EVAL_START`). Six checks: Sharpe at least 1.0; the low end of a 95% bootstrap range above 0; at least 100 trades; a random-timing p-value below 0.05; at least two thirds of years positive; Sharpe still above 0 with costs doubled. Lists: `us_small` (25 large US companies), `us_large` (about 90) and `etf_assets` (SPY, QQQ, EFA, TLT, GLD). `live_rule` is the rule `signals` uses, taken from `config.py`. With `--cash-rate`, every Sharpe is in excess of cash. The dashboard's *Scorecard* tab does the same and saves each run to a history table in the database.
+Grades one registered strategy (`strategies/registry.py`: `regime_long`, `regime_long_short`, `trend_filter`, `trend_filter_vol10`, `live_rule`, `sma_crossover`, `sma_crossover_filtered`, `sma200`, `buy_and_hold`) on a stock list: equal weight, next-open fills, the fee from `config.py`, from `--start` (default `EVAL_START`). Six checks: Sharpe at least 1.0; the low end of a 95% bootstrap range above 0; at least 100 trades; a random-timing p-value below 0.05; at least two thirds of years positive; Sharpe still above 0 with costs doubled. Lists: `us_small` (25 large US companies), `us_large` (about 90) and `etf_assets` (SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC). `live_rule` is the rule `signals` uses, taken from `config.py`. With `--cash-rate`, every Sharpe is in excess of cash. The dashboard's *Scorecard* tab does the same and saves each run to a history table in the database.
 
 Read it with care:
 - **The two US stock lists are today's large companies, picked with hindsight**, so they flatter every strategy and buy & hold. `etf_assets` is the honest list.
@@ -505,11 +506,12 @@ python stockforge.py signals --vol-target 0          # no volatility targeting
 python stockforge.py signals --no-log                # look without appending to the log
 ```
 
-(`python -m live.signals_today ...` is equivalent.) The defaults come from `LIVE_TICKERS` (SPY, QQQ, EFA, TLT, GLD) and `LIVE_VOL_TARGET` (0.10) in `config.py`.
+(`python -m live.signals_today ...` is equivalent.) The defaults come from `LIVE_TICKERS` (SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC), `LIVE_LOOKBACKS` (100/150/200), and `LIVE_VOL_TARGET` (0.15) in `config.py`.
 
 Run it **once a day after the market closes**. Each run:
 
-- prints a table: `close`, `sma200_gap` (negative = below the 200-day average), `signal` (0–1 trend score), `weight` (portfolio share: `signal / number of assets`);
+- prints a table: `close`, `sma200_gap` (negative = below the 200-day average), `signal` (0–1 trend score), `weight` (portfolio share: `signal / number of assets`, halved by the drawdown guard when active);
+- shows paper-equity drawdown and guard status; the guard stays inactive until 60 trading days are logged;
 - prints `Invested` and `Cash` percentages (cash is the remainder; a mostly-cash result is normal when assets are in downtrends);
 - appends to `results/signals_log.csv` and flags `changed` weights against the previous run (a move of more than 1 percentage point; change it with `--min-change`).
 

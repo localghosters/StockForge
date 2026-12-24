@@ -5,8 +5,8 @@ from pathlib import Path
 BASE_DIR = Path(__file__).parent
 DB_PATH = BASE_DIR / "database" / "stockforge.db"
 
-TICKERS = ["AAPL", "MSFT", "RELIANCE.NS", "GOOGL", "JPM", "XOM", "INFY.NS", "HDFCBANK.NS"]
-START_DATE = "2018-01-01"
+TICKERS = ["SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"]
+START_DATE = "2004-01-01"
 END_DATE = None
 
 SHORT_WINDOW = 20
@@ -23,7 +23,7 @@ SMA_MIN_GAP_ATR = 0.5
 INITIAL_CAPITAL = 100000
 FEE_RATE = 0.001
 
-EVAL_START = "2023-01-01"
+EVAL_START = "2012-01-01"
 
 ADX_TREND = 25
 ADX_RANGE = 20
@@ -31,7 +31,7 @@ VOL_CAP = 0.80
 
 SAVE_FILES = False
 
-ALLOW_SHORT = True
+ALLOW_SHORT = False
 SHORT_BORROW_RATE = 0.02
 
 # Annual yield earned on the uninvested part of the portfolio (cash).
@@ -39,17 +39,18 @@ SHORT_BORROW_RATE = 0.02
 CASH_RATE = 0.0
 
 SHOW_CHARTS = True
-DETAIL_TICKERS = ["AAPL"]
+DETAIL_TICKERS = ["SPY"]
 
 # --- live portfolio (python stockforge.py signals / track, and the dashboard's live tabs) ---
 # The trend-filter basket the research supports: diversified asset classes, long-only.
 # Change these to instruments you can actually trade; re-run research.robustness on them first.
-LIVE_TICKERS = ["SPY", "QQQ", "EFA", "TLT", "GLD"]
-LIVE_VOL_TARGET = 0.10      # annual volatility target for each asset; 0 or None turns it off
+LIVE_TICKERS = ["SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"]
+LIVE_VOL_TARGET = 0.15      # annual volatility target for each asset; 0 or None turns it off
 LIVE_FEE_RATE = 0.001       # cost per unit traded, used by the paper tracker
+LIVE_DRAWDOWN_REDUCTION = -0.075
+LIVE_DRAWDOWN_REACTIVATION = -0.0375
+LIVE_DRAWDOWN_REDUCED_EXPOSURE = 0.5
 LIVE_BAND = 0.05           # rebalance band for the live signals (0 = off). research.band_study on real data: 0.05 cut trade
                            # days per ticker from about 175-185 a year to about 40 with no measurable cost; wider bands
                            # trade less but react later and the evidence for them is mixed
-LIVE_LOOKBACKS = (50, 100, 200)   # moving-average lookbacks of the trend vote. Walk-forward (research.walk_forward --rule vote)
-                           # preferred the slower (100, 150, 200), directionally but not conclusively; the default is
-                           # unchanged on purpose, because switching to a sweep's winner is hindsight retuning
+LIVE_LOOKBACKS = (100, 150, 200)

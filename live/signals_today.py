@@ -17,13 +17,64 @@ import argparse
 import math
 from datetime import date, timedelta
 
+import numpy as np
 import pandas as pd
 
 import config
 from live.log import LOG_COLUMNS, read_previous_signals, read_previous_weights
+from live.track import MIN_DAYS_TO_JUDGE, run_tracker
+from portfolio.risk_controls import DrawdownControl
 from strategies import trend_filter
 
 LOG = config.BASE_DIR / "results" / "signals_log.csv"
+
+
+def apply_live_drawdown_guard(out, equity, control=None):
+    """Scale paper targets after a sustained portfolio drawdown, using logged history."""
+    if not isinstance(out, pd.DataFrame) or "weight" not in out.columns:
+        raise ValueError("out must be a DataFrame with a weight column")
+    control = control or DrawdownControl(
+        warning_threshold=config.LIVE_DRAWDOWN_REDUCTION / 2,
+        reduction_threshold=config.LIVE_DRAWDOWN_REDUCTION,
+        reactivation_threshold=config.LIVE_DRAWDOWN_REACTIVATION,
+        reduced_multiplier=config.LIVE_DRAWDOWN_REDUCED_EXPOSURE,
+    )
+    if not isinstance(control, DrawdownControl):
+        raise ValueError("control must be a DrawdownControl")
+    weights = pd.to_numeric(out["weight"], errors="coerce").to_numpy(dtype=float)
+    if not np.isfinite(weights).all() or (weights < 0).any():
+        raise ValueError("target weights must be finite and nonnegative")
+    equity = pd.Series(equity, dtype=float)
+    if equity.empty:
+        out = out.copy()
+        out["portfolio_drawdown"] = np.nan
+        out["drawdown_scale"] = 1.0
+        out["drawdown_guard_active"] = False
+        return out
+    values = equity.to_numpy(dtype=float)
+    if not np.isfinite(values).all() or (values <= 0).any():
+        raise ValueError("paper equity must contain finite positive values")
+
+    equity_with_initial = np.insert(values, 0, 1.0)
+    peaks = np.maximum.accumulate(equity_with_initial)
+    drawdowns = equity_with_initial / peaks - 1
+    reduced = False
+    for drawdown in drawdowns[1:]:
+        if reduced:
+            if drawdown >= control.reactivation_threshold:
+                reduced = False
+        elif drawdown <= control.reduction_threshold:
+            reduced = True
+
+    latest_drawdown = float(drawdowns[-1])
+    ready = len(equity) >= MIN_DAYS_TO_JUDGE
+    scale = control.reduced_multiplier if ready and reduced else 1.0
+    out = out.copy()
+    out["weight"] = out["weight"].astype(float) * scale
+    out["portfolio_drawdown"] = latest_drawdown
+    out["drawdown_scale"] = scale
+    out["drawdown_guard_active"] = bool(ready and reduced)
+    return out
 
 
 def target_weights(prices_by_ticker, vol_target=None):
@@ -155,6 +206,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     out = apply_live_band(build_signals(args.tickers, args.vol_target or None), args.band)
+    if LOG.exists():
+        tracker = run_tracker(LOG, fee_rate=config.LIVE_FEE_RATE, cash_rate=config.CASH_RATE)
+        out = apply_live_drawdown_guard(out, tracker["sim"]["paper_equity"])
+    else:
+        out = apply_live_drawdown_guard(out, pd.Series(dtype=float))
     shown = out if args.no_log else log_signals(out, min_change=args.min_change)
 
     pd.set_option("display.width", 200)

@@ -33,7 +33,13 @@ from portfolio.risk_controls import (
 from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
 from live.rebalance import parse_holdings, plan_rebalance
-from live.signals_today import apply_live_band, build_signals, log_signals
+from live.signals_today import (
+    LOG as SIGNAL_LOG,
+    apply_live_band,
+    apply_live_drawdown_guard,
+    build_signals,
+    log_signals,
+)
 from live.track import run_tracker
 from research.portfolio import METHODS, evaluate_portfolio_prices
 from data.evaluation import evaluation_profile
@@ -66,6 +72,11 @@ SELL_ACTIONS = {"SELL", "SHORT", "SELL and SHORT"}
 REGIME_COLORS = {"TREND": "rgba(46,160,67,0.10)", "RANGE": "rgba(56,139,253,0.10)",
                  "CRISIS": "rgba(248,81,73,0.15)"}
 STRATEGY_CHOICES = {  # label -> (strategy modules, parameter override, regime gating)
+    "Trend filter (live defaults)": ([trend_filter], {"trend_filter": {
+        "lookbacks": config.LIVE_LOOKBACKS,
+        "target_vol": config.LIVE_VOL_TARGET,
+        "band": config.LIVE_BAND,
+    }}, False),
     "Regime-gated (original)": (None, None, True),
     "Trend filter 50/100/200": ([trend_filter], {}, True),
     "Trend filter + 10% vol target": ([trend_filter], {"trend_filter": {"target_vol": 0.10}}, True),
@@ -262,9 +273,15 @@ tab_today, tab_paper, tab_portfolio, tab_predict, tab_market, tab_validation, ta
 
 with tab_today:
     heading("Today's target weights", "today_tab")
-    st.caption("Long-only trend filter on a diversified basket. Each asset gets up to an equal share, scaled by how many "
-               "of its 50/100/200-day averages the price is above; the rest is cash. Run it after the market closes. "
-               "No orders are placed.")
+    drawdown_reduction = abs(config.LIVE_DRAWDOWN_REDUCTION) * 100
+    drawdown_reactivation = abs(config.LIVE_DRAWDOWN_REACTIVATION) * 100
+    st.caption(
+        "Long-only trend filter on a diversified basket. Each asset gets up to an equal share, scaled by how many "
+        f"of its configured moving averages the price is above; a {drawdown_reduction:g}% simulated portfolio "
+        f"drawdown halves targets after 60 paper-trading days, restoring above {drawdown_reactivation:g}%. "
+        "The rest is cash. "
+        "Run it after the market closes. No orders are placed."
+    )
     c1, c2 = st.columns([3, 1])
     live_pick = field("Basket", "basket", st.multiselect, list(config.LIVE_TICKERS),
                       default=list(config.LIVE_TICKERS), key="live_pick", container=c1)
@@ -280,7 +297,19 @@ with tab_today:
                                     if t.strip() and t.strip().upper() not in live_pick]
         try:
             with st.spinner("Downloading prices..."):
-                res = apply_live_band(build_signals(live_tickers, live_vt or None, loader=live_loader), live_band)
+                res = apply_live_band(
+                    build_signals(live_tickers, live_vt or None, loader=live_loader), live_band
+                )
+                if SIGNAL_LOG.exists():
+                    tracker = run_tracker(
+                        SIGNAL_LOG,
+                        fee_rate=config.LIVE_FEE_RATE,
+                        cash_rate=config.CASH_RATE,
+                        loader=live_loader,
+                    )
+                    res = apply_live_drawdown_guard(res, tracker["sim"]["paper_equity"])
+                else:
+                    res = apply_live_drawdown_guard(res, pd.Series(dtype=float))
             st.session_state["live_out"] = (res, log_signals(res) if log_it else res)
         except Exception as e:
             st.error(str(e))
@@ -417,20 +446,39 @@ with tab_portfolio:
                              st.number_input, 0.0, 500.0, 0.0, step=1.0, container=q9)
     portfolio_slippage = field("Portfolio slippage (basis points)", "portfolio_slippage",
                                st.number_input, 0.0, 500.0, 0.0, step=1.0, container=q10)
-    risk_controls_enabled = inline(
-        "risk_controls_enabled", st.checkbox, "Enable protective portfolio controls", value=False
+    drawdown_guard_enabled = inline(
+        "portfolio_drawdown_guard_enabled", st.checkbox,
+        "Enable portfolio drawdown guard", value=True
     )
     portfolio_risk_controls = {}
-    if risk_controls_enabled:
-        r1, r2, r3, r4 = st.columns(4)
+    if drawdown_guard_enabled:
+        r1, r2 = st.columns(2)
+        risk_drawdown = field(
+            "Drawdown reduction threshold", "risk_drawdown", st.number_input,
+            -0.95, -0.01, config.LIVE_DRAWDOWN_REDUCTION, step=0.025, container=r1
+        )
+        risk_reduced_exposure = field(
+            "Reduced exposure", "risk_reduced_exposure", st.number_input,
+            0.0, 1.0, config.LIVE_DRAWDOWN_REDUCED_EXPOSURE, step=0.05, container=r2
+        )
+        portfolio_risk_controls["drawdown"] = DrawdownControl(
+            reduction_threshold=float(risk_drawdown),
+            warning_threshold=float(risk_drawdown) / 2,
+            reactivation_threshold=float(risk_drawdown) / 2,
+            reduced_multiplier=float(risk_reduced_exposure),
+        )
+
+    advanced_risk_controls_enabled = inline(
+        "advanced_risk_controls_enabled", st.checkbox,
+        "Enable additional exposure, loss, volatility and holding-period controls",
+        value=False
+    )
+    if advanced_risk_controls_enabled:
+        r1, r2 = st.columns(2)
         risk_max_position = field("Risk max position", "risk_max_position", st.number_input,
                                   0.0, 1.0, 1.0, step=0.05, container=r1)
         risk_max_exposure = field("Risk max exposure", "risk_max_exposure", st.number_input,
                                   0.0, 1.0, 1.0, step=0.05, container=r2)
-        risk_drawdown = field("Drawdown reduction threshold", "risk_drawdown", st.number_input,
-                              -0.95, -0.01, -0.20, step=0.05, container=r3)
-        risk_reduced_exposure = field("Reduced exposure", "risk_reduced_exposure", st.number_input,
-                                      0.0, 1.0, 0.5, step=0.05, container=r4)
         r5, r6, r7, r8 = st.columns(4)
         risk_daily_loss = field("Daily loss threshold", "risk_daily_loss", st.number_input,
                                 -0.5, 0.0, -0.02, step=0.01, container=r5)
@@ -445,18 +493,12 @@ with tab_portfolio:
                                     1, 2520, 252, container=r9)
         risk_cooldown = field("Holding cooldown periods", "risk_cooldown", st.number_input,
                               0, 2520, 5, container=r10)
-        portfolio_risk_controls = {
+        portfolio_risk_controls.update({
             "position_limits": PositionLimits(
                 max_weight=float(risk_max_position),
                 min_weight=0.0,
                 max_gross_exposure=float(risk_max_exposure),
                 max_net_exposure=float(risk_max_exposure),
-            ),
-            "drawdown": DrawdownControl(
-                reduction_threshold=float(risk_drawdown),
-                warning_threshold=float(risk_drawdown) / 2,
-                reactivation_threshold=float(risk_drawdown) / 4,
-                reduced_multiplier=float(risk_reduced_exposure),
             ),
             "loss_limits": LossLimitControl(
                 daily_limit=float(risk_daily_loss),
@@ -470,7 +512,7 @@ with tab_portfolio:
                 max_periods=int(risk_holding_period),
                 cooldown_periods=int(risk_cooldown),
             ),
-        }
+        })
     if inline("run_portfolio", st.button, "Run portfolio research", type="primary"):
         portfolio_tickers = list(dict.fromkeys(
             portfolio_pick + [ticker.strip().upper() for ticker in portfolio_extra.split(",")

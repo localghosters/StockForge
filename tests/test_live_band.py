@@ -62,8 +62,11 @@ def test_main_accepts_band_and_reports_held_rows():
         state["n"] += 1
         sg = [0.50, 0.50] if state["n"] == 1 else [0.55, 0.50]
         return _out(sg, tuple(tickers))
-    old_build, old_log = sig.build_signals, sig.LOG
+    old_build, old_log, old_tracker = sig.build_signals, sig.LOG, sig.run_tracker
     sig.build_signals, sig.LOG = fake_build, p
+    sig.run_tracker = lambda *args, **kwargs: {
+        "sim": pd.DataFrame({"paper_equity": [1.0] * sig.MIN_DAYS_TO_JUDGE})
+    }
     try:
         for _ in range(2):
             buf = io.StringIO()
@@ -72,4 +75,28 @@ def test_main_accepts_band_and_reports_held_rows():
         assert "band_held" in buf.getvalue()
         assert read_previous_signals(p) == {"AAA": 0.50, "BBB": 0.50}   # AAA's 0.55 was held at 0.50
     finally:
-        sig.build_signals, sig.LOG = old_build, old_log
+        sig.build_signals, sig.LOG, sig.run_tracker = old_build, old_log, old_tracker
+
+
+def test_drawdown_guard_reduces_targets_until_recovery():
+    out = _out([0.8, 0.6])
+    equity = pd.Series([1.0, 0.92] + [0.95] * (sig.MIN_DAYS_TO_JUDGE - 2))
+    guarded = sig.apply_live_drawdown_guard(out, equity)
+    assert guarded["weight"].tolist() == [0.2, 0.15]
+    assert guarded["signal"].tolist() == [0.8, 0.6]
+    assert guarded["drawdown_scale"].eq(0.5).all()
+    assert guarded["drawdown_guard_active"].all()
+
+
+def test_drawdown_guard_waits_for_history_and_reactivates_after_recovery():
+    out = _out([0.8, 0.6])
+    short_history = sig.apply_live_drawdown_guard(out, pd.Series([1.0, 0.9]))
+    assert short_history["weight"].tolist() == [0.4, 0.3]
+    assert not short_history["drawdown_guard_active"].any()
+
+    recovered_equity = pd.Series(
+        [1.0, 0.92] + [0.97] * (sig.MIN_DAYS_TO_JUDGE - 2)
+    )
+    recovered = sig.apply_live_drawdown_guard(out, recovered_equity)
+    assert recovered["weight"].tolist() == [0.4, 0.3]
+    assert not recovered["drawdown_guard_active"].any()

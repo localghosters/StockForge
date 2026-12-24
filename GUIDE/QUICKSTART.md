@@ -55,9 +55,12 @@ paper-tracking tabs use the live settings in `config.py`.
 python stockforge.py signals
 ```
 
-The default basket is `SPY QQQ EFA TLT GLD`. This downloads recent prices, prints target
-weights and appends the run to `results/signals_log.csv`. It places no orders. Check the
-printed `last_date`; the data provider may not yet have published the latest session.
+The default basket is `SPY QQQ EFA TLT GLD IEF EEM VNQ DBC`. This downloads recent prices,
+prints target weights and appends the run to `results/signals_log.csv`. The live rule uses
+100/150/200-day trend votes, a 15% volatility target and, after 60 paper-trading days, a
+portfolio drawdown guard (halve targets at -7.5%, restore above -3.75%). It places no orders.
+Check the printed `last_date`; the data
+provider may not yet have published the latest session.
 
 Once you have signal history, you can inspect its hypothetical performance and create a
 share-count plan:
@@ -78,13 +81,19 @@ python stockforge.py rebalance --capital 1000000 --holdings holdings.csv
 
 ## 3. Run a backtest or research command
 
-The original configured backtest downloads the tickers in `config.py`:
+The configured CLI backtest downloads the default ETF basket from 2004, scores from 2012,
+and uses the same per-asset long-only trend rule as the live signal defaults:
 
 ```bash
 python main.py
 ```
 
-To try a long-only portfolio study or inspect available commands:
+It reports each ticker separately; it does not apply the aggregate portfolio drawdown
+guard. `python stockforge.py portfolio` does apply that guard, but uses its selected
+portfolio-allocation method rather than replaying the live trend-signal basket exactly.
+
+To try a separate long-only allocation study (with a 7.5% drawdown guard by default) or
+inspect available commands:
 
 ```bash
 python stockforge.py portfolio SPY QQQ TLT --method risk_parity --start 2023-01-01
@@ -93,7 +102,7 @@ python stockforge.py portfolio --help
 ```
 
 The portfolio example uses historical prices and a rolling allocation; it is not a
-recommendation. StockForge also includes strategy validation, forecasting, market
+recommendation. Use `--no-drawdown-control` to compare without the guard. StockForge also includes strategy validation, forecasting, market
 intelligence, risk studies, scorecards, parameter optimisation and simulated paper
 accounts. See [REFERENCE.md](REFERENCE.md) for all supported commands, examples, what
 they do and their limitations. For exact options on a command, use
@@ -106,8 +115,9 @@ they do and their limitations. For exact options on a command, use
   target/rebalance band.
 - The first market-data request needs internet access. Prices are fetched from Yahoo
   Finance; StockForge also keeps local data in SQLite under `database/`.
-- The original `main.py` backtest uses the original regime-gated strategy. It can open
-  chart windows; set `SHOW_CHARTS = False` in `config.py` to disable those charts.
+- `main.py` can open chart windows; set `SHOW_CHARTS = False` in `config.py` to disable
+  those charts. `python stockforge.py portfolio` applies the portfolio drawdown guard to
+  its allocation simulation by default; use `--no-drawdown-control` to compare without it.
 - A signal is calculated after a close for the next session. Paper tracking models the
   change at the next open and charges the configured simulated trading fee.
 - Backtests, model forecasts, stress tests and rebalancing suggestions are analytical
