@@ -145,7 +145,7 @@ def evaluate_portfolio_prices(
         risk_controls=risk_controls,
     )
     equal_decision = (
-        decision if method == "equal_weight" else backtest_portfolio(
+        decision if method == "equal_weight" and not risk_controls else backtest_portfolio(
             returns,
             method="equal_weight",
             lookback=lookback,
@@ -160,7 +160,7 @@ def evaluate_portfolio_prices(
         )
     )
     index = decision["daily"].index
-    instructions = _instruction_weights(decision["rebalances"], index, assets)
+    instructions = _instruction_weights(decision["instructions"], index, assets)
     equal_instructions = _instruction_weights(equal_decision["rebalances"], index, assets)
     buy_hold_instructions = _instruction_weights(
         decision["buy_hold_rebalances"], index, assets

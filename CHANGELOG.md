@@ -2,6 +2,13 @@
 
 All notable changes to StockForge are documented here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased: capital utilization
+
+- Fixed: portfolio risk multipliers compounded between rebalances, pushing exposure towards zero.
+- Fixed: the CLI and dashboard portfolio backtest ignored risk actions between scheduled rebalances.
+- Fixed: the equal-weight benchmark inherited risk controls when the method was equal weight.
+- Added: `python -m research.capital_utilization` and `documentation/CAPITAL_UTILIZATION.md`.
+
 ## [Unreleased]
 
 ### Added

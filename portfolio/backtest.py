@@ -66,7 +66,11 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
               initial_target=None, risk_controls=None, risk_history=None, lookback=126):
     assets = list(returns.columns)
     weights = np.zeros(len(assets), dtype=float)
-    rows, target_rows, rebalance_rows = [], [], []
+    # Risk multipliers apply to ``reference`` (the book as it would be without
+    # them), never to already-scaled holdings, so a multiplier cannot compound.
+    reference = weights.copy()
+    applied_scale = 1.0
+    rows, target_rows, rebalance_rows, instruction_rows = [], [], [], []
     risk_events = []
     previous_period = None
     equity = 1.0
@@ -83,6 +87,8 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
         key = _period_key(date, frequency)
         should_rebalance = position == 0 or key != previous_period
         candidate = weights.copy()
+        new_target = False
+        scale = 1.0
         if should_rebalance:
             try:
                 target_series = (
@@ -95,6 +101,8 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
                     raise ValueError("allocation returned invalid long-only weights")
                 target = np.clip(target, 0.0, 1.0)
                 candidate = target
+                reference = target.copy()
+                new_target = True
             except (AllocationError, ValueError) as exc:
                 if position == 0:
                     raise ValueError(f"initial portfolio allocation failed on {date.date()}: {exc}") from exc
@@ -113,7 +121,6 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
                 index=[row["date"] for row in rows],
                 dtype=float,
             )
-            scale = 1.0
             if "drawdown" in risk_controls and len(rows):
                 equity_history = pd.Series(
                     [1.0, *[row["equity"] for row in rows]],
@@ -170,7 +177,11 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
                         "action": "scale", "multiplier": vol_scale,
                     })
 
-            candidate *= scale
+            # Trade only for a new target or a changed multiplier; otherwise
+            # the already-scaled holdings simply drift.
+            if new_target or abs(scale - applied_scale) > 1e-12:
+                candidate = reference * scale
+            applied_scale = scale
             if "position_limits" in risk_controls:
                 candidate = apply_position_limits(
                     pd.Series(candidate, index=assets),
@@ -181,14 +192,14 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
                 holding = risk_controls["holding_period"]
                 for i, asset in enumerate(assets):
                     if cooldown_remaining[i] > 0:
-                        candidate[i] = 0.0
+                        candidate[i] = reference[i] = 0.0
                         cooldown_remaining[i] -= 1
                         risk_events.append({
                             "date": date, "control": "holding_period",
                             "action": "cooldown", "asset": asset,
                         })
                     elif candidate[i] > 0 and weights[i] > 0 and holding_periods[i] >= holding.max_periods:
-                        candidate[i] = 0.0
+                        candidate[i] = reference[i] = 0.0
                         cooldown_remaining[i] = holding.cooldown_periods
                         holding_periods[i] = 0
                         risk_events.append({
@@ -216,6 +227,8 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
         turnover = float(np.abs(candidate - weights).sum())
         weights = candidate
         cash_weight = max(0.0, 1.0 - float(weights.sum()))
+        if should_rebalance or turnover > 1e-12:
+            instruction_rows.append({"date": date, **dict(zip(assets, weights))})
         if should_rebalance:
             rebalance_rows.append({
                 "date": date,
@@ -256,6 +269,11 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
         if denominator <= 0 or not math.isfinite(denominator):
             raise ValueError(f"portfolio weights cannot be marked after {date.date()}")
         weights = asset_values / denominator
+        reference_values = reference * (1 + asset_returns)
+        reference_cash = max(0.0, 1.0 - float(reference.sum())) * (1 + cash_return)
+        reference_total = float(reference_values.sum() + reference_cash)
+        if reference_total > 0:
+            reference = reference_values / reference_total
         if loss_cooldown_remaining > 0:
             loss_cooldown_remaining -= 1
         if "holding_period" in risk_controls:
@@ -268,6 +286,7 @@ def _simulate(returns, target_for_date, frequency, fee_rate, cash_rate, periods_
         "weights": pd.DataFrame(target_rows).set_index("date"),
         "rebalances": pd.DataFrame(rebalance_rows).set_index("date"),
         "risk_events": pd.DataFrame(risk_events),
+        "instructions": pd.DataFrame(instruction_rows).set_index("date"),
     }
 
 
@@ -460,6 +479,9 @@ def backtest_portfolio(
         "daily": daily,
         "weights": selected["weights"],
         "rebalances": selected["rebalances"],
+        # Every date on which the strategy intends to trade: scheduled
+        # rebalances plus mid-period risk-control actions.
+        "instructions": selected["instructions"],
         "metrics": performance,
         "risk": portfolio_risk,
         "correlation": latest_history.corr(),
