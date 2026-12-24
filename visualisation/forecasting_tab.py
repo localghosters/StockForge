@@ -8,12 +8,18 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from data.universe import ConstituentRecord, PointInTimeUniverse
 from research.forecast_store import ForecastStore
 from research.forecasting import (
     TARGET_KINDS,
     generate_forecast,
     walk_forward_compare_models,
     walk_forward_ensemble_evaluate,
+)
+from research.forecasting_evaluation import (
+    FORECASTING_HORIZONS,
+    ForecastEvaluationConfig,
+    evaluate_asset_forecasts,
 )
 from research.forecasting_models import ALL_MODELS, CLASSIFICATION_MODELS, REGRESSION_MODELS
 from research.model_monitoring import monitor_model
@@ -163,6 +169,186 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
         st.caption(f"Ranking metric: {comparison['ranking_metric']} (lower is better). "
                    f"Ensemble method: {ensemble['ensemble_method']}; weights use inner validation only. "
                    f"Mean disagreement std: {ensemble['disagreement']['mean_fold_std']:.6f}.")
+
+    st.markdown("**Comprehensive walk-forward evaluation**")
+    st.caption(
+        "Runs each selected model independently at each selected horizon, compares against "
+        "simple baselines and keeps the final test period outside walk-forward selection. "
+        "Point-in-time index constituents are not currently populated; this view evaluates one asset."
+    )
+    study_market = st.selectbox(
+        "Market profile",
+        ("India", "United States"),
+        index=0 if asset.endswith((".NS", ".BO")) else 1,
+        key="forecast_study_market",
+    )
+    study_target = st.selectbox(
+        "Evaluation target",
+        ("return", "direction"),
+        index=1 if target == "direction" else 0,
+        key="forecast_study_target",
+    )
+    compatible_models = list(
+        CLASSIFICATION_MODELS if study_target == "direction" else REGRESSION_MODELS
+    )
+    study_models = st.multiselect(
+        "Models for selected target",
+        compatible_models,
+        default=compatible_models,
+        key="forecast_study_models",
+    )
+    study_horizons = st.multiselect(
+        "Forecast horizons (trading days)",
+        FORECASTING_HORIZONS,
+        default=list(FORECASTING_HORIZONS),
+        key="forecast_study_horizons",
+    )
+    study_scope = st.selectbox(
+        "Universe scope",
+        ("Single selected asset", "Selected asset with verified point-in-time membership"),
+        key="forecast_study_scope",
+    )
+    universe_upload = None
+    if study_scope != "Single selected asset":
+        universe_upload = st.file_uploader(
+            "Verified point-in-time constituent JSON",
+            type=("json",),
+            key="forecast_study_universe",
+        )
+    study_final_size = st.number_input(
+        "Untouched final-test rows", min_value=10, max_value=1000, value=63,
+        step=5, key="forecast_study_final_size",
+    )
+    include_ensembles = st.checkbox(
+        "Include validation-weighted mean, mean and median ensembles",
+        value=True,
+        key="forecast_study_ensembles",
+    )
+    if st.button("Run comprehensive evaluation", key="forecast_study_run"):
+        try:
+            prices = load_ticker(asset, start_date, None)
+            if prices is None or prices.empty:
+                raise ValueError(f"no price history for {asset}")
+            if not study_models or not study_horizons:
+                raise ValueError("select at least one compatible model and forecasting horizon")
+            universe = None
+            if study_scope != "Single selected asset":
+                if universe_upload is None:
+                    raise ValueError("upload a verified point-in-time universe JSON file")
+                payload = json.loads(universe_upload.getvalue().decode("utf-8"))
+                universe = PointInTimeUniverse(
+                    name=str(payload["name"]),
+                    records=tuple(
+                        ConstituentRecord(
+                            ticker=str(record["ticker"]),
+                            exchange=str(record["exchange"]),
+                            start=str(record["start"]),
+                            end=record.get("end"),
+                            status=str(record.get("status", "active")),
+                        )
+                        for record in payload.get("records", [])
+                    ),
+                    source=str(payload.get("source", "not supplied")),
+                    coverage=dict(payload.get("coverage", {})),
+                )
+            config = ForecastEvaluationConfig(
+                train_size=int(train_size),
+                test_size=int(test_size),
+                final_test_size=int(study_final_size),
+                horizons=tuple(int(value) for value in study_horizons),
+                targets=(study_target,),
+                models=tuple(study_models),
+                include_ensembles=bool(include_ensembles),
+            )
+            st.session_state["forecast_study_result"] = evaluate_asset_forecasts(
+                prices,
+                asset,
+                study_market,
+                config=config,
+                universe=universe,
+                provenance={
+                    "provider": "dashboard data loader",
+                    "data_classification": "source provenance not independently verified",
+                },
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            st.error(f"Comprehensive evaluation failed: {exc}")
+
+    study_report = st.session_state.get("forecast_study_result")
+    if study_report is not None:
+        rows = []
+        fold_rows = []
+        for target_name, horizon_results in study_report["results"].items():
+            for horizon_name, model_results in horizon_results.items():
+                for model_name, result in model_results.items():
+                    if result["status"] != "evaluated":
+                        rows.append({
+                            "target": target_name,
+                            "horizon": int(horizon_name),
+                            "model": model_name,
+                            "status": result["status"],
+                            "reason": result["reason"],
+                        })
+                        continue
+                    metrics = result["final_test"]["metrics"]
+                    baseline = result["final_test"]["baselines"]
+                    score_keys = (
+                        ("mae", "rmse", "r2", "directional_accuracy")
+                        if target_name == "return"
+                        else ("accuracy", "precision", "recall", "f1", "roc_auc", "brier_score")
+                    )
+                    row = {
+                        "target": target_name,
+                        "horizon": int(horizon_name),
+                        "model": model_name,
+                        "status": result["status"],
+                        "final_test_n": result["final_test"]["sample_count"],
+                        "walk_forward_n": result["walk_forward"]["out_of_sample_sample_count"],
+                        "folds": len(result["walk_forward"]["folds"]),
+                    }
+                    row.update({name: metrics.get(name) for name in score_keys})
+                    baseline_metrics = (
+                        {
+                            "zero_return": ("mae", "rmse"),
+                            "historical_mean_return": ("mae", "rmse"),
+                            "last_observed_horizon_return": ("mae", "rmse"),
+                        }
+                        if target_name == "return"
+                        else {
+                            "training_prevalence": ("accuracy", "brier_score"),
+                            "neutral_probability": ("accuracy", "brier_score"),
+                            "last_observed_direction": ("accuracy", "brier_score"),
+                        }
+                    )
+                    for baseline_name, metric_names in baseline_metrics.items():
+                        for metric_name in metric_names:
+                            row[f"baseline_{baseline_name}_{metric_name}"] = (
+                                baseline[baseline_name].get(metric_name)
+                            )
+                    rows.append(row)
+                    for fold in result["walk_forward"]["folds"]:
+                        fold_rows.append({
+                            "target": target_name,
+                            "horizon": int(horizon_name),
+                            "model": model_name,
+                            **fold,
+                        })
+        st.caption(
+            f"{study_report['market']} | {study_report['asset']} | "
+            f"dataset SHA-256 {study_report['dataset']['fingerprint_sha256']}"
+        )
+        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        with st.expander("Walk-forward fold boundaries and sample counts"):
+            st.dataframe(pd.DataFrame(fold_rows), hide_index=True, use_container_width=True)
+        st.download_button(
+            "Export reproducible JSON report",
+            data=json.dumps(study_report, indent=2, sort_keys=True, default=str),
+            file_name=f"{study_report['market'].lower().replace(' ', '_')}_{asset.lower()}_forecast.json",
+            mime="application/json",
+            key="forecast_study_export",
+        )
+        for limitation in study_report["limitations"]:
+            st.caption(f"- {limitation}")
 
     st.markdown("**Forecast history and evaluation**")
     history = store.list_predictions(limit=30)

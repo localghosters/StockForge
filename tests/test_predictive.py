@@ -38,6 +38,12 @@ def test_feature_and_target_construction_is_historical_only():
     assert features.index.equals(prices.index)
     assert pd.isna(target.iloc[-1])
     assert target.iloc[-2] == pytest.approx(prices["close"].iloc[-1] / prices["close"].iloc[-2] - 1)
+    for horizon in (1, 5, 10, 20):
+        future_return = make_targets(prices, horizon=horizon, kind="return")
+        assert future_return.iloc[0] == pytest.approx(
+            prices["close"].iloc[horizon] / prices["close"].iloc[0] - 1
+        )
+        assert future_return.iloc[-horizon:].isna().all()
 
 
 def test_features_at_t_ignore_future_bars_and_volatility_target_uses_next_horizon():
@@ -88,10 +94,14 @@ def test_ridge_fit_is_reproducible_and_produces_finite_predictions():
     a = fit_ridge(features, target, alpha=2.0)
     b = fit_ridge(features, target, alpha=2.0)
     np.testing.assert_allclose(a["coef"], b["coef"])
-    predictions = predict_ridge(a, features)
-    metrics = regression_metrics(target.dropna().to_numpy(), predictions[:len(target.dropna())])
+    complete_features = features.dropna()
+    predictions = predict_ridge(a, complete_features)
+    metrics = regression_metrics(target.reindex(complete_features.index).to_numpy(), predictions)
     assert np.isfinite(predictions).all()
-    assert set(metrics) == {"mae", "rmse"}
+    assert {
+        "mae", "rmse", "r2", "forecast_bias", "directional_accuracy",
+        "prediction_actual_correlation", "sample_count",
+    } <= set(metrics)
 
 
 def test_logistic_fit_and_classification_metrics():
@@ -105,9 +115,18 @@ def test_logistic_fit_and_classification_metrics():
     assert 0 <= metrics["accuracy"] <= 1
     assert 0 <= metrics["balanced_accuracy"] <= 1
     assert metrics["brier_score"] >= 0
+    assert metrics["roc_auc"] is not None
+    assert 0 <= metrics["calibration_ece"] <= 1
+    assert metrics["sample_count"] == len(target)
     one_class_metrics = classification_metrics(np.zeros(4), np.full(4, 0.1))
     assert one_class_metrics["balanced_accuracy"] is None
+    assert one_class_metrics["roc_auc"] is None
     assert one_class_metrics["confusion_matrix"] == [[4, 0], [0, 0]]
+    tied_auc = classification_metrics(
+        np.array([0, 1, 1, 0]),
+        np.array([0.1, 0.4, 0.4, 0.9]),
+    )
+    assert tied_auc["roc_auc"] == pytest.approx(0.5)
     perfect = classification_metrics(
         np.array([0, 0, 1, 1]),
         np.array([0.1, 0.2, 0.8, 0.9]),
@@ -119,6 +138,14 @@ def test_logistic_fit_and_classification_metrics():
     assert perfect["confusion_matrix"] == [[2, 0], [0, 2]]
     with pytest.raises(ValueError, match="binary labels"):
         classification_metrics(np.full(4, 2), np.full(4, 0.1))
+
+
+def test_undefined_regression_metrics_remain_none_for_constant_samples():
+    metrics = regression_metrics([1.0, 1.0], [1.0, 1.0])
+    assert metrics["r2"] is None
+    assert metrics["prediction_actual_correlation"] is None
+    assert metrics["forecast_bias"] == 0.0
+    assert metrics["directional_accuracy"] == 1.0
 
 
 def test_walk_forward_evaluation_is_chronological_and_reports_baseline_shape():

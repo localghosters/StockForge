@@ -7,6 +7,9 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 from scipy.special import expit
+from strategies.indicators import adx as calculate_adx
+from strategies.indicators import macd as calculate_macd
+from strategies.indicators import rsi as calculate_rsi
 
 
 @dataclass(frozen=True)
@@ -14,6 +17,9 @@ class FeatureConfig:
     return_lags: tuple = (1, 2, 5)
     rolling_windows: tuple = (5, 20)
     volume_lag: int = 0
+    include_technical_indicators: bool = True
+    regime_lookback: int = 252
+    regime_min_periods: int = 60
 
 
 @dataclass(frozen=True)
@@ -81,6 +87,41 @@ def make_features(prices, config=None):
         volume = pd.to_numeric(prices["volume"], errors="coerce")
         features["volume_lag"] = volume.shift(config.volume_lag)
         features["volume_change_lag"] = volume.pct_change(fill_method=None).shift(config.volume_lag)
+        volume_average = volume.rolling(20, min_periods=5).mean()
+        features["volume_to_mean_20"] = volume / volume_average
+    if not isinstance(config.include_technical_indicators, bool):
+        raise ValueError("include_technical_indicators must be a boolean")
+    if config.include_technical_indicators:
+        if ("high" in prices) and ("low" in prices):
+            high = pd.to_numeric(prices["high"], errors="coerce")
+            low = pd.to_numeric(prices["low"], errors="coerce")
+            ohlc = pd.DataFrame({"high": high, "low": low, "close": close}, index=prices.index)
+            features["atr_14_relative"] = tr.rolling(14).mean() / close
+            features["adx_14"] = calculate_adx(ohlc, window=14)
+            features["regime_trending"] = (features["adx_14"] >= 25.0).astype(float)
+        features["rsi_14"] = calculate_rsi(close, window=14) / 100.0
+        macd_line, macd_signal = calculate_macd(close)
+        features["macd_relative"] = macd_line / close
+        features["macd_signal_relative"] = macd_signal / close
+        for window in (20, 50):
+            average = close.rolling(window).mean()
+            features[f"moving_average_distance_{window}"] = close / average - 1.0
+        regime_lookback = config.regime_lookback
+        regime_min_periods = config.regime_min_periods
+        if (isinstance(regime_lookback, bool) or not isinstance(regime_lookback, (int, np.integer))
+                or regime_lookback < 2):
+            raise ValueError("regime_lookback must be an integer >= 2")
+        if (isinstance(regime_min_periods, bool)
+                or not isinstance(regime_min_periods, (int, np.integer))
+                or not 2 <= regime_min_periods <= regime_lookback):
+            raise ValueError("regime_min_periods must be between 2 and regime_lookback")
+        realized_volatility = returns.rolling(20).std(ddof=1)
+        volatility_threshold = realized_volatility.rolling(
+            regime_lookback, min_periods=min(regime_min_periods, len(prices))
+        ).quantile(0.8).shift(1)
+        features["regime_high_volatility"] = (
+            realized_volatility > volatility_threshold
+        ).where(volatility_threshold.notna()).astype(float)
     return features.replace([np.inf, -np.inf], np.nan)
 
 
@@ -265,7 +306,49 @@ def regression_metrics(actual, predicted):
     rmse = float(np.sqrt(np.mean(errors ** 2)))
     if not math.isfinite(mae) or not math.isfinite(rmse):
         raise ValueError("regression metric exceeds numeric range")
-    return {"mae": mae, "rmse": rmse}
+    actual_variance = float(np.sum((actual - np.mean(actual)) ** 2))
+    r_squared = (
+        float(1.0 - np.sum(errors ** 2) / actual_variance)
+        if actual_variance > 0 else None
+    )
+    correlation = (
+        float(np.corrcoef(actual, predicted)[0, 1])
+        if len(actual) >= 2 and np.std(actual) > 0 and np.std(predicted) > 0 else None
+    )
+    directional_accuracy = (
+        float(np.mean(np.sign(actual) == np.sign(predicted)))
+        if len(actual) else None
+    )
+    return {
+        "mae": mae,
+        "rmse": rmse,
+        "r2": r_squared,
+        "forecast_bias": float(np.mean(predicted - actual)),
+        "directional_accuracy": directional_accuracy,
+        "prediction_actual_correlation": correlation,
+        "sample_count": int(len(actual)),
+    }
+
+
+def _roc_auc(actual, probabilities):
+    positive = actual == 1
+    n_positive = int(positive.sum())
+    n_negative = int(len(actual) - n_positive)
+    if not n_positive or not n_negative:
+        return None
+    order = np.argsort(probabilities, kind="mergesort")
+    sorted_probabilities = probabilities[order]
+    ranks = np.empty(len(probabilities), dtype=float)
+    start = 0
+    while start < len(order):
+        end = start + 1
+        while end < len(order) and sorted_probabilities[end] == sorted_probabilities[start]:
+            end += 1
+        ranks[order[start:end]] = (start + 1 + end) / 2.0
+        start = end
+    positive_rank_sum = float(ranks[positive].sum())
+    return float((positive_rank_sum - n_positive * (n_positive + 1) / 2)
+                 / (n_positive * n_negative))
 
 
 def classification_metrics(actual, probabilities):
@@ -285,6 +368,19 @@ def classification_metrics(actual, probabilities):
     balanced = float(np.mean(recalls)) if len(present_classes) == 2 else None
     log_loss = float(-np.mean(actual * np.log(probabilities) + (1 - actual) * np.log1p(-probabilities)))
     brier = float(np.mean((probabilities - actual) ** 2))
+    calibration_errors = []
+    for bin_index in range(10):
+        lower = bin_index / 10
+        upper = (bin_index + 1) / 10
+        mask = (
+            (probabilities >= lower) & (probabilities < upper)
+            if upper < 1.0 else (probabilities >= lower) & (probabilities <= upper)
+        )
+        if mask.any():
+            calibration_errors.append(
+                (int(mask.sum()), abs(float(probabilities[mask].mean() - actual[mask].mean())))
+            )
+    ece = float(sum(count * error for count, error in calibration_errors) / len(actual))
     tn = int(np.sum((actual == 0) & (predicted == 0)))
     fp = int(np.sum((actual == 0) & (predicted == 1)))
     fn = int(np.sum((actual == 1) & (predicted == 0)))
@@ -300,6 +396,10 @@ def classification_metrics(actual, probabilities):
         "balanced_accuracy": balanced,
         "log_loss": log_loss,
         "brier_score": brier,
+        "roc_auc": _roc_auc(actual, probabilities),
+        "calibration_ece": ece,
+        "calibration_mce": max((error for _, error in calibration_errors), default=0.0),
+        "sample_count": int(len(actual)),
         "precision": precision,
         "recall": recall,
         "specificity": specificity,

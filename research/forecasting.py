@@ -142,9 +142,12 @@ def walk_forward_evaluate_extended(
             reference = np.zeros(len(test_target))
         metrics = {**metrics, **{f"baseline_{name}": value for name, value in baseline.items()}}
         folds.append({
+            "train_start": train[0],
             "train_end": train[-1],
             "test_start": test[0],
             "test_end": test[-1],
+            "train_count": int(len(train)),
+            "test_count": int(len(test)),
             "actual": test_target.astype(float),
             "prediction": pd.Series(prediction, index=test, name="prediction"),
             "baseline_prediction": pd.Series(reference, index=test, name="baseline"),
@@ -336,9 +339,12 @@ def walk_forward_ensemble_evaluate(
             )
         folds.append({
             "fold": fold_number,
+            "train_start": train[0],
             "train_end": train[-1],
             "test_start": test[0],
             "test_end": test[-1],
+            "train_count": int(len(train)),
+            "test_count": int(len(test)),
             "actual": test_target.astype(float),
             "prediction": pd.Series(ensemble_prediction, index=test, name="ensemble"),
             "baseline_prediction": pd.Series(reference, index=test, name="baseline"),
