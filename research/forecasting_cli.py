@@ -12,7 +12,13 @@ import pandas as pd
 import config
 from data.universe import PointInTimeUniverse
 from optimisation.cli import load_prices_for_cli
+from research.baseline_comparison import (
+    baseline_comparison_text,
+    baselines_from_flat_metrics,
+    compare_regression_baselines,
+)
 from research.forecast_store import ForecastStore
+from portfolio.metric_formatting import format_metric
 from research.forecasting import (
     TARGET_KINDS,
     generate_forecast,
@@ -70,11 +76,17 @@ def _print_forecast(details: dict) -> None:
     print("Chronological out-of-sample validation metrics (not a guarantee):")
     for name in ("mae", "rmse", "accuracy", "brier_score", "log_loss"):
         if name in details["aggregate"]:
-            print(f"  {name}: {details['aggregate'][name]:.6f}")
+            print(f"  {name}: {format_metric(name, details['aggregate'][name])}")
     print("Baseline metrics:")
     for name, value in details["aggregate"].items():
         if name.startswith("baseline_"):
-            print(f"  {name}: {value:.6f}")
+            print(f"  {name}: {format_metric(name, value)}")
+    if record["target"] != "direction":
+        metrics = details["aggregate"]
+        comparison = compare_regression_baselines(
+            metrics, baselines_from_flat_metrics(metrics)
+        )
+        print(f"Baseline assessment: {baseline_comparison_text(comparison)}")
     print("Limitations:")
     for item in details.get("limitations", []):
         print(f"  - {item}")
@@ -150,22 +162,34 @@ def _cmd_compare(args) -> int:
         print(f"Asset: {asset} | target: {args.target} | horizon: {args.horizon}")
         print(f"Model ranking by {comparison['ranking_metric']} (lower is better):")
         for row in comparison["ranking"]:
-            print(f"  {row['model']}: {row['value']}")
+            print(f"  {row['model']}: {format_metric(comparison['ranking_metric'], row['value'])}")
         print("Aggregate out-of-sample metrics (identical chronological folds):")
         for name, result in comparison["models"].items():
             aggregate = result["aggregate"]
             metrics = ", ".join(
-                f"{key}={aggregate[key]:.6f}"
+                f"{key}={format_metric(key, aggregate[key])}"
                 for key in ("mae", "rmse", "accuracy", "brier_score", "log_loss")
                 if key in aggregate
             )
             print(f"  {name}: {metrics}")
+            if args.target != "direction":
+                baseline_result = compare_regression_baselines(
+                    aggregate, baselines_from_flat_metrics(aggregate)
+                )
+                print(f"    Baseline assessment: {baseline_comparison_text(baseline_result)}")
         if ensemble is not None:
             print(f"Ensemble ({ensemble['ensemble_method']}) aggregate metrics:")
             print("  " + ", ".join(
-                f"{key}={ensemble['aggregate'][key]:.6f}" for key in ensemble["aggregate"]
+                f"{key}={format_metric(key, ensemble['aggregate'][key])}"
+                for key in ensemble["aggregate"]
                 if key in {"mae", "rmse", "accuracy", "brier_score", "log_loss"}
             ))
+            if args.target != "direction":
+                baseline_result = compare_regression_baselines(
+                    ensemble["aggregate"],
+                    baselines_from_flat_metrics(ensemble["aggregate"]),
+                )
+                print(f"  Baseline assessment: {baseline_comparison_text(baseline_result)}")
             print("  Fold weights (inner validation only):")
             for fold in ensemble["fold_weights"]:
                 print(f"    fold {fold['fold']}: "
@@ -246,7 +270,7 @@ def _cmd_study(args) -> int:
                     print(
                         f"    {model_name}: final test n={result['final_test']['sample_count']} "
                         + ", ".join(
-                            f"{key}={metrics.get(key)}"
+                            f"{key}={format_metric(key, metrics.get(key))}"
                             for key in (
                                 "mae", "rmse", "r2", "forecast_bias",
                                 "directional_accuracy", "prediction_actual_correlation",
@@ -260,13 +284,21 @@ def _cmd_study(args) -> int:
                         print(
                             f"      baseline {baseline_name}: "
                             + ", ".join(
-                                f"{key}={value}"
+                                f"{key}={format_metric(key, value)}"
                                 for key, value in baseline_metrics.items()
                                 if key in {
                                     "mae", "rmse", "accuracy", "precision", "recall",
                                     "f1", "roc_auc", "brier_score",
                                 }
                             )
+                        )
+                    if target_name == "return":
+                        comparison = compare_regression_baselines(
+                            metrics, result["final_test"]["baselines"]
+                        )
+                        print(
+                            "      Baseline assessment: "
+                            f"{baseline_comparison_text(comparison)}"
                         )
         print("Final test data was reserved from model fitting and walk-forward selection.")
         print("User-supplied data provenance is not independently verified; no profitability claim is made.")

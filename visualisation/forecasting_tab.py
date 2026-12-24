@@ -9,6 +9,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from data.universe import ConstituentRecord, PointInTimeUniverse
+from research.baseline_comparison import (
+    baseline_comparison_text,
+    baselines_from_flat_metrics,
+    compare_regression_baselines,
+)
 from research.forecast_store import ForecastStore
 from research.forecasting import (
     TARGET_KINDS,
@@ -120,6 +125,18 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
             st.caption(f"Conversion: {conversion['formula']}")
         st.caption("Out-of-sample validation metrics (not a guarantee):")
         st.json(details["aggregate"])
+        if record["target"] != "direction":
+            aggregate = details["aggregate"]
+            comparison = compare_regression_baselines(
+                aggregate, baselines_from_flat_metrics(aggregate)
+            )
+            assessment = baseline_comparison_text(comparison)
+            if "underperforms" in assessment:
+                st.warning(f"Baseline assessment: {assessment}")
+            elif "outperforms" in assessment:
+                st.success(f"Baseline assessment: {assessment}")
+            else:
+                st.info(f"Baseline assessment: {assessment}")
         oos = details["out_of_sample"]
         frame = pd.DataFrame({
             "actual": oos["actual"].to_numpy(),
@@ -155,16 +172,32 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
         st.markdown("**Model comparison (identical chronological folds)**")
         rows = []
         for name, result in comparison["models"].items():
-            rows.append({
+            row = {
                 "model": name,
                 **{key: result["aggregate"].get(key) for key in
                    ("mae", "rmse", "accuracy", "brier_score", "log_loss")},
-            })
-        rows.append({
+            }
+            if target != "direction":
+                model_metrics = result["aggregate"]
+                row["baseline_assessment"] = baseline_comparison_text(
+                    compare_regression_baselines(
+                        model_metrics, baselines_from_flat_metrics(model_metrics)
+                    )
+                )
+            rows.append(row)
+        ensemble_row = {
             "model": "ensemble",
             **{key: ensemble["aggregate"].get(key) for key in
                ("mae", "rmse", "accuracy", "brier_score", "log_loss")},
-        })
+        }
+        if target != "direction":
+            ensemble_metrics = ensemble["aggregate"]
+            ensemble_row["baseline_assessment"] = baseline_comparison_text(
+                compare_regression_baselines(
+                    ensemble_metrics, baselines_from_flat_metrics(ensemble_metrics)
+                )
+            )
+        rows.append(ensemble_row)
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
         st.caption(f"Ranking metric: {comparison['ranking_metric']} (lower is better). "
                    f"Ensemble method: {ensemble['ensemble_method']}; weights use inner validation only. "
@@ -325,6 +358,9 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
                             row[f"baseline_{baseline_name}_{metric_name}"] = (
                                 baseline[baseline_name].get(metric_name)
                             )
+                    if target_name == "return":
+                        comparison = compare_regression_baselines(metrics, baseline)
+                        row["baseline_assessment"] = baseline_comparison_text(comparison)
                     rows.append(row)
                     for fold in result["walk_forward"]["folds"]:
                         fold_rows.append({

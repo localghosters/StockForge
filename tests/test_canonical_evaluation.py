@@ -188,6 +188,33 @@ def test_metrics_are_explicit_when_undefined_and_report_is_reproducible(tmp_path
     assert json.loads(path.read_text()) == report
 
 
+def test_zero_cost_negative_return_metrics_reconcile_with_equity_and_benchmark():
+    prices = _prices().copy()
+    prices.loc[:, "open"] = [100, 100, 95, 90, 85, 80]
+    prices.loc[:, "high"] = prices["open"] + 1
+    prices.loc[:, "low"] = prices["open"] - 1
+    prices.loc[:, "close"] = prices["open"]
+    evaluation = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=pd.Series(1.0, index=prices.index),
+        config=EvaluationConfig("United States", "USD", fee_rate=0.0),
+    )
+    result = evaluation["result"]
+    metrics = evaluation["report"]["metrics"]
+    assert metrics["transaction_costs"] == 0.0
+    assert metrics["borrow_costs"] == 0.0
+    assert metrics["total_return"] < 0
+    assert metrics["total_return"] == pytest.approx(
+        result["equity"].iloc[-1] / result["equity"].iloc[0] - 1
+    )
+    assert metrics["maximum_drawdown"] == pytest.approx(
+        (result["equity"] / result["equity"].cummax() - 1).min()
+    )
+    assert result["buy_hold"].iloc[-1] < result["buy_hold"].iloc[0]
+
+
 def test_portfolio_and_single_asset_strategy_share_execution_results():
     prices = _prices()
     signal = pd.Series([1, 1, 1, 0, 0, 0], index=prices.index, name="signal")

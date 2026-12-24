@@ -63,6 +63,12 @@ Every model result includes final-test baseline metrics:
 - Historical direction persistence, neutral probability and training-class prevalence,
   for direction classification.
 
+Human-readable reports compare regression MAE and RMSE with the available baselines and
+explicitly label metrics that underperform; lower MAE/RMSE is better. These comparisons
+describe the reserved final test only and must not be used to select or retune a model
+against that holdout. JSON metrics remain in their native numeric units (for return targets,
+MAE/RMSE are decimal returns).
+
 Regression prediction intervals use empirical residual quantiles from prior walk-forward
 predictions and report final-test coverage and interval width. Classification calibration
 curves distinguish validation and final-test observations. Reports include fold dates,
