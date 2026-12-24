@@ -8,3 +8,4 @@ matplotlib    # charts used by main.py (visualisation/plots.py)
 streamlit>=1.50  # web dashboard (dashboard.py); 1.50+ for the horizontal layout used by the help icons
 plotly        # interactive charts in the dashboard
 secretshield  # prevent accidental secret/API-key output at runtime
+whyfail>=3.0.0 # debugging help
