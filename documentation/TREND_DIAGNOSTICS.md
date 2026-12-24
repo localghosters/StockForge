@@ -1,106 +1,222 @@
-# Trend rule opportunity cost: diagnostic report
+# Trend rule: diagnostic report
 
-Status: **part 1 of 2.** The benchmark audit and code findings are complete. The measurements
-on real data are not: run the command below and add the results. No strategy code was changed.
+Measurements of the live rule (100/150/200-day trend vote, 15% volatility target, 0.05 band) on
+the nine live ETFs. **No strategy code or parameter was changed**, and nothing here shows that a
+change would help.
 
-## 1. What the reported figures show
+- Data: the saved prices from the `--save-prices` run, 2004 to 2021, dividend adjusted.
+- Periods: development 2012 to 2017, validation 2018 to 2021. **2022 onwards was not read.**
+- Next-open fills, 0.10% fee per unit traded, cash earns 0%.
 
-Totals from the real-data capital utilization run, annualised here over about 15 years
-(2012 to December 2026). Assumed to be `live_rule` rows.
-
-| Asset | Strategy | Same exposure | Buy & hold | Cost of holding less | Further shortfall of the strategy |
-|---|---|---|---|---|---|
-| SPY | 8.5% | 11.5% | 14.4% | 2.9 points | 3.0 points |
-| QQQ | 9.0% | 13.7% | 19.0% | 5.3 points | 4.7 points |
-| VNQ | 1.5% | 5.2% | 7.6% | 2.4 points | 3.7 points |
-
-For these three, roughly half of the gap to buy and hold goes with holding less, and the rest
-with when the strategy held. Three assets do not establish this for the basket, and returns
-alone say nothing about risk.
-
-## 2. Audit of `same_exposure_return`
-
-```
-c        = mean |position| over the whole period
-matched  = product over days of (1 + c * market_return + (1 - c) * cash_rate / 252)
-```
-
-The arithmetic is correct for a mix rebalanced to `c` every day. As a benchmark:
-
-| Property | Effect |
-|---|---|
-| `c` is the full-period average, known only afterwards | Not tradable. It is a diagnostic |
-| No fees | Slightly favours the benchmark (small: almost no trading) |
-| Same average exposure, **not the same risk** | Switching between in and out is more volatile than holding `c` constantly. Synthetic check: 10.0% against 8.1% |
-| With `cash_rate = 0` its Sharpe equals buy and hold's | So it adds no risk-adjusted information beyond `buy_hold_sharpe` |
-
-Matching volatility instead means holding **more** than `c`, which in a rising market raises
-the return hurdle. So the unfairness does not rescue the strategy on return. Whether it is
-behind on risk-adjusted terms is decided by `strategy_sharpe` against `buy_hold_sharpe` and by
-drawdown, which are in your `per_asset.csv`.
-
-The new tool reports four benchmarks: buy and hold, same exposure (now with fees), same
-volatility, and `past_exposure_only`, which uses only the exposure known at the time.
-
-## 3. What the code already establishes
-
-- **The rebalance band cannot stop trend whipsaw.** One average being crossed moves the vote by
-  one third, far above the 0.05 band. The band only suppresses small volatility-scaling moves
-  (except when the volatility scale is very low).
-- **Exits and entries have no buffer or confirmation.** A close any distance across the 100,
-  150 or 200-day average changes the position the next day.
-- **Volatility targeting only reduces exposure.** It uses 60 days, so it stays low for a while
-  after a spike, which can include the recovery.
-
-These make early exits and late re-entries possible. They do not show how much they cost.
-
-## 4. Chronology: what counts as out of sample
-
-| Period | Dates | Use |
-|---|---|---|
-| Development | 2012 to 2017 | Form hypotheses, choose any setting |
-| Validation | 2018 to 2021 | Confirm or reject |
-| Test | 2022 onwards | Look once, after decisions are fixed (`--include-test`) |
-
-**This is not a clean test set.** The README records that the live 100/150/200 lookbacks were
-chosen from a walk-forward covering 2012 to 2026, and full-period results have now been seen.
-Only data after today is untouched, so any change also needs forward paper tracking.
-
-## 5. Measurements still to run
+Reproduce:
 
 ```bash
 python -m research.trend_diagnostics --save-prices
+python -m research.trend_investigation --csv-dir results/trend_diagnostics/prices
 ```
 
-| Question | File | What to read |
+## 1. Main findings
+
+1. The rule trailed buy & hold on CAGR in 7 of 9 assets in development and 9 of 9 in validation.
+2. Holding less capital accounts for part of the gap, and the timing term for part, but **poor
+   timing is not established**. The 1/N timing term is negative in both periods and its 95% range
+   includes zero in both.
+3. Fees cost about 0.9 points a year, mostly from the trend vote switching on and off.
+4. **Lower drawdown is not reliable per asset.** It was shallower than buy & hold in only 3 of 9
+   assets in development, against 8 of 9 in validation.
+5. No Sharpe difference favours the rule outside its 95% range, and no random-timing p-value is
+   below 0.05.
+
+## 2. Corrections to the diagnostics
+
+| Problem | Effect | Status |
 |---|---|---|
-| Opportunity cost of entries and exits | `opportunity.csv` | `missed_upside`, `avoided_loss`, `costs`, split above and below the 200-day average. These are sums of daily returns, not compounded |
-| Missed upside and late re-entry | `episodes.csv` | `days_to_reinvest`, `market_rebound_before_reinvest`, `strategy_recovery` against `market_recovery` |
-| Sensitivity to ordinary pullbacks | `exit_summary.csv`, `exits.csv` | For exits within 10% of the high: how often the market was higher at re-entry, against how far it fell meanwhile |
-| Trend, volatility target, band | `components.csv` | Effect of each on return, Sharpe, drawdown, exposure. The three add up to the gap from buy and hold |
-| Asset classes | every file | `asset_class` column |
-| Is the protection worth it | `benchmarks.csv` | Sharpe difference with its interval, `calmar`, `max_drawdown`, random-timing p-values |
+| `above_200d` / `below_200d` opportunity rows joined returns across gaps | Those rows were wrong | Fixed before this report. Re-run matches the supplied tables exactly, and the two states add up to `all` |
+| `further_fall_while_out` included the close of the re-entry day, after the position was back on | 42 of 387 completed exits changed, by up to 2.1 points | Fixed |
+| `market_rebound_before_reinvest` included the re-entry day's move after the fill | 34 of 42 re-entries changed, by up to 2.8 points | Fixed |
 
-Cash earns 0% by default, which understates a rule that holds about 40% cash. Also run with
-`--cash-rate` set to a short-term rate you can justify, into a different `--output` folder.
+The supplied `results_for_review.zip` therefore still holds the old values in `exits.csv`,
+`exit_summary.csv` and `episodes.csv`. Its other tables are unaffected.
 
-## 6. Proposals, not implemented
+## 3. Where the gap to buy & hold comes from
 
-Which of these is worth testing depends on section 5.
+### Held less, timing, fills and fees
 
-| Proposal | Test it only if | Risk |
+Arithmetic (not compounded) points per year, mean of nine assets. The four parts add up exactly.
+
+| Period | Held less | Timing | Next-open fill | Fees | Total gap |
+|---|---|---|---|---|---|
+| Development | -1.19 | -1.35 | -0.20 | -0.89 | -3.63 |
+| Validation | -3.89 | -1.48 | -0.16 | -0.85 | -6.39 |
+
+"Timing" is the covariance of daily exposure with the market's return. "Held less" uses the
+average exposure of the whole period, so it is a description with hindsight.
+
+95% range for the 1/N timing term (20-day block bootstrap, dates resampled together):
+development -3.5 to +0.7, validation -6.0 to +3.6. Per asset it is negative in 8 of 9
+(development) and 6 of 9 (validation). One of 18 ranges excludes zero (QQQ, validation), which
+is about what chance gives.
+
+### Trend filter, volatility target, band
+
+Shapley effects, mean of nine assets (they add up to the gap from buy & hold). For drawdown, a
+positive number is shallower.
+
+| Period | Measure | Trend | Vol target | Band |
+|---|---|---|---|---|
+| Development | CAGR (points) | -2.7 | -0.7 | 0.0 |
+| Development | Sharpe | -0.20 | -0.04 | 0.00 |
+| Development | Max drawdown (points) | +5.4 | +0.9 | +0.1 |
+| Validation | CAGR (points) | -3.4 | -2.2 | 0.0 |
+| Validation | Sharpe | -0.10 | -0.04 | 0.00 |
+| Validation | Max drawdown (points) | +6.7 | +4.6 | +0.1 |
+
+**Interactions.** Trend and volatility target overlap: together they cost less CAGR than the sum
+of each alone (by about 0.9 points in development and 2 in validation), and in validation their
+drawdown benefits overlap by about 5 points. So "what volatility targeting costs" depends on the
+trend filter being on. Band interactions are negligible. Full table: `interactions.csv`.
+
+The band does almost nothing to returns because one vote step (0.33) is far above 0.05.
+
+## 4. Timing behaviour
+
+The exit and episode tables look backwards. They describe what happened and are not signals.
+
+### Short spells out (whipsaws)
+
+Exits are the trend vote falling below one half.
+
+| Days out | Exits, dev / val | Back in higher, dev / val | Sum of market moves while out, dev / val |
+|---|---|---|---|
+| 1 to 5 | 149 / 91 | 89% / 84% | +140 / +86 points |
+| 6 to 20 | 49 / 31 | 90% / 94% | +79 / +61 points |
+| 21 or more | 39 / 31 | 31% / 52% | -130 / -38 points |
+
+Netted and spread over nine assets, the market rose about 1.6 points a year (development) and
+3.0 (validation) while the rule was out. Short spells are frequent in every asset class.
+
+Two cautions. Re-entering higher is close to automatic, because price must climb back above an
+average. And how long a spell will last is unknown at the exit, so the short ones cannot simply
+be removed.
+
+### Late exits, late re-entries, recoveries
+
+43 market falls of 10% or more (20 development, 23 validation). Medians:
+
+| | Development | Validation |
 |---|---|---|
-| A. Buffer or confirmation days around the averages | Pullback exits usually re-enter higher and avoid little | Later exits in real bear markets |
-| B. Faster re-entry than exit | Re-entry delay accounts for much of the gap | More false starts |
-| C. Revisit the volatility target on high-volatility assets | Its effect on Sharpe is negative in both periods | Deeper drawdowns |
-| D. Report with a historical cash rate | Always reasonable: it changes measurement, not the rule | None to the rule |
-| E. Keep the rule and state that it is drawdown insurance | Drawdown is much lower and Sharpe is not clearly worse | Lower return in long rises |
+| Market fall | -16.9% | -15.7% |
+| Already fallen when the vote left | -7.8% | -8.4% |
+| Trading days from trough to re-entry | 32.5 | 24 |
+| Market rebound before re-entry | +9.2% | +9.6% |
+| Market recovery, trough to old high | +18.7% | +13.4% |
+| Strategy over the same days | +2.7% | +5.5% |
 
-Suggested pass criteria, to agree **before** looking:
+The rule misses much of each recovery. Some lag is built into any trend rule, and troughs are
+only known afterwards, so this is not by itself a fault. 7 of the 43 falls have no exit date
+because the vote did not drop below one half before the trough.
 
-1. Sharpe improves in both development and validation, in at least three of the five asset classes.
-2. Maximum drawdown is no more than 2 points deeper on average.
-3. The result survives doubled fees, and neighbouring settings give similar results.
-4. Every variant tried is recorded, including failures.
+### Sustained advances
 
-How much return to give up for a shallower drawdown is your choice; the data cannot make it.
+On days when the previous close was above the 200-day average (about 68% of days), the rule was
+88.7% invested in development and 85.5% in validation. Idle capital there: trend vote 6 points,
+volatility target 5 and 9, band under 1. **Underexposure in advances is modest**. Most of the
+idle capital sits in periods below the average.
+
+### Asset classes
+
+Gap to buy & hold (arithmetic points per year), with the timing term in brackets. One or two
+assets per class, so treat these as descriptions of nine funds, not of asset classes.
+
+| Class | Development | Validation |
+|---|---|---|
+| US equity | -6.9 (-3.0) | -13.4 (-6.7) |
+| Real estate | -8.3 (-3.8) | -7.3 (-1.4) |
+| International equity | -5.3 (-1.4) | -4.7 (-1.3) |
+| Commodity | +2.4 (+0.6) | -5.9 (+0.4) |
+| Bond | -2.6 (-0.4) | -1.2 (+1.7) |
+
+## 5. The portfolio you would actually run
+
+Nine 1/N sleeves, simulated with the paper tracker's fill model. Each period starts fresh, so
+the drawdown guard's peak does not carry over.
+
+| Period | Portfolio | CAGR | Volatility | Sharpe | Max drawdown | Invested |
+|---|---|---|---|---|---|---|
+| Development | Live rule | 2.8% | 4.7% | 0.60 | -9.1% | 63% |
+| Development | Live rule with guard | 2.0% | 4.2% | 0.50 | -8.4% | 53% |
+| Development | Equal-weight buy & hold | 6.3% | 8.1% | 0.80 | -13.9% | 100% |
+| Development | Constant mix sized before 2012 | 2.2% | 2.7% | 0.80 | -4.8% | 34% |
+| Validation | Live rule (guard never triggered) | 4.8% | 5.8% | 0.84 | -7.0% | 62% |
+| Validation | Equal-weight buy & hold | 11.0% | 12.1% | 0.92 | -21.0% | 100% |
+| Validation | Constant mix sized before 2012 | 3.7% | 4.1% | 0.92 | -7.5% | 34% |
+
+- The constant mix was meant to match the rule's risk using only 2007 to 2011. It ended up with
+  less volatility than the rule in both periods, so compare Sharpe, not CAGR or drawdown.
+- Sharpe, rule minus buy & hold: development -0.20 (95% range -0.67 to +0.23), validation -0.09
+  (-0.85 to +0.61).
+- **Drawdown guard.** It triggered once, on 3 December 2015, and stayed on until 5 September
+  2017 (29% of development days). It cut CAGR by 0.8 points and drawdown by 0.7. At half
+  exposure, climbing back to -3.75% takes much longer. This is one episode.
+- Equal weighting itself lowers volatility and drawdown compared with single assets. That is
+  diversification, not the trend rule, so compare the rule with equal-weight buy & hold.
+
+The simulation charges fees on changes in target weights, not on price drift, as the tracker does.
+
+## 6. Audit of benchmarks and statistics
+
+| Item | Result |
+|---|---|
+| Lookahead | None found. Signals on the nine real series are unchanged when later prices are removed |
+| Test period | Cut before any calculation. Tests check this for both tools |
+| Period boundaries | The rule carries positions across periods. The per-period constant benchmarks restart, losing one day and one entry fee. Negligible |
+| `same_exposure` / `same_volatility` | Use the period's own average, so they use the future. Descriptions only |
+| `past_exposure_only` | Causal, matches exposure but not risk |
+| Sharpe ranges | Paired block bootstrap, not corrected for multiple comparisons. Half-width about 0.5 (development) and 0.7 (validation). Of 72 ranges, none is above zero and 7 are below, all in development |
+| Random-timing p-values | Fill at the close, while the rule fills at the next open. **On real data the two Sharpe ratios differ by more than 0.02 in 13 of 18 cases, up to 0.21** (GLD, validation), more than the 0.02 earlier seen on synthetic data. Comparing like with like moves p by up to 0.28; still none below 0.05 |
+| p-values in general | One-sided, 18 of them per test, assets correlated. Do not read one in isolation |
+| Price cleaning | Can use up to five later days to drop a reversed move above 35%. No such move remains in the saved files; a dropped row cannot be detected from them |
+
+## 7. Limitations
+
+- The 100/150/200 lookbacks were chosen using 2012 to 2026, and both periods have now been seen.
+  **There is no clean out-of-sample test for this rule.** Only forward paper tracking is.
+- The nine funds were picked with hindsight.
+- Cash earns 0%. About 37% of the basket is idle, so each 1% of cash yield would add roughly 0.4
+  points a year.
+- Ablation effects and drawdown differences have no confidence ranges.
+- One fee level, no spread or slippage, one currency.
+
+## 8. Hypotheses, ranked (none implemented)
+
+Ranked by strength of evidence that the mechanism matters, not by expected benefit.
+
+| Rank | Hypothesis | Evidence | Trade-off |
+|---|---|---|---|
+| 1 | A buffer or confirmation days around the averages would cut costly short spells | Many spells of 5 days or fewer; fees of 0.9 points a year | Later exits and re-entries; deeper drawdown in fast falls |
+| 2 | The guard's release level keeps the portfolio half-invested too long | One 21-month episode | Releasing sooner risks a second leg down |
+| 3 | Volatility targeting costs more return than its protection is worth | Lower CAGR and Sharpe in both periods, but shallower drawdown | More exposure, larger losses in stress |
+| 4 | Faster re-entry than exit would capture more recovery | About 9% rebound before re-entry | More false starts in bear markets |
+| 5 | Keep the rule and describe it as exposure reduction, not a source of return | No demonstrated edge or harm in Sharpe | Lower return in long rises |
+
+## 9. Future tests
+
+**No pass/fail criteria have been approved, so no test that depends on them was run.** Two sets
+of proposals exist and they differ. Both are left as written:
+
+- [TREND_AUDIT.md](../TREND_AUDIT.md) section 8: a numeric screen on the equal-weight portfolio
+  (Sharpe +0.10, bootstrap lower bound above -0.10, drawdown within 2 points, breadth 6 of 9,
+  doubled fees, neighbouring settings, turnover at most 1.5 times).
+- The earlier version of this file: Sharpe better in both periods in at least three of five
+  classes, drawdown within 2 points on average, survives doubled fees, every variant recorded.
+
+The owner should choose one, or write another, **before** any variant is run. Then:
+
+| Test | Fixed in advance | Extra measure to record |
+|---|---|---|
+| Exit buffer or confirmation (hypothesis 1) | At most three settings | Turnover, fees, fall before exit |
+| Guard release (hypothesis 2) | At most three release levels | Days reduced, number of episodes. Needs more than one episode to mean anything |
+| No volatility target (hypothesis 3) | The one variant | Drawdown per asset |
+
+Choose on development, run once on validation, open 2022 onwards only after a pass, and treat a
+pass as permission to paper track for 12 months, not to adopt.
