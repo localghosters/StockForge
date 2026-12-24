@@ -14,13 +14,13 @@ from visualisation.help_text import HELP, Help
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [ROOT / "dashboard.py", ROOT / "visualisation" / "scorecard_tab.py"]
+PIPELINE = ROOT / "backtesting" / "pipeline.py"
+METRICS = ROOT / "portfolio" / "metrics.py"
 
 # helper name -> position of the help topic among its positional arguments
 TOPIC_ARG = {"field": 1, "inline": 0, "heading": 1, "note": 1, "metric": 2, "help_icon": 0}
 INPUT_WIDGETS = {"button", "toggle", "checkbox", "selectbox", "multiselect", "number_input", "text_input",
                  "text_area", "date_input", "slider", "download_button"}
-# metric topics chosen at run time in dashboard.py (the f"m_{key}" and metric_help lookups)
-DYNAMIC = {"m_total_return", "m_annual_return", "m_sharpe", "m_max_drawdown", "m_bh_return", "m_bh_drawdown"}
 # inputs that are self-explanatory or are explained by the help on the section they belong to
 NO_HELP_NEEDED = {
     "Ticker",                                   # picks which backtested ticker to show
@@ -48,6 +48,51 @@ def _used_topics():
     return topics
 
 
+def _literal_dict_keys(node):
+    if not isinstance(node, ast.Dict):
+        return set()
+    return {
+        key.value for key in node.keys
+        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+    }
+
+
+def _dynamic_metric_topics():
+    metrics_tree = ast.parse(METRICS.read_text())
+    summary = next(
+        node for node in metrics_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "summary"
+    )
+    base_summary = next(
+        node.value for node in ast.walk(summary)
+        if isinstance(node, ast.Return) and isinstance(node.value, ast.Dict)
+    )
+    metric_keys = _literal_dict_keys(base_summary)
+
+    pipeline_tree = ast.parse(PIPELINE.read_text())
+    for call in (node for node in ast.walk(pipeline_tree) if isinstance(node, ast.Call)):
+        func = call.func
+        if (isinstance(func, ast.Attribute) and func.attr == "update"
+                and isinstance(func.value, ast.Name) and func.value.id == "summary_metrics"
+                and call.args):
+            metric_keys.update(_literal_dict_keys(call.args[0]))
+    metric_keys.discard("canonical_report")
+
+    dashboard_tree = ast.parse((ROOT / "dashboard.py").read_text())
+    metric_help = next(
+        node.value for node in ast.walk(dashboard_tree)
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "metric_help" for target in node.targets)
+    )
+    overrides = {
+        key.value: value.value
+        for key, value in zip(metric_help.keys, metric_help.values)
+        if isinstance(key, ast.Constant) and isinstance(value, ast.Constant)
+        and isinstance(key.value, str) and isinstance(value.value, str)
+    }
+    return {overrides.get(key, f"m_{key}") for key in metric_keys}
+
+
 def test_entries_are_well_formed():
     assert HELP
     for key, h in HELP.items():
@@ -60,13 +105,46 @@ def test_entries_are_well_formed():
 
 
 def test_every_topic_used_in_the_dashboard_has_text():
-    missing = sorted(t for t in _used_topics() | DYNAMIC if t not in HELP)
+    missing = sorted(t for t in _used_topics() | _dynamic_metric_topics() if t not in HELP)
     assert not missing, f"help topics used but not defined: {missing}"
 
 
 def test_no_orphaned_help_entries():
-    unused = sorted(set(HELP) - _used_topics() - DYNAMIC)
+    unused = sorted(set(HELP) - _used_topics() - _dynamic_metric_topics())
     assert not unused, f"help entries never shown: {unused}"
+
+
+def test_cagr_help_explains_interpretation_and_limitations():
+    cagr = HELP["m_cagr"]
+    text = " ".join((cagr.title, cagr.what, cagr.why, cagr.note)).lower()
+    assert "compound annual growth rate" in text
+    assert "annualized" in text
+    assert "drawdown" in text
+    assert "short periods" in text
+    assert "does not predict" in text
+
+
+def test_unknown_help_topic_renders_fallback_instead_of_crashing(monkeypatch):
+    from unittest.mock import MagicMock
+    from visualisation import help_ui
+
+    streamlit = MagicMock()
+    monkeypatch.setattr(help_ui, "st", streamlit)
+
+    help_ui.help_icon("future_metric")
+
+    streamlit.popover.assert_called_once_with(
+        "Help: Help unavailable",
+        icon=":material/help:",
+        type="tertiary",
+        key="help_future_metric",
+    )
+    streamlit.markdown.assert_any_call(
+        "**Help unavailable**"
+    )
+    streamlit.markdown.assert_any_call(
+        "No contextual help is available for 'future_metric'."
+    )
 
 
 def test_every_input_widget_has_help():

@@ -849,7 +849,11 @@ with tab_detail:
     else:
         t = st.selectbox("Ticker", list(out))
         o = out[t]
-        metric_help = {"buy_hold_return": "m_bh_return", "buy_hold_drawdown": "m_bh_drawdown"}
+        metric_help = {
+            "buy_hold_return": "m_bh_return",
+            "buy_hold_drawdown": "m_bh_drawdown",
+            "sharpe_ratio": "m_sharpe",
+        }
         summary_metrics = [(k, v) for k, v in o["summary"].items() if k != "canonical_report"]
         currency = o["summary"]["canonical_report"]["currency"]
         for c, (k, v) in zip(st.columns(len(summary_metrics)), summary_metrics):
