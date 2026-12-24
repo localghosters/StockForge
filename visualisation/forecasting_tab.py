@@ -8,7 +8,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from data.markets import infer_market
 from data.universe import ConstituentRecord, PointInTimeUniverse
+from portfolio.metric_formatting import format_metric
 from research.baseline_comparison import (
     baseline_comparison_text,
     baselines_from_flat_metrics,
@@ -124,7 +126,18 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
         if conversion:
             st.caption(f"Conversion: {conversion['formula']}")
         st.caption("Out-of-sample validation metrics (not a guarantee):")
-        st.json(details["aggregate"])
+        metric_currency = (
+            infer_market(record["asset"]).currency if record["target"] == "price" else None
+        )
+        st.json({
+            name: format_metric(
+                name,
+                value,
+                currency=metric_currency,
+                percentage=record["target"] in {"return", "volatility"},
+            )
+            for name, value in details["aggregate"].items()
+        })
         if record["target"] != "direction":
             aggregate = details["aggregate"]
             comparison = compare_regression_baselines(
@@ -169,29 +182,42 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
     comparison_data = st.session_state.get("forecast_comparison_result")
     if comparison_data is not None:
         comparison, ensemble = comparison_data
+        comparison_currency = infer_market(asset).currency if target == "price" else None
         st.markdown("**Model comparison (identical chronological folds)**")
         rows = []
         for name, result in comparison["models"].items():
+            model_metrics = result["aggregate"]
             row = {
                 "model": name,
-                **{key: result["aggregate"].get(key) for key in
-                   ("mae", "rmse", "accuracy", "brier_score", "log_loss")},
+                **{
+                    key: format_metric(
+                        key,
+                        model_metrics.get(key),
+                        currency=comparison_currency,
+                        percentage=target in {"return", "volatility"},
+                    )
+                    for key in ("mae", "rmse", "accuracy", "brier_score", "log_loss")
+                },
             }
             if target != "direction":
-                model_metrics = result["aggregate"]
                 row["baseline_assessment"] = baseline_comparison_text(
                     compare_regression_baselines(
                         model_metrics, baselines_from_flat_metrics(model_metrics)
                     )
                 )
             rows.append(row)
+        ensemble_metrics = ensemble["aggregate"]
         ensemble_row = {
             "model": "ensemble",
-            **{key: ensemble["aggregate"].get(key) for key in
-               ("mae", "rmse", "accuracy", "brier_score", "log_loss")},
+            **{
+                key: format_metric(
+                    key, ensemble_metrics.get(key), currency=comparison_currency,
+                    percentage=target in {"return", "volatility"},
+                )
+                for key in ("mae", "rmse", "accuracy", "brier_score", "log_loss")
+            },
         }
         if target != "direction":
-            ensemble_metrics = ensemble["aggregate"]
             ensemble_row["baseline_assessment"] = baseline_comparison_text(
                 compare_regression_baselines(
                     ensemble_metrics, baselines_from_flat_metrics(ensemble_metrics)
@@ -339,7 +365,12 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
                         "walk_forward_n": result["walk_forward"]["out_of_sample_sample_count"],
                         "folds": len(result["walk_forward"]["folds"]),
                     }
-                    row.update({name: metrics.get(name) for name in score_keys})
+                    row.update({
+                        name: format_metric(
+                            name, metrics.get(name), percentage=target_name == "return"
+                        )
+                        for name in score_keys
+                    })
                     baseline_metrics = (
                         {
                             "zero_return": ("mae", "rmse"),
@@ -355,8 +386,10 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
                     )
                     for baseline_name, metric_names in baseline_metrics.items():
                         for metric_name in metric_names:
-                            row[f"baseline_{baseline_name}_{metric_name}"] = (
-                                baseline[baseline_name].get(metric_name)
+                            row[f"baseline_{baseline_name}_{metric_name}"] = format_metric(
+                                metric_name,
+                                baseline[baseline_name].get(metric_name),
+                                percentage=target_name == "return",
                             )
                     if target_name == "return":
                         comparison = compare_regression_baselines(metrics, baseline)

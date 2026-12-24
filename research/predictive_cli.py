@@ -63,7 +63,10 @@ def main(argv=None):
     print(f"Chronological folds: {len(result['folds'])}")
     print("Aggregate metrics:")
     for name, value in result["aggregate"].items():
-        print(f"  {name}: {format_metric(name, value)}")
+        print(
+            f"  {name}: "
+            f"{format_metric(name, value, percentage=args.target in {'return', 'volatility'})}"
+        )
     if kind == "return":
         comparison = compare_regression_baselines(
             result["aggregate"], baselines_from_flat_metrics(result["aggregate"])
@@ -74,7 +77,7 @@ def main(argv=None):
         print(
             f"  {fold['test_start'].date()} to {fold['test_end'].date()}: "
             + ", ".join(
-                f"{name}={format_metric(name, value)}"
+                f"{name}={format_metric(name, value, percentage=args.target in {'return', 'volatility'})}"
                 for name, value in fold["metrics"].items()
             )
         )

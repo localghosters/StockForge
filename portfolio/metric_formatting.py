@@ -10,6 +10,7 @@ _PERCENT_METRICS = {
     "annual_return",
     "annualized_volatility",
     "accuracy",
+    "cagr",
     "average_cash_exposure",
     "average_exposure",
     "average_invested_exposure",
@@ -23,16 +24,13 @@ _PERCENT_METRICS = {
     "directional_accuracy",
     "fees_drag",
     "f1",
-    "forecast_bias",
     "max_drawdown",
     "maximum_drawdown",
-    "mae",
     "total_return",
     "time_in_market",
     "win_rate",
     "precision",
     "recall",
-    "rmse",
 }
 _RATIO_METRICS = {
     "calmar",
@@ -58,12 +56,16 @@ _COUNT_METRICS = {
     "sample_count",
     "trades",
 }
+_CONTEXTUAL_METRICS = {"forecast_bias", "mae", "rmse"}
 
 
 def _metric_name(name: str) -> str:
     key = str(name).lower()
     if key.startswith("baseline_"):
-        known_metrics = _PERCENT_METRICS | _RATIO_METRICS | _CURRENCY_METRICS | _COUNT_METRICS
+        known_metrics = (
+            _PERCENT_METRICS | _RATIO_METRICS | _CURRENCY_METRICS
+            | _COUNT_METRICS | _CONTEXTUAL_METRICS
+        )
         for metric in sorted(known_metrics, key=len, reverse=True):
             if key.endswith(f"_{metric}"):
                 return metric
@@ -71,7 +73,7 @@ def _metric_name(name: str) -> str:
     return key
 
 
-def format_metric(name, value, currency=None) -> str:
+def format_metric(name, value, currency=None, percentage=False) -> str:
     """Render a finite metric using its documented unit; unavailable values are N/A."""
     if value is None or isinstance(value, (bool, np.bool_)):
         return "N/A"
@@ -84,8 +86,12 @@ def format_metric(name, value, currency=None) -> str:
         return "N/A"
 
     key = _metric_name(name)
-    if key in {"mae", "rmse"}:
-        return f"{number:.4%}"
+    if key in {"mae", "rmse", "forecast_bias"}:
+        if percentage:
+            return f"{number:.4%}" if key in {"mae", "rmse"} else f"{number:.2%}"
+        if currency:
+            return f"{currency} {number:,.4f}"
+        return f"{number:.6g}"
     if key in _PERCENT_METRICS:
         return f"{number:.2%}"
     if key in _RATIO_METRICS:
@@ -98,6 +104,8 @@ def format_metric(name, value, currency=None) -> str:
         amount = f"{number:,.2f}"
         return f"{currency} {amount}" if currency else f"{amount} currency units"
     if key in _COUNT_METRICS:
+        if number < 0 or not number.is_integer():
+            return "N/A"
         return f"{number:,.0f}"
     if key == "avg_days_held":
         return f"{number:.2f} days"

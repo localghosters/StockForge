@@ -6,6 +6,7 @@ from data.fetch import download_prices
 from database.db import create_tables, save_prices, load_prices
 from strategies.selector import build_signal
 from backtesting.engine import run_backtest
+from portfolio.metric_formatting import format_metric, format_metric_frame
 from portfolio.metrics import summary
 from portfolio.diagnostics import (
     trade_log, action_log, trade_stats, regime_table,
@@ -48,29 +49,50 @@ def main():
         trades = trade_log(result)
 
         print("\nRegime table (stock = what the stock did on those days)")
-        print(regime_table(result, config.FEE_RATE).round(4))
+        print(format_metric_frame(
+            regime_table(result, config.FEE_RATE),
+            {
+                "in_market": "average_exposure",
+                "strategy": "total_return",
+                "stock": "total_return",
+                "fees": "fees_drag",
+            },
+        ))
 
         print("\nReturn of each strategy before fees")
         for name, value in strategy_contribution(result).items():
             print(f"  {name}: {value:.2%}")
 
         print("\nTrade statistics")
-        print(pd.Series(trade_stats(trades, result, config.FEE_RATE)).round(3).to_string())
+        print(pd.Series({
+            name: format_metric(name, value)
+            for name, value in trade_stats(trades, result, config.FEE_RATE).items()
+        }).to_string())
 
         print("\nResults by side (return is per trade)")
         if len(trades):
-            print(trades.groupby("side")["return"]
-                  .agg(trades="count", avg="mean", best="max", worst="min").round(4))
+            side_results = trades.groupby("side")["return"].agg(
+                trades="count", avg="mean", best="max", worst="min"
+            )
+            print(format_metric_frame(
+                side_results, {
+                    "avg": "total_return",
+                    "best": "total_return",
+                    "worst": "total_return",
+                },
+            ))
 
         print("\nLast 8 actions")
         print(action_log(result).tail(8).to_string(index=False))
 
         print("\nYear by year")
-        print(yearly_table(result).round(3))
+        print(format_metric_frame(
+            yearly_table(result), {"strategy": "total_return", "buy_hold": "total_return"}
+        ))
 
         print("\nSummary")
         for name, value in summary(result).items():
-            print(f"  {name}: {value:.2f}" if name == "sharpe" else f"  {name}: {value:.2%}")
+            print(f"  {name}: {format_metric(name, value)}")
 
         if config.SAVE_FILES:
             from visualisation.plots import plot_equity

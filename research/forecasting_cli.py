@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 import config
+from data.markets import infer_market
 from data.universe import PointInTimeUniverse
 from optimisation.cli import load_prices_for_cli
 from research.baseline_comparison import (
@@ -33,6 +34,15 @@ from research.forecasting_evaluation import (
     export_forecasting_report,
 )
 from research.predictive import FeatureConfig, WalkForwardConfig, make_features, make_targets
+
+
+def _format_forecast_metric(name, value, target, asset):
+    return format_metric(
+        name,
+        value,
+        currency=infer_market(asset).currency if target == "price" else None,
+        percentage=target in {"return", "volatility"},
+    )
 
 
 def _asset_and_prices(args):
@@ -76,11 +86,17 @@ def _print_forecast(details: dict) -> None:
     print("Chronological out-of-sample validation metrics (not a guarantee):")
     for name in ("mae", "rmse", "accuracy", "brier_score", "log_loss"):
         if name in details["aggregate"]:
-            print(f"  {name}: {format_metric(name, details['aggregate'][name])}")
+            print(
+                f"  {name}: "
+                f"{_format_forecast_metric(name, details['aggregate'][name], record['target'], record['asset'])}"
+            )
     print("Baseline metrics:")
     for name, value in details["aggregate"].items():
         if name.startswith("baseline_"):
-            print(f"  {name}: {format_metric(name, value)}")
+            print(
+                f"  {name}: "
+                f"{_format_forecast_metric(name, value, record['target'], record['asset'])}"
+            )
     if record["target"] != "direction":
         metrics = details["aggregate"]
         comparison = compare_regression_baselines(
@@ -162,12 +178,15 @@ def _cmd_compare(args) -> int:
         print(f"Asset: {asset} | target: {args.target} | horizon: {args.horizon}")
         print(f"Model ranking by {comparison['ranking_metric']} (lower is better):")
         for row in comparison["ranking"]:
-            print(f"  {row['model']}: {format_metric(comparison['ranking_metric'], row['value'])}")
+            print(
+                f"  {row['model']}: "
+                f"{_format_forecast_metric(comparison['ranking_metric'], row['value'], args.target, asset)}"
+            )
         print("Aggregate out-of-sample metrics (identical chronological folds):")
         for name, result in comparison["models"].items():
             aggregate = result["aggregate"]
             metrics = ", ".join(
-                f"{key}={format_metric(key, aggregate[key])}"
+                f"{key}={_format_forecast_metric(key, aggregate[key], args.target, asset)}"
                 for key in ("mae", "rmse", "accuracy", "brier_score", "log_loss")
                 if key in aggregate
             )
@@ -180,7 +199,7 @@ def _cmd_compare(args) -> int:
         if ensemble is not None:
             print(f"Ensemble ({ensemble['ensemble_method']}) aggregate metrics:")
             print("  " + ", ".join(
-                f"{key}={format_metric(key, ensemble['aggregate'][key])}"
+                f"{key}={_format_forecast_metric(key, ensemble['aggregate'][key], args.target, asset)}"
                 for key in ensemble["aggregate"]
                 if key in {"mae", "rmse", "accuracy", "brier_score", "log_loss"}
             ))
@@ -270,7 +289,7 @@ def _cmd_study(args) -> int:
                     print(
                         f"    {model_name}: final test n={result['final_test']['sample_count']} "
                         + ", ".join(
-                            f"{key}={format_metric(key, metrics.get(key))}"
+                            f"{key}={_format_forecast_metric(key, metrics.get(key), target_name, asset)}"
                             for key in (
                                 "mae", "rmse", "r2", "forecast_bias",
                                 "directional_accuracy", "prediction_actual_correlation",
@@ -284,7 +303,7 @@ def _cmd_study(args) -> int:
                         print(
                             f"      baseline {baseline_name}: "
                             + ", ".join(
-                                f"{key}={format_metric(key, value)}"
+                                f"{key}={_format_forecast_metric(key, value, target_name, asset)}"
                                 for key, value in baseline_metrics.items()
                                 if key in {
                                     "mae", "rmse", "accuracy", "precision", "recall",

@@ -19,14 +19,20 @@ def test_unavailable_and_non_finite_metrics_are_not_formatted_as_numbers():
 def test_percentages_ratios_turnover_currency_and_counts_keep_their_units():
     assert format_metric("total_return", -0.4299) == "-42.99%"
     assert format_metric("max_drawdown", -0.5136) == "-51.36%"
+    assert format_metric("cagr", -0.4299) == "-42.99%"
     assert format_metric("sharpe_ratio", -0.903) == "-0.90"
     assert format_metric("profit_factor", 0.5118) == "0.51x"
     assert format_metric("turnover", 113.0) == "113.00x"
-    assert format_metric("mae", 0.008813) == "0.8813%"
-    assert format_metric("baseline_train_mean_mae", 0.008051) == "0.8051%"
+    assert format_metric("mae", 0.008813) == "0.008813"
+    assert format_metric("mae", 0.008813, percentage=True) == "0.8813%"
+    assert format_metric(
+        "baseline_train_mean_mae", 0.008051, percentage=True
+    ) == "0.8051%"
+    assert format_metric("mae", 0.0123, currency="USD") == "USD 0.0123"
     assert format_metric("transaction_costs", 0.0, "USD") == "USD 0.00"
     assert format_metric("transaction_costs", 11300.0, "USD") == "USD 11,300.00"
     assert format_metric("observation_count", 252) == "252"
+    assert format_metric("observation_count", 252.5) == "N/A"
     assert format_metric("average_exposure", 0.5) == "50.00%"
 
 
@@ -76,4 +82,14 @@ def test_unavailable_baseline_values_do_not_create_a_performance_claim():
         {"baseline": {"mae": None, "rmse": 0.2}},
     )
     assert comparison == {"baseline": {"mae": "unavailable", "rmse": "unavailable"}}
-    assert baseline_comparison_text(comparison) == "baseline comparison unavailable"
+    assert "unavailable for baseline on MAE, RMSE" in baseline_comparison_text(comparison)
+
+
+def test_baseline_ties_are_reported_and_invalid_boolean_values_are_unavailable():
+    comparison = compare_regression_baselines(
+        {"mae": 0.1, "rmse": True},
+        {"baseline": {"mae": 0.1, "rmse": 0.2}},
+    )
+    assert comparison == {"baseline": {"mae": "matches", "rmse": "unavailable"}}
+    assert "matches baseline on MAE" in baseline_comparison_text(comparison)
+    assert "unavailable for baseline on RMSE" in baseline_comparison_text(comparison)

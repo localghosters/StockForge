@@ -21,6 +21,7 @@ from portfolio.intelligence import (
 from research.explainability import feature_importance
 from research.forecast_store import ForecastStore
 from research.forecasting_models import fit_model
+from portfolio.metric_formatting import format_metric
 from research.market_intelligence import (
     align_returns,
     classify_market_regimes,
@@ -294,14 +295,21 @@ def _cmd_rebalance(args) -> int:
         print(json.dumps(result, indent=2, sort_keys=True, default=str))
     else:
         print(f"Proposed weights: {result['proposed_weights']}")
-        print(f"Turnover: {result['turnover']:.4f}; estimated cost: {result['estimated_cost']:.2f} "
-              f"({result['estimated_cost_fraction']:.4%})")
+        print(
+            f"Turnover: {format_metric('turnover', result['turnover'])}; "
+            f"estimated cost: {format_metric('transaction_costs', result['estimated_cost'])} "
+            f"({result['estimated_cost_fraction']:.4%})"
+        )
         print(f"Concentration: {result['concentration']}")
         if result.get("risk_comparison"):
             print(f"Risk comparison: {result['risk_comparison']}")
         for trade in result["trades"]:
-            print(f"  {trade['asset']}: {trade['action']} {trade['trade_weight']:+.4f} "
-                  f"({trade['trade_value']:+.2f}) cost {trade['estimated_cost']:.2f}")
+            print(
+                f"  {trade['asset']}: {trade['action']} "
+                f"{format_metric('total_return', trade['trade_weight'])} "
+                f"({format_metric('transaction_costs', trade['trade_value'])}) "
+                f"cost {format_metric('transaction_costs', trade['estimated_cost'])}"
+            )
         for note in result["notes"]:
             print(f"  note: {note}")
         print("Executed: False (research suggestion only)")
