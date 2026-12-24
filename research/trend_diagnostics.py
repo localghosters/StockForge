@@ -56,7 +56,10 @@ def signal_variant(prices, trend=True, vol_target=True, band=True):
 
 def backtest(prices, signal, start, fee_rate, cash_rate):
     frame = prices.assign(signal=signal).loc[start:]
-    return run_backtest(frame, config.INITIAL_CAPITAL, fee_rate, 0.0, "next_open", cash_rate)
+    result = run_backtest(frame, config.INITIAL_CAPITAL, fee_rate, 0.0, "next_open", cash_rate)
+    # Stored per day so that selecting rows later cannot join returns across gaps.
+    result["market_return"] = result["buy_hold"].pct_change().fillna(0.0)
+    return result
 
 
 def metrics(result, cash_rate=0.0):
@@ -93,7 +96,7 @@ def shapley(values):
 
 def opportunity_cost(result):
     """Split the arithmetic sum of daily (strategy - market) returns into three parts."""
-    market = result["buy_hold"].pct_change().fillna(0.0)
+    market = result["market_return"]
     gap = result["gross_strategy_return"] - market
     missed = float(-gap[market > 0].sum())
     avoided = float(gap[market <= 0].sum())

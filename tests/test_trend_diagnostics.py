@@ -53,3 +53,12 @@ def test_test_period_is_not_read_unless_requested(prices):
     for name in first:
         pd.testing.assert_frame_equal(first[name], second[name])
     assert set(first["benchmarks"]["period"]) == {"development", "validation"}
+
+
+def test_opportunity_cost_of_separate_market_states_sums_to_the_whole(prices):
+    result = td.backtest(prices, td.signal_variant(prices), "2012-01-01", 0.001, 0.0)
+    odd_weeks = result.index.isocalendar().week.to_numpy() % 2 == 1
+    whole = td.opportunity_cost(result)
+    first, second = td.opportunity_cost(result[odd_weeks]), td.opportunity_cost(result[~odd_weeks])
+    for name, value in whole.items():
+        assert first[name] + second[name] == pytest.approx(value, abs=1e-10)
