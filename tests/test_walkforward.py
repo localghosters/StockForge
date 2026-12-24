@@ -8,6 +8,7 @@ import types
 import numpy as np
 import pandas as pd
 
+import config
 from portfolio.walkforward import summarize, walk_forward
 
 
@@ -138,7 +139,10 @@ def test_vote_mode_runs_end_to_end_and_includes_the_live_rule():
             code = mod.main(["AAA", "BBB"], cash_rate=0.03, rule="vote")
         text = buf.getvalue()
         assert code == 0 and "rule family: vote" in text and "12 candidates" in text
-        for needle in ("fixed 50/100/200 vt10", "fixed 50/100/200 no vt", "RULE CHOSEN EACH PERIOD",
+        live_label = "50/100/200 no vt" if not config.LIVE_VOL_TARGET else (
+            "50/100/200 vt" + str(int(round(config.LIVE_VOL_TARGET * 100)))
+        )
+        for needle in ("fixed " + live_label, "fixed 50/100/200 no vt", "RULE CHOSEN EACH PERIOD",
                        "walk-forward minus", "buy & hold"):
             assert needle in text, needle
     finally:
