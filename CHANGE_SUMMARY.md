@@ -62,3 +62,35 @@ Fixture regressions cover entry, steady partial exposure, fully invested, fully 
 - No final holdout parameter selection was performed.
 - No higher profit or risk-adjusted improvement is claimed.
 - Real-world cash rates, borrow rates, spreads, taxes and fills remain assumptions unless supplied and labeled.
+# StockForge 3.0 change summary
+
+## Previous baseline
+
+StockForge 2.2.0 already contained a substantial canonical backtesting and research platform. It included causal next-bar evaluation, OHLC portfolio execution, strategy and portfolio risk controls, forecasting, optimisation, paper trading and basic/advanced dashboards.
+
+The repository audit established that no historical strategy edge was proven, and highlighted point-in-time universes, immutable benchmarks, multiplicity-aware validation and canonical portfolio execution as the most important trust gaps.
+
+## Implemented 3.0 slice
+
+- Added `portfolio.engine_v3.PortfolioEngineV3`, with a frozen `PortfolioEngineConfig`.
+- Added target-weight validation for missing assets, partial rows, negative weights, non-finite values and sums above 100%.
+- Reused the existing canonical multi-asset OHLC evaluator rather than introducing a parallel order-simulation implementation.
+- Added historical VaR and CVaR reporting with explicit method, confidence and horizon.
+- Added portfolio-level reconciliation fields for initial/final equity, cash, invested/gross exposure, turnover and transaction costs.
+- Added a schema-v3 report marker and engine name for dashboard and CLI integration.
+- Added focused synthetic tests for engine output, invalid targets and tail-risk definitions.
+
+## Fairness and compatibility
+
+- Existing strategy parameters and engine behavior were not changed.
+- Existing portfolio allocators and canonical evaluator remain in place.
+- The V3 engine is additive and preserves existing APIs.
+- Historical VaR/CVaR is descriptive and is not a forecast or guarantee.
+
+## Remaining before release
+
+- Add point-in-time and immutable benchmark data sources.
+- Reconcile all CLI/dashboard result shaping through the V3 public interface.
+- Complete multiplicity-aware final-holdout validation.
+- Finish dashboard diagnostics and migration documentation.
+- Run the full suite and open a PR without merging or publishing.
