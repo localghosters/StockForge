@@ -8,6 +8,7 @@ Thank you to everyone who has contributed to this project!
 - [@rushilbihani-rgb](https://github.com/rushilbihani-rgb)
 - [@claude](https://github.com/claude)
 - [@coolguy173](https://github.com/coolguy173)
+- [@sidakchugh](https://github.com/sidakchugh)
 - [@dependabot[bot]](https://github.com/apps/dependabot)
 - [@github-actions[bot]](https://github.com/apps/github-actions)
 - [@localghosting](https://github.com/localghosting)
