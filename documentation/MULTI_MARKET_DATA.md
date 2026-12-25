@@ -25,7 +25,7 @@ Ticker suffixes `.NS` and `.BO` identify NSE and BSE symbols. US symbols remain 
 
 - `data/fetch.py` remains backward compatible and returns a validated OHLCV frame.
 - `YahooFinanceProvider` handles retries, rate-limit and missing/incomplete response errors.
-- `data/validate.py` rejects missing or non-positive OHLC rows and reports duplicates, bad prints and stale data; it does not silently fill missing prices.
+- `data/validate.py` drops invalid OHLC rows, reports duplicates and stale data, and flags suspicious price reversions without deleting their history. It never substitutes a later close for a missing open or uses later prices to rewrite a backtest input.
 - `data/trading_calendar.py` provides market-aware business-day and holiday detection.
 - `data/corporate_actions.py` retains explicit dividend/split records and applies only supplied stock splits.
 - `database/db.py` includes `market_prices` and `dataset_manifests` tables with market, exchange, currency and ticker identity.

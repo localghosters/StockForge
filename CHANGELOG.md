@@ -27,6 +27,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 - V3 treats target weights as close-dated decisions and shifts them one matched session before next-open fills, making signal timing explicit and causal.
 - Point-in-time universe eligibility is now checked only for decisions that can affect the requested evaluation window, not unrelated target rows outside it.
 - Removed SciPy's precision-loss warning in the model-degradation check for one constant sample by calculating the Welch statistic directly for that defined case.
+- Data validation no longer replaces an unavailable open with the same day's close or deletes historical price rows based on a later reversion. Invalid opens are reported and dropped; suspected reverted spikes are reported and retained to avoid look-ahead in fills and price history.
 
 ### Fixed
 

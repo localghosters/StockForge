@@ -1,9 +1,7 @@
 """Sanity checks for downloaded price data.
 
-Yahoo Finance occasionally returns impossible rows: zero opens, NaNs, or one-day price
-spikes (up to a few days long) that snap back. One bad row can wreck a whole study (infinite
-returns, fake -90% drawdowns, NaN Sharpe ratios), so we repair what is unambiguous and
-only *report* the rest. Real events (crashes, splits) are never removed.
+Invalid price rows are dropped and suspicious moves are reported, not corrected from future
+observations. This keeps historical next-open prices observable at the simulated fill time.
 """
 
 import secretshield
@@ -21,28 +19,26 @@ def _fmt(dates, limit=5):
     return shown + (", ..." if len(dates) > limit else "")
 
 
-def _bad_windows(close):
-    """Boolean mask of rows inside a price spike that reverts within MAX_BAD_DAYS rows.
+def _reverted_windows(close):
+    """Identify large moves that later revert, for diagnostics only.
 
-    A spike starts with a move bigger than MAX_MOVE. If the price returns to within
-    REVERT_TOL of its pre-spike level within MAX_BAD_DAYS rows, every row from the start of
-    the spike up to (not including) the row where it recovers is a bad print. A move that
-    never reverts (a real crash, an unadjusted split) is left alone.
+    Reversion is only knowable from future observations, so callers must not use this mask
+    to change historical prices or backtest inputs.
     """
     c = close.to_numpy(dtype=float)
     n = len(c)
-    drop = np.zeros(n, dtype=bool)
+    reverted = np.zeros(n, dtype=bool)
     i = 1
     while i < n:
         if abs(c[i] / c[i - 1] - 1) > MAX_MOVE:
             base = c[i - 1]
             for j in range(i + 1, min(n, i + 1 + MAX_BAD_DAYS)):
                 if abs(c[j] / base - 1) < REVERT_TOL:
-                    drop[i:j] = True
+                    reverted[i:j] = True
                     i = j
                     break
         i += 1
-    return drop
+    return reverted
 
 
 def validate_prices(df, name=""):
@@ -57,27 +53,38 @@ def validate_prices(df, name=""):
     out = out.sort_index()
 
     # 1. rows with unusable high / low / close
-    core = out[["high", "low", "close"]]
-    bad = core.isna().any(axis=1) | (core <= 0).any(axis=1)
+    core = out[["high", "low", "close"]].apply(
+        pd.to_numeric, errors="coerce"
+    ).astype(float)
+    bad = (
+        ~np.isfinite(core.to_numpy()).all(axis=1)
+        | (core <= 0).any(axis=1).to_numpy()
+    )
     if bad.any():
-        issues.append(f"dropped {int(bad.sum())} rows with missing or non-positive high/low/close "
+        issues.append(f"dropped {int(bad.sum())} rows with missing, non-finite or non-positive "
+                      f"high/low/close "
                       f"({_fmt(out.index[bad])})")
         out = out[~bad]
 
-    # 2. unusable open: use that day's close so a next-open fill still works
-    bad_open = out["open"].isna() | (out["open"] <= 0)
+    # Do not substitute the same day's close for an unknown next-open execution price.
+    open_values = pd.to_numeric(out["open"], errors="coerce")
+    bad_open = ~np.isfinite(open_values.to_numpy(dtype=float)) | (open_values <= 0).to_numpy()
     if bad_open.any():
-        out.loc[bad_open, "open"] = out.loc[bad_open, "close"]
-        issues.append(f"replaced {int(bad_open.sum())} missing or zero opens with that day's close "
-                      f"({_fmt(out.index[bad_open])})")
+        issues.append(
+            f"dropped {int(bad_open.sum())} rows with missing, non-finite or non-positive open "
+            f"({_fmt(out.index[bad_open])})"
+        )
+        out = out.loc[~bad_open]
 
-    # 3. price spikes that snap back within a few days are bad prints, not market events
-    spike = pd.Series(_bad_windows(out["close"]), index=out.index)
+    # 3. Flag possible reverted price spikes, but never delete rows based on future prices.
+    spike = pd.Series(_reverted_windows(out["close"]), index=out.index)
     if spike.any():
         runs = int((spike & ~spike.shift(1, fill_value=False)).sum())
-        issues.append(f"dropped {int(spike.sum())} rows in {runs} price spike(s) that reverted within "
-                      f"{MAX_BAD_DAYS} days ({_fmt(out.index[spike])})")
-        out = out[~spike]
+        issues.append(
+            f"found {runs} price spike candidate(s) covering {int(spike.sum())} rows that "
+            f"reverted within {MAX_BAD_DAYS} days; retained all rows for point-in-time "
+            f"consistency ({_fmt(out.index[spike])})"
+        )
 
     # 4. report only: persistent large moves (often an unadjusted split) and odd ranges
     r = out["close"].pct_change()
