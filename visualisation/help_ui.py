@@ -15,7 +15,7 @@ Texts live in visualisation/help_text.py. Use these helpers, passing plain st.* 
     metric("Sharpe", "0.8", "m_sharpe")             a metric whose label has a ?
     help_icon("band")                               just the ?
 
-Needs Streamlit 1.50 or newer (horizontal containers, so the ? stays beside its label on phones).
+Needs Streamlit 1.55 or newer (horizontal containers, so the ? stays beside its label on phones).
 """
 
 import secretshield

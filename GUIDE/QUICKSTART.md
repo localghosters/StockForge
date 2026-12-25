@@ -46,8 +46,9 @@ python stockforge.py doctor --online
 python stockforge.py dashboard
 ```
 
-The research tabs need you to run a backtest from the sidebar. Dashboard signal and
-paper-tracking tabs use the live settings in `config.py`.
+Run a backtest from the sidebar to fill Backtest Overview. More views are in the Advanced
+Dashboard section below the tabs. Today's signals and
+Paper tracking use the live settings in `config.py`.
 
 **Get today's paper signal** after the relevant markets close:
 
