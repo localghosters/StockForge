@@ -5,8 +5,10 @@ StockForge 3.0 is an engineering and research-capability release. It does not pr
 ## Completed in this implementation slice
 
 - Established a public `PortfolioEngineV3` interface over the canonical aligned-OHLC multi-asset evaluator.
+- Treats target rows as close-dated decisions and explicitly delays next-open execution to the next matched session.
 - Added explicit portfolio configuration for market, fill mode, capital, cash/risk-free rates, periods and tail-risk confidence.
 - Added historical VaR/CVaR reporting and methodology labels.
+- VaR/CVaR uses one-observation loss quantiles, positive values for losses, the empirical inverted-CDF estimator and fractional boundary weighting for expected shortfall.
 - Added final-equity, cash, gross/net exposure, turnover and transaction-cost reconciliation.
 - Added focused synthetic tests for next-open portfolio execution, target validation and tail-risk reporting.
 - Preserved existing strategy parameters and the 2.2.0 portfolio implementation.
