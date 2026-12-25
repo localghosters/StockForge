@@ -114,7 +114,7 @@ Run every command from the repository root. For a full walkthrough of every feat
 |---|---|---|
 | **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `rebalance`, `portfolio`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `scorecard`, `bandstudy`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
 | CLI backtest | `python main.py` | Backtests the live trend rule per ticker on the default ETF basket (2004 data start, 2012 scored start), saves prices to SQLite, prints per-ticker diagnostics, and opens charts if `SHOW_CHARTS = True`. This is not an aggregate portfolio backtest and does not apply the portfolio drawdown guard. |
-| Web dashboard | `python stockforge.py dashboard` | Live signals and the paper tracker first; backtests, diagnostics and the parameter sweep on the research tabs. |
+| Web dashboard | `python stockforge.py dashboard` | Backtest Overview, Paper tracking, Monitoring and Scorecard, with everything else in the Advanced Dashboard. |
 | Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
 | Daily signals | `python stockforge.py signals` | Run once a day **after** the market closes. Basket and vol target come from `config.py`; options: tickers, `--vol-target`, `--no-log`. |
 | Paper tracker | `python stockforge.py track` | Your logged signals vs buy & hold, with next-open timing and fees. Needs a few signal runs first. |
@@ -141,14 +141,16 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 Sidebar controls: tickers (plus extra comma-separated ones), scored-from date, starting capital, fee rate, shorting and borrow rate, cash yield, **strategy** (original regime-gated / trend filter / Donchian breakout / RSI(2) mean reversion / 12-1 month momentum), **fill model** (close or next open), regime thresholds, and strategy parameters. The Donchian, RSI(2), and momentum choices are standalone research baselines, not validated recommendations.
 
-Tabs:
+After a backtest the page shows four tabs:
 
-1. **Overview:** summary table, rebased equity curves, strategy vs buy & hold bars.
-2. **Ticker detail:** candlestick with buy/sell markers and optional regime shading, equity vs buy & hold, drawdown, strategy contribution, trade stats, regime table, year by year.
-3. **Trades & export:** trade log, action log, by-side breakdown, CSV downloads.
-4. **Portfolio research:** select assets, allocation method, lookback, rebalancing frequency, bounds, costs and cash yield. Inspect allocations, historical risk contributions, correlations, equity/drawdown curves, benchmarks and rebalance history.
-5. **Parameter sweep:** heatmap of any two parameters against Sharpe, total return or max drawdown (max 150 cells). Sweeping on the scored period and picking the best cell is overfitting; tune on earlier data, then check on later data.
-6. **Scorecard:** grade one or more strategies on a US stock list with the six checks, compare them in one table, and see past runs saved in the database.
+1. **Backtest Overview:** invested and cash shares, a table with one row for every selected ticker, rebased strategy equity curves, and strategy vs buy & hold bars.
+2. **Paper tracking:** your logged signals compared with equal-weight buy & hold.
+3. **Monitoring:** risk alerts and persistent paper accounts.
+4. **Scorecard:** grade strategies on a stock list with six checks and see past runs.
+
+Open **Advanced Dashboard** below the tabs for everything else: Today's signals (which writes the log that Paper tracking reads), Portfolio research, Predictive & risk, Market data, Validation & reports, All metrics, Ticker detail, Trades & export, Parameter sweep, Strategy research & optimisation, Market intelligence, Forecasting lab, Portfolio intelligence and Research reports.
+
+Invested and cash on the overview are equal-weight averages of separate per-ticker backtests, not the allocation of one portfolio.
 
 ### Live signals
 
@@ -174,7 +176,7 @@ All settings live in `config.py`.
 | `ALLOW_SHORT` | `False` | Enable short positions in research strategies that support them. The default backtest and live rule are long-only. |
 | `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on short positions. |
 | `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio. `0` keeps the original behaviour; set a short-term rate for your currency. When set, Sharpe is reported in excess of it. |
-| `LIVE_TICKERS` | Nine ETFs: SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC | The live basket used by `stockforge.py signals`, `track` and the dashboard's live tabs. Verify that each instrument is available to you. |
+| `LIVE_TICKERS` | Nine ETFs: SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC | The live basket used by `stockforge.py signals`, `track` and the dashboard's Today's signals and Paper tracking. Verify that each instrument is available to you. |
 | `LIVE_VOL_TARGET` | `0.15` | Annual volatility target per asset for the live signals; `0` or `None` turns it off. |
 | `LIVE_DRAWDOWN_REDUCTION` | `-0.075` | Paper-signal portfolio drawdown at which target exposure is halved. |
 | `LIVE_DRAWDOWN_REACTIVATION` | `-0.0375` | Drawdown level above which normal target exposure resumes. |

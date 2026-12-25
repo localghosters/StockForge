@@ -41,10 +41,10 @@ HELP = {
     # ------------------------------------------------------------------ whole app
     "app_start": Help(
         "Where to start",
-        "StockForge has two kinds of tabs. Today's signals and Paper tracking are for day-to-day use: they "
-        "use the basket in config.py (LIVE_TICKERS) and their own controls. Overview, Ticker detail, Trades "
-        "& export and Parameter sweep are research tabs: they show backtests (a replay of a rule on past "
-        "prices) and stay empty until you press Run backtest in the sidebar. The Scorecard has its own "
+        "Press Run backtest in the sidebar, then read Backtest Overview. A backtest replays a rule on past "
+        "prices. Paper tracking, Monitoring and Scorecard sit beside it. The Advanced Dashboard section "
+        "below holds everything else, including Today's signals (which, like Paper tracking, uses the "
+        "basket in config.py), Ticker detail, Trades & export and Parameter sweep. The Scorecard has its own "
         "stock list and uses a few sidebar settings. Portfolio research is a separate multi-asset backtest "
         "with its own basket and allocation controls.",
         "Click any ? icon for a short explanation of the control, number or table next to it.",
@@ -237,7 +237,7 @@ HELP = {
     # -------------------------------------------------------------------- sidebar
     "tickers": Help(
         "Tickers",
-        "The stocks to backtest on the research tabs. The list comes from TICKERS in config.py "
+        "The stocks to backtest. The list comes from TICKERS in config.py "
         "(Yahoo Finance symbols; NSE-listed stocks end in .NS).",
         "Each ticker is backtested on its own, so you can compare how the same rules behave on different stocks.",
         f"Prices are downloaded from {config.START_DATE} and stored in a local database. Prices are adjusted "
@@ -298,7 +298,7 @@ HELP = {
     ),
     "strategy": Help(
         "Strategy",
-        "The rule that decides how much to hold each day. It applies to Overview, Ticker detail and "
+        "The rule that decides how much to hold each day. It applies to Backtest Overview, Ticker detail and "
         "Trades & export.",
         "",
         "",
@@ -404,7 +404,7 @@ HELP = {
     "run_backtest": Help(
         "Run backtest",
         "Runs the strategy on every selected ticker with the current sidebar settings and fills the "
-        "Overview, Ticker detail, Trades & export and Parameter sweep tabs.",
+        "Backtest Overview, Ticker detail, Trades & export and Parameter sweep tabs.",
         "",
         "Changing a setting does nothing until you press this. The first run for a ticker downloads its "
         "prices, which can take a while. Each press replaces the previous results.",
@@ -786,7 +786,7 @@ HELP = {
              "The original regime-gated strategy, without and with shorting."),
             ("trend_filter", "Long-only vote across the 50, 100 and 200-day averages."),
             ("trend_filter_vol10", "The same vote scaled down by a 10% volatility target."),
-            ("live_rule", "The rule the live tabs use, with the lookbacks, volatility target and "
+            ("live_rule", "The rule Today's signals uses, with the lookbacks, volatility target and "
                           "rebalance band from config.py."),
             ("sma_crossover", "Raw 20/50-day moving-average crossover with no filters. A baseline to beat."),
             ("sma_crossover_filtered", "The same crossover with extra entry filters (ADX, gap between the "
@@ -883,8 +883,42 @@ HELP = {
     ),
 
     # ------------------------------------------------------------------ Overview
+    "overview_allocation": Help(
+        "Capital allocation",
+        "How much of the money the strategy had in the market, and how much it kept in cash.",
+        "A strategy that holds less will usually rise less and fall less than buy and hold.",
+        "Each ticker is backtested on its own, so this is an average of separate backtests, not the "
+        "allocation of one portfolio.",
+    ),
+    "overview_invested": Help(
+        "Invested",
+        "The average share of capital held in positions over the scored period, averaged equally across "
+        "the backtested tickers.",
+        "",
+        "With shorting on, a short position counts as invested too.",
+    ),
+    "overview_cash": Help(
+        "Cash",
+        "The share of capital not held in positions: 100% minus Invested.",
+    ),
+    "overview_table": Help(
+        "Performance by ticker",
+        "One row for every ticker selected for the last backtest, with fees applied.",
+        "",
+        "All returns and risk figures are over the scored period. Volatility and Sharpe are annualised "
+        "with 252 trading days.",
+        terms=(
+            ("Sharpe Ratio", "Return per unit of risk, after the cash yield."),
+            ("Maximum Drawdown", "Biggest fall from a previous high."),
+            ("Win Rate", "Share of completed trades that made money."),
+            ("Profit Factor", "Total gains of winning trades divided by total losses of losing ones. "
+                              "N/A when there were no losses."),
+            ("Turnover", "Total amount traded, in multiples of the portfolio, over the whole period."),
+            ("Average Holding Period", "Average trading days a completed position was held."),
+        ),
+    ),
     "overview_summary": Help(
-        "Summary table",
+        "All metrics",
         "One row per backtested ticker, measured from the Scored from date, with fees applied.",
         "",
         "Returns, drawdowns and exposures are percentages; Sharpe, Sortino, Calmar and profit factor are ratios. "

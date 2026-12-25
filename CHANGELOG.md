@@ -2,40 +2,46 @@
 
 All notable changes to StockForge are documented here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased: capital utilization
-
-- Fixed: portfolio risk multipliers compounded between rebalances, pushing exposure towards zero.
-- Fixed: the CLI and dashboard portfolio backtest ignored risk actions between scheduled rebalances.
-- Fixed: the equal-weight benchmark inherited risk controls when the method was equal weight.
-- Added: `python -m research.capital_utilization` and `documentation/CAPITAL_UTILIZATION.md`.
-- Added: `python -m research.trend_diagnostics` and `documentation/TREND_DIAGNOSTICS.md`.
-
-## [Unreleased]
+## [2.2.0] - 2026-12-25
 
 ### Added
 
+- **Backtest Overview** tab: invested and cash shares, a per-ticker table (returns, Sharpe, drawdowns against buy & hold, volatility, win rate, profit factor, turnover, average holding period) covering every selected ticker, and the strategy equity and strategy vs buy & hold charts.
+- **Advanced Dashboard** section holding all the other dashboard views, including the new **All metrics** tab (the former Overview summary table).
+- `python -m research.trend_investigation`: splits the trend rule's gap to buy & hold, and measures short spells out, late exits and the 1/N portfolio with its drawdown guard. Measurement only.
+- `python -m research.capital_utilization` and `documentation/CAPITAL_UTILIZATION.md`.
+- `python -m research.trend_diagnostics` and `documentation/TREND_DIAGNOSTICS.md`.
 - Advanced strategy research and optimisation engine (`optimisation/`): reusable experiment framework with unique IDs, status/progress, error and warning tracking, dataset fingerprints and reproducible JSON configurations; chronological research validation folds separated from a held-out final test period; grid, seeded random, Gaussian-process Bayesian and nested walk-forward search with parameter constraints, search budgets, duplicate prevention, invalid-configuration rejection and patience-based early stopping; weighted multi-objective evaluation with hard feasibility bounds and Pareto-front analysis; parameter, transaction-cost, slippage, market-period, cross-asset, fold-consistency and validation-to-test degradation analysis reusing existing backtesting and bootstrap helpers; equal-weight portfolio context; SQLite experiment/trial persistence with compatible-only comparison; `python stockforge.py optimise` (`create`, `run`, `status`, `show`, `list`, `compare`, `export`, `reproduce`) and a **Strategy research & optimisation** dashboard tab. Research only: no orders or automatic promotion.
 - Quantitative intelligence and advanced forecasting platform (`research/forecasting_models.py`, `forecasting.py`, `forecast_store.py`, `market_intelligence.py`, `explainability.py`, `model_monitoring.py`, `reporting.py`, `forecasting_cli.py`, `intelligence_cli.py`, `portfolio/intelligence.py`): linear/ridge/logistic and deterministic numpy random-forest/gradient-boosting models; return, direction, price and volatility targets with explicit price/return conversion at 1/5/20+ day horizons; purged embargoed walk-forward evaluation; validation-only Platt calibration, calibration curves, Brier/log-loss/ECE and empirical residual intervals; validation-weighted/mean/median ensembles with disagreement analysis; separate SQLite `forecast_predictions` tracking and chronological pending-outcome evaluation; market regime/volatility/correlation/relative-performance summaries reusing existing indicators and data-quality checks; scenario analysis, stress testing, worst historical windows, Euler risk decomposition and research rebalancing suggestions with caps, minimum trades, turnover and costs; coefficient/permutation/tree feature importance, additive ablation explanations, rolling performance and significance/effect-gated degradation, calibration and PSI/KS distribution-shift monitoring; JSON/Markdown research reports; `python stockforge.py forecast` and `python stockforge.py intelligence` commands; **Market intelligence**, **Forecasting lab**, **Portfolio intelligence** and **Research reports** dashboard tabs. No new dependencies, no live orders or automatic promotion; final test labels never set ensemble weights.
-
-### Fixed
-
-- Corrected single-trial Deflated Sharpe calculations and strict trial-count validation; labeled the fixed-size circular moving-block bootstrap accurately.
-- Reworked monitoring Sortino to use full-series downside deviation against an explicit minimum acceptable return.
-- Applied persisted paper execution costs and liquidity assumptions to fills, including partial fills, per-timestamp idempotence and atomic fill accounting.
-- Corrected backtest partial-fill turnover and execution audit notionals; separated adjusted fill-price effects from commission fees and rejected ambiguous legacy-fee combinations.
-
-### Added
-
 - Phase 3 platform integration: chronological strategy validation and validation/test separation, block-bootstrap/paired-comparison/statistical helpers, parameter/cost/slippage robustness surfaces, JSON and Markdown research reports.
 - Deterministic execution-cost and liquidity primitives with partial fills, rejection/expiry states and execution audit records integrated into backtest results.
 - Persistent SQLite paper-trading accounts, positions, orders, fills, transactions and equity snapshots, plus `python stockforge.py paper` CLI commands.
 - Portfolio monitoring metrics and descriptive risk alerts, data-quality reports, cache provenance and a unified dashboard workflow with market, validation/report and monitoring tabs.
-
 - Predictive modelling foundation: historical-only lagged/rolling/ATR/volume feature generation, return/direction/volatility targets, chronological splitting, Ridge and Logistic baselines, walk-forward fold metrics and baseline-oriented limitations. Added `python stockforge.py predict` and a Predictive & risk dashboard section.
 - Profit-activated trailing-stop framework: configurable activation threshold, fixed/ATR/rolling-volatility distances, close-only and OHLC execution modes, gap and intrabar ambiguity handling, and stop events in the historical backtest engine.
 - Reusable advanced risk controls for position/exposure limits, drawdown reduction/reactivation, daily/weekly/monthly loss suspension, volatility targeting, concentration metrics and deterministic stress scenarios.
 - Portfolio construction and risk subsystem: equal-weight, inverse-volatility, constrained minimum-variance, maximum-Sharpe and risk-parity allocations; rolling portfolio backtests with turnover costs, explicit cash reserves, equal-weight and buy-and-hold benchmarks; historical risk analytics; `python stockforge.py portfolio`; and a Portfolio Research dashboard tab.
 - Deterministic tests and documentation for optimization assumptions, return timing, common-date handling, fee methodology and historical-risk limitations. SciPy is now used for the constrained optimizers.
+
+### Changed
+
+- **Dashboard layout:** after a backtest the page shows four tabs (Backtest Overview, Paper tracking, Monitoring, Scorecard). Today's signals and the research views moved into the Advanced Dashboard below them.
+- Ticker detail metric cards are laid out four to a row, and the overview charts are stacked full width.
+- **Behaviour change:** the defaults in `config.py` differ from 2.1.0. `TICKERS` is now nine ETFs, data starts in 2004 and scoring in 2012, and shorting is off.
+- **Behaviour change:** the live basket has nine ETFs, `LIVE_VOL_TARGET` is 0.15 (was 0.10), `LIVE_LOOKBACKS` is (100, 150, 200) (was (50, 100, 200)), and a paper-equity drawdown guard halves targets after a 7.5% fall. The lookbacks were chosen with data up to 2026, so results over that period are not independent evidence.
+
+### Fixed
+
+- The minimum Streamlit version is now 1.55. The dashboard did not start on 1.50 to 1.54, which `requirements.txt` allowed.
+- Trend diagnostics: opportunity cost above and below the 200-day average no longer joins returns across gaps.
+- Trend diagnostics: the fall avoided while out and the rebound before re-entry no longer include price movement after the re-entry fill.
+- Portfolio risk multipliers compounded between rebalances, pushing exposure towards zero.
+- The CLI and dashboard portfolio backtest ignored risk actions between scheduled rebalances.
+- The equal-weight benchmark inherited risk controls when the method was equal weight.
+- Corrected single-trial Deflated Sharpe calculations and strict trial-count validation; labeled the fixed-size circular moving-block bootstrap accurately.
+- Reworked monitoring Sortino to use full-series downside deviation against an explicit minimum acceptable return.
+- Applied persisted paper execution costs and liquidity assumptions to fills, including partial fills, per-timestamp idempotence and atomic fill accounting.
+- Corrected backtest partial-fill turnover and execution audit notionals; separated adjusted fill-price effects from commission fees and rejected ambiguous legacy-fee combinations.
 
 ## [2.1.0] - 2026-12-12
 

@@ -206,10 +206,14 @@ python stockforge.py dashboard
 The command starts Streamlit. The research workspace runs when you press the relevant
 button; data downloading may take time. The dashboard includes:
 
+The default tabs are **Backtest Overview**, **Paper tracking**, **Monitoring** and
+**Scorecard**. The other views below are in the **Advanced Dashboard** section.
+
 - **Today's signals:** compute live-basket target weights, optional log append and band,
   plus non-executing position sizing/rebalance planning.
 - **Paper tracking:** simulate logged signals against equal-weight buy & hold.
-- **Overview and ticker detail:** summaries, equity comparisons, candlestick/action
+- **Backtest Overview:** capital allocation, per-ticker table and equity charts.
+- **All metrics and ticker detail:** summaries, equity comparisons, candlestick/action
   markers, drawdowns, regime views, strategy contributions and trade diagnostics.
 - **Trades & export:** trade/action logs and CSV downloads.
 - **Portfolio research:** allocation methods, historical risk contributions, correlations,

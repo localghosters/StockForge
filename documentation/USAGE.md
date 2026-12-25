@@ -113,7 +113,7 @@ Everything lives in `config.py`. These are the settings you're most likely to ch
 | `ALLOW_SHORT` | `False` | Shorting is off by default; the live rule is long-only. |
 | `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on shorts. |
 | `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio (cash). Leave at 0 for the original behaviour. When you set it, Sharpe is reported **in excess of it** so idle cash can't inflate it. Use a short-term rate appropriate for your currency; real rates change over time and this is one flat number. |
-| `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"]` | The basket for `stockforge.py signals`, `track` and the dashboard's live tabs. Change it to instruments you can actually trade, and run `research.robustness` on them first. |
+| `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"]` | The basket for `stockforge.py signals`, `track` and the dashboard's Today's signals and Paper tracking. Change it to instruments you can actually trade, and run `research.robustness` on them first. |
 | `LIVE_VOL_TARGET` | `0.15` | Annual volatility target per asset for the live signals. `0` or `None` turns it off (`--vol-target 0` does it for one run). |
 | `LIVE_FEE_RATE` | `0.001` | Cost per unit traded, used by the paper tracker. |
 | `LIVE_BAND` | `0.05` | Rebalance band for the live signals (0 = off): keep last time's logged signal unless the new one moved by more than this. On real data 0.05 cut trade days by about 80% with no measurable cost. |
@@ -175,7 +175,7 @@ python stockforge.py dashboard      # or: streamlit run dashboard.py
 
 A browser tab opens (normally http://localhost:8501). To use another port: `streamlit run dashboard.py --server.port 8502`.
 
-> The dashboard opens instantly on the two live tabs. The research tabs stay empty until you press
+> The dashboard opens instantly. The backtest views stay empty until you press
 > **Run backtest** in the sidebar, which downloads data and can take a minute for many tickers.
 
 ### Sidebar controls
@@ -199,7 +199,15 @@ A browser tab opens (normally http://localhost:8501). To use another port: `stre
 
 ### Tabs
 
-The sidebar controls drive the research tabs (Overview to Parameter sweep). The two live tabs use `config.py` and their own controls.
+After a backtest the page shows four tabs: **Backtest Overview**, **Paper tracking**, **Monitoring** and **Scorecard**. All other views are in the **Advanced Dashboard** section below them. Closing that section keeps its settings and results.
+
+The sidebar controls drive the backtest views. Today's signals and Paper tracking use `config.py` and their own controls.
+
+**Backtest Overview:** invested and cash shares (equal-weight averages of the separate per-ticker backtests), a table with every selected ticker (N/A where a value is undefined or the ticker had no data), rebased strategy equity curves and strategy vs buy & hold bars.
+
+**Monitoring:** descriptive risk alerts for the last backtest and any persistent paper accounts.
+
+The views below are in the Advanced Dashboard, except Paper tracking.
 
 **Today's signals:** pick the basket (default `LIVE_TICKERS`, plus any extra tickers) and a volatility target, then press **Compute today's signals**. You get each asset's trend score and target weight, the invested/cash split and a bar chart. Tick *Append to the signal log* to record the run (needed for the next tab). The *Rebalance band* box holds last time's logged signal unless the new one moved by more than the band. The *Position sizing* section at the bottom turns the weights into amounts and whole-share trades for a portfolio value and optional holdings (one `TICKER,shares` per line); no orders are placed. Run it after the market closes; the page warns if the latest price is more than four days old.
 
@@ -211,7 +219,7 @@ The sidebar controls drive the research tabs (Overview to Parameter sweep). The 
 
 **Strategy research & optimisation:** create and run parameter experiments on the existing strategies. Choose a strategy, assets, search-space JSON, objectives JSON, algorithm (grid, random, bayesian or walk_forward), budget, seed and chronological split. The tab shows progress, selected parameters, separate validation and final-test metrics, all trials, a Pareto-front chart for two objectives, parameter/cost/slippage sensitivity, market-period and degradation tables, nested walk-forward folds and recent experiments. A JSON download exports the result. It creates research records only and places no orders.
 
-**Overview:** a summary table across all tickers, rebased equity curves, and a bar chart of strategy vs buy & hold total return.
+**All metrics:** every summary metric for every backtested ticker.
 
 **Ticker detail:** pick one ticker.
 - Metric cards for the summary stats.
@@ -245,7 +253,7 @@ elsewhere, or press Escape to close it. The icons can be reached with the keyboa
 The text lives in `visualisation/help_text.py` and is shown by the helpers in `visualisation/help_ui.py`.
 To document a new control, add an entry to `HELP` and wrap the control with `field(...)`, `inline(...)`,
 `heading(...)`, `note(...)` or `metric(...)`. `tests/test_help_text.py` checks that every topic used has text,
-that no entry is unused, and that input widgets are not left without help. The icons need Streamlit 1.50 or newer.
+that no entry is unused, and that input widgets are not left without help. The icons need Streamlit 1.55 or newer.
 
 ## 6. Research scripts
 

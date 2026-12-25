@@ -950,5 +950,5 @@ def test_dashboard_contains_optimisation_workspace_and_keeps_existing_tabs():
     labels = [tab.label for tab in app.tabs]
     assert "Strategy research & optimisation" in labels
     for existing in ("Today's signals", "Paper tracking", "Portfolio research",
-                     "Predictive & risk", "Scorecard", "Overview"):
+                     "Predictive & risk", "Scorecard", "Backtest Overview"):
         assert existing in labels

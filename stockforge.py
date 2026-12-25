@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 ROOT = Path(__file__).resolve().parent
 
 # command -> (module run as __main__, description)
@@ -52,7 +52,7 @@ daily use
   signals      {MODULES['signals'][1]}
   track        {MODULES['track'][1]}
   rebalance    {MODULES['rebalance'][1]}
-  dashboard    the web app (live signals, paper tracker, backtests, parameter sweep)
+  dashboard    the web app (backtest overview, paper tracking, monitoring, scorecard, advanced dashboard)
 
 research
   backtest     {MODULES['backtest'][1]}
