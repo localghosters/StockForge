@@ -62,6 +62,9 @@ Fixture regressions cover entry, steady partial exposure, fully invested, fully 
 - No final holdout parameter selection was performed.
 - No higher profit or risk-adjusted improvement is claimed.
 - Real-world cash rates, borrow rates, spreads, taxes and fills remain assumptions unless supplied and labeled.
+
+---
+
 # StockForge 3.0 change summary
 
 ## Previous baseline
@@ -77,8 +80,14 @@ The repository audit established that no historical strategy edge was proven, an
 - Reused the existing canonical multi-asset OHLC evaluator rather than introducing a parallel order-simulation implementation.
 - Added historical VaR and CVaR reporting with explicit method, confidence and horizon.
 - Added portfolio-level reconciliation fields for initial/final equity, cash, invested/gross exposure, turnover and transaction costs.
-- Added a schema-v3 report marker and engine name for dashboard and CLI integration.
+- Added a schema-v3 report marker and engine name to the additive V3 evaluator's report; existing CLI and dashboard flows have not yet switched to this API.
 - Added focused synthetic tests for engine output, invalid targets and tail-risk definitions.
+- Fixed eager package exports that caused an import cycle when `backtesting.engine` loaded first.
+- Excluded the initial zero-return seed observation from portfolio risk statistics, and explicitly report unavailable covariance attribution for short samples or all-cash portfolios.
+- Changed empirical tail-risk calculations to loss-positive VaR/CVaR with exact fractional tail weighting and validated confidence/return ranges.
+- Made the V3 next-open API consume close-dated target decisions and shift them one matched session before execution; the report records the timing contract and source-target fingerprint.
+- Recomputed V3 evaluation fingerprints after adding its report fields.
+- Resolved the baseline SciPy warning: the triggered degradation sample had a constant recent error window, so SciPy warned while computing its zero variance. The same Welch statistic and degrees of freedom are now calculated directly for that one-constant-sample case; tests confirm degradation remains detected without the precision warning.
 
 ## Fairness and compatibility
 
@@ -86,6 +95,7 @@ The repository audit established that no historical strategy edge was proven, an
 - Existing portfolio allocators and canonical evaluator remain in place.
 - The V3 engine is additive and preserves existing APIs.
 - Historical VaR/CVaR is descriptive and is not a forecast or guarantee.
+- Risk attribution is a context diagnostic using latest weights and historical close returns, not causal realized strategy attribution.
 
 ## Remaining before release
 

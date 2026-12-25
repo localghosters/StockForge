@@ -6,8 +6,16 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Added
 
-- Added `PortfolioEngineV3` and `PortfolioEngineConfig`, a portfolio-level public interface over the canonical aligned OHLC engine.
-- Added historical VaR/CVaR reporting and explicit portfolio ledger reconciliation fields for final equity, cash, exposure, turnover and transaction costs.
+- Added `PortfolioEngineV3` and `PortfolioEngineConfig`, an additive portfolio-level interface over the canonical aligned OHLC engine.
+- Added empirical loss VaR and expected shortfall with an explicit sign convention and estimator, plus reconciled portfolio fields for equity, cash, exposure, turnover and transaction costs.
+
+### Fixed
+
+- Made the V3 package exports lazy to avoid a `backtesting.engine` import cycle.
+- Portfolio risk summaries now exclude the initial zero-return seed bar and gracefully mark risk attribution unavailable for short/all-cash histories.
+- V3 report fingerprints now include V3 configuration and risk diagnostics.
+- V3 treats target weights as close-dated decisions and shifts them one matched session before next-open fills, making signal timing explicit and causal.
+- Removed SciPy's precision-loss warning in the model-degradation check for one constant sample by calculating the Welch statistic directly for that defined case.
 
 ### Fixed
 
