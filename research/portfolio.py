@@ -20,6 +20,7 @@ from portfolio.risk import (
     rolling_risk_metrics,
 )
 from data.evaluation import evaluation_profile
+from data.benchmarks import align_benchmark_returns
 from portfolio.metric_formatting import format_metric, format_metric_frame
 from data.markets import infer_market
 from research.canonical_evaluation import evaluate_portfolio
@@ -157,8 +158,12 @@ def evaluate_portfolio_prices(
     asset_groups=None,
     group_limits=None,
     risk_budgets=None,
+    benchmark_alignment="strict",
 ):
     """Use trailing allocation rules for decisions and the canonical next-open engine for P&L."""
+    benchmark_alignment = str(benchmark_alignment).strip().lower()
+    if benchmark_alignment not in {"strict", "intersection"}:
+        raise ValueError("benchmark_alignment must be strict or intersection")
     assets = list(prices)
     if not assets:
         raise ValueError("at least one asset is required")
@@ -224,6 +229,7 @@ def evaluate_portfolio_prices(
         liquidity=liquidity,
         initial_capital=initial_capital,
         benchmark_prices=benchmark_prices,
+        benchmark_alignment=benchmark_alignment,
         strategy=method,
     )
     equal = evaluate_portfolio(
@@ -300,15 +306,36 @@ def evaluate_portfolio_prices(
         asset_returns=latest_history,
         risk_free_rate=cash_rate,
         periods_per_year=profile.periods_per_year,
-        benchmark_returns=(
+    )
+    if isinstance(benchmark_prices, pd.DataFrame) and "close" in benchmark_prices:
+        benchmark_return_series = (
             pd.to_numeric(benchmark_prices["close"], errors="coerce")
             .astype(float)
             .pct_change(fill_method=None)
-            .reindex(selected_daily.index)
-            if isinstance(benchmark_prices, pd.DataFrame)
-            and "close" in benchmark_prices else None
-        ),
-    )
+            .dropna()
+        )
+        portfolio_return_series = selected_daily["portfolio_return"].iloc[1:].dropna()
+        aligned_returns = align_benchmark_returns(
+            portfolio_return_series,
+            benchmark_return_series,
+            mode=benchmark_alignment,
+        )
+        benchmark_risk = analyze_portfolio(
+            aligned_returns.portfolio_returns,
+            risk_free_rate=cash_rate,
+            periods_per_year=profile.periods_per_year,
+            benchmark_returns=aligned_returns.benchmark_returns,
+        )
+        for key in (
+            "benchmark_observations",
+            "benchmark_beta",
+            "annualized_tracking_error",
+            "information_ratio",
+            "annualized_alpha",
+            "benchmark_total_return",
+        ):
+            risk[key] = benchmark_risk[key]
+        risk["benchmark_alignment"] = dict(aligned_returns.report)
     portfolio_returns = selected_daily["portfolio_return"]
     risk["historical_tail_risk"] = historical_tail_risk(portfolio_returns, 0.95)
     risk["parametric_tail_risk"] = (
@@ -356,6 +383,7 @@ def evaluate_portfolio_prices(
             "market": profile.market,
             "currency": profile.currency,
             "benchmark": profile.benchmark,
+            "benchmark_alignment": benchmark_alignment,
             "cost_source": report["assumptions"]["cost_schedule_source"],
         },
         "buy_hold_rebalances": buy_hold_rebalances,
@@ -389,6 +417,7 @@ def run_portfolio_research(
     asset_groups=None,
     group_limits=None,
     risk_budgets=None,
+    benchmark_alignment="strict",
 ):
     """Download/cache prices and run the canonical next-open portfolio engine."""
     tickers = list(dict.fromkeys(str(ticker).strip().upper() for ticker in tickers if str(ticker).strip()))
@@ -432,6 +461,7 @@ def run_portfolio_research(
         asset_groups=asset_groups,
         group_limits=group_limits,
         risk_budgets=risk_budgets,
+        benchmark_alignment=benchmark_alignment,
     )
     if benchmark_warning:
         result["warnings"].append(benchmark_warning)
@@ -529,6 +559,12 @@ def main(argv=None):
                         help="starting portfolio equity")
     parser.add_argument("--cash-rate", type=float, default=config.CASH_RATE,
                         help="annual yield on residual cash")
+    parser.add_argument(
+        "--benchmark-alignment",
+        choices=("strict", "intersection"),
+        default="strict",
+        help="require benchmark coverage for every portfolio date or explicitly compare common dates only",
+    )
     parser.add_argument("--min-weight", type=float, default=0.0)
     parser.add_argument("--max-weight", type=float, default=1.0)
     parser.add_argument("--cash-reserve", type=float, default=0.0,
@@ -653,6 +689,7 @@ def main(argv=None):
             asset_groups=asset_groups or None,
             group_limits=group_limits or None,
             risk_budgets=risk_budgets or None,
+            benchmark_alignment=args.benchmark_alignment,
         )
     except (ValueError, OSError) as exc:
         print(f"Portfolio research failed: {exc}")

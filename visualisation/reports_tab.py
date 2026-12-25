@@ -7,6 +7,7 @@ import json
 import pandas as pd
 import streamlit as st
 
+from reporting.models import validate_report
 from research.forecast_store import ForecastStore
 from research.market_intelligence import market_condition_summary
 from research.reporting import export_research_report, generate_research_report, render_markdown_report
@@ -74,6 +75,12 @@ def render_reports_tab(load_ticker, default_asset, start_date, fee, cash_rate) -
     report = st.session_state.get("report_result")
     if report is None:
         return
+    validated_report = validate_report(report)
+    st.caption(
+        f"Validated report schema: {validated_report['report_schema']} "
+        f"version {validated_report['schema_version']} · "
+        f"ID {validated_report['report_id']}"
+    )
     markdown = render_markdown_report(report)
     st.markdown(markdown)
     c1, c2 = st.columns(2)
@@ -86,7 +93,12 @@ def render_reports_tab(load_ticker, default_asset, start_date, fee, cash_rate) -
     with c2:
         st.download_button(
             "Download report (JSON)",
-            data=json.dumps(report, indent=2, sort_keys=True, default=str),
+            data=json.dumps(
+                validated_report,
+                indent=2,
+                sort_keys=True,
+                allow_nan=False,
+            ),
             file_name=f"stockforge_report_{report.get('asset')}.json", mime="application/json",
             key="report_download_json",
         )

@@ -85,6 +85,7 @@ python stockforge.py signals      # today's target weights, logged for the track
 python stockforge.py track        # paper portfolio vs buy & hold
 python stockforge.py rebalance --capital 1000000   # amounts and share counts for your capital
 python stockforge.py portfolio SPY QQQ TLT --method risk_parity --start 2023-01-01
+python stockforge.py research-data --help
 python stockforge.py predict SPY --target return --horizon 1 --train 252 --test 63
 python stockforge.py risk --activation 0.05 --method atr --trail 0.03
 python stockforge.py validate SPY --entry-windows 10,20,30 --train-size 252
@@ -96,6 +97,12 @@ python stockforge.py help         # every command
 Arguments after a command are passed through, so `python stockforge.py signals SPY QQQ --vol-target 0`
 and `python stockforge.py robustness --cash-rate 0.03` work. The `python -m ...` forms used elsewhere
 in this guide are equivalent.
+
+The `research-data` command provides provider-neutral input validation and historical research
+workflows. It does not fetch or certify historical constituent or benchmark datasets. Start with
+[point-in-time universes](POINT_IN_TIME_UNIVERSES.md), [benchmark manifests](BENCHMARKS.md),
+[report schema migration](REPORTING_SCHEMA.md) and [historical validation](HISTORICAL_VALIDATION.md).
+For the basic and advanced web experience, see the [dashboard reference](DASHBOARD.md).
 
 ---
 
@@ -319,7 +326,8 @@ python stockforge.py portfolio SPY QQQ EFA TLT GLD --method minimum_variance \
   --output results/portfolio.csv
 
 python stockforge.py portfolio SPY QQQ IEF --method risk_budget \
-  --risk-budget SPY=0.50 --risk-budget QQQ=0.30 --risk-budget IEF=0.20
+  --risk-budget SPY=0.50 --risk-budget QQQ=0.30 --risk-budget IEF=0.20 \
+  --benchmark-alignment strict
 ```
 
 The default asset basket is `LIVE_TICKERS`. Available methods are `equal_weight`,
@@ -329,7 +337,9 @@ asset must be specified. Group limits use explicit repeatable ticker/group and g
 assignments; StockForge does not infer sector or asset-class labels. If maximum
 group exposures do not fill the target budget, the difference remains cash.
 Caps apply to target weights at rebalance; realized exposures can drift between
-rebalances. The allocation functions are reusable:
+rebalances. `--benchmark-alignment strict` is the default and rejects missing
+benchmark dates. `--benchmark-alignment intersection` compares only common
+return dates and reports coverage and exclusions. The allocation functions are reusable:
 
 ```python
 from portfolio.allocation import allocate_weights
@@ -688,6 +698,31 @@ res = run_backtest(
     liquidity=LiquidityConstraints(max_participation=0.1),
 )
 ```
+
+### Point-in-time data, report migration and historical validation
+
+The CLI has a separate workflow for explicit user-supplied research data:
+
+```bash
+python stockforge.py research-data universe \
+  --csv membership.csv --name "Example universe" \
+  --source "licensed archive" --verification-status verified \
+  --coverage-start 2010-01-01 --coverage-end 2024-01-01 --asof 2016-05-02
+
+python stockforge.py research-data benchmark --manifest benchmark.manifest.json \
+  --market "United States" --currency USD --require-verified
+
+python stockforge.py research-data report migrate legacy_report.json \
+  --output migrated_report.json
+```
+
+`research-data historical --config study.json` runs predeclared transaction-cost
+and slippage scenarios across chronological validation folds, then runs the
+named holdout scenario once. The command accepts price/target CSVs and optional
+benchmark and universe manifests; it makes no provider calls. See the dedicated
+[historical validation guide](HISTORICAL_VALIDATION.md) for the configuration
+shape and holdout restrictions. No supplied dataset is independently certified
+by StockForge.
 
 Nonzero `fee_rate` combined with `execution_cost` raises `ValueError` to avoid ambiguous
 legacy-fee behavior. Execution audit records report requested and filled quantities,

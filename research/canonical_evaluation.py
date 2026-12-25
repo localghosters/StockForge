@@ -23,6 +23,8 @@ from data.costs import MarketCostSchedule
 from data.dataset import fingerprint_dataset
 from data.evaluation import evaluation_profile
 from data.markets import infer_market
+from data.benchmarks import align_benchmark_returns
+from reporting.migrations import normalize_report
 
 
 @dataclass(frozen=True)
@@ -209,15 +211,28 @@ def _cost_breakdown(result: pd.DataFrame, schedule: MarketCostSchedule | None,
 
 
 def _matched_benchmark(result: pd.DataFrame, benchmark_prices: pd.DataFrame,
-                       config: EvaluationConfig, costs, liquidity):
+                       config: EvaluationConfig, costs, liquidity,
+                       alignment_mode: str = "strict"):
     benchmark = _validate_prices(benchmark_prices, "benchmark")
+    if alignment_mode not in {"strict", "intersection"}:
+        raise ValueError("benchmark_alignment must be strict or intersection")
     missing = result.index.difference(benchmark.index)
-    if len(missing):
+    if alignment_mode == "strict" and len(missing):
         raise ValueError(
             "benchmark must contain every scored session; matched-period comparison "
             f"is missing {len(missing)} observations"
         )
-    frame = benchmark.loc[result.index].copy()
+    matched_index = result.index.intersection(benchmark.index).sort_values()
+    if len(matched_index) < 2:
+        raise ValueError("benchmark alignment needs at least two common price observations")
+    portfolio_observations = result["equity"].pct_change(fill_method=None).dropna()
+    benchmark_observations = benchmark["close"].pct_change(fill_method=None).dropna()
+    alignment = align_benchmark_returns(
+        portfolio_observations,
+        benchmark_observations,
+        mode=alignment_mode,
+    )
+    frame = benchmark.loc[matched_index].copy()
     frame["signal"] = 1.0
     resolver, schedule = _cost_resolver(costs, config.fee_rate)
     benchmark_result = run_backtest(
@@ -241,7 +256,28 @@ def _matched_benchmark(result: pd.DataFrame, benchmark_prices: pd.DataFrame,
         turnover=benchmark_result["trade"], transaction_cost=amount,
         trade_returns=_episode_returns(benchmark_result),
     )
-    return benchmark_result, metrics
+    portfolio_metrics = None
+    if alignment_mode == "intersection":
+        matched_portfolio = result.loc[matched_index]
+        matched_returns = matched_portfolio["equity"].pct_change(fill_method=None).dropna()
+        if matched_returns.empty:
+            raise ValueError("benchmark intersection has fewer than two scored observations")
+        matched_costs = (
+            float(matched_portfolio["transaction_cost"].sum())
+            if "transaction_cost" in matched_portfolio
+            else 0.0
+        )
+        portfolio_metrics = _risk_metrics(
+            matched_returns,
+            config.initial_capital,
+            config.periods_per_year,
+            config.risk_free_rate,
+            position=matched_portfolio.get("position"),
+            turnover=matched_portfolio.get("trade"),
+            transaction_cost=matched_costs,
+            trade_returns=_episode_returns(matched_portfolio),
+        )
+    return benchmark_result, metrics, alignment.report, portfolio_metrics
 
 
 def evaluate_strategy(
@@ -262,6 +298,7 @@ def evaluate_strategy(
     profit_stop=None,
     benchmark_prices: pd.DataFrame | None = None,
     benchmark_name: str | None = None,
+    benchmark_alignment: str = "strict",
 ) -> dict:
     """Evaluate a causal close-generated signal with next-open execution by default."""
     data = _validate_prices(prices, asset)
@@ -282,6 +319,8 @@ def evaluate_strategy(
         cost_profile = evaluation_profile(costs.market)
         if cost_profile.market != profile.market or costs.currency != profile.currency:
             raise ValueError("cost schedule market/currency does not match evaluation market")
+    if benchmark_alignment not in {"strict", "intersection"}:
+        raise ValueError("benchmark_alignment must be strict or intersection")
     if strategy is None and signal is None and strategies is None:
         raise ValueError("provide a strategy name, strategies or a signal series")
     if signal is not None and (strategy is not None or strategies is not None):
@@ -364,18 +403,26 @@ def evaluate_strategy(
     )
     benchmark = None
     if benchmark_prices is not None:
-        benchmark_result, benchmark_metrics = _matched_benchmark(
-            result, benchmark_prices, config, costs, liquidity
+        (
+            benchmark_result,
+            benchmark_metrics,
+            alignment_report,
+            comparison_metrics,
+        ) = _matched_benchmark(
+            result, benchmark_prices, config, costs, liquidity, benchmark_alignment
         )
         metrics["benchmark_relative_performance"] = (
-            metrics["total_return"] - benchmark_metrics["total_return"]
+            (comparison_metrics or metrics)["total_return"]
+            - benchmark_metrics["total_return"]
         )
         benchmark = {
             "name": benchmark_name or profile.benchmark,
-            "start": result.index[0].isoformat(),
-            "end": result.index[-1].isoformat(),
+            "start": benchmark_result.index[0].isoformat(),
+            "end": benchmark_result.index[-1].isoformat(),
             "metrics": benchmark_metrics,
             "assumption": "matched sessions; same fill and configured cost assumptions",
+            "alignment": alignment_report,
+            "portfolio_comparison_metrics": comparison_metrics,
             "result": benchmark_result,
         }
     else:
@@ -388,6 +435,7 @@ def evaluate_strategy(
         "transaction_cost_classification": "simulated_estimate",
         "cost_schedule_source": schedule.source if schedule else "caller-supplied flat assumptions",
         "cost_schedule_type": schedule.assumption_type if schedule else "simulated_estimate",
+        "benchmark_alignment": benchmark_alignment,
         "currency": config.currency,
         "cash_rate": config.cash_rate,
         "borrow_rate": config.borrow_rate,
@@ -425,6 +473,11 @@ def evaluate_strategy(
               if benchmark is None else []),
         ],
     }
+    if benchmark is not None and benchmark_alignment == "intersection":
+        report["warnings"].append(
+            "Benchmark-relative metrics use common-date intersection observations "
+            "and do not cover the full portfolio period."
+        )
     identity = {
         "report": report,
         "input_fingerprint": input_fingerprint,
@@ -434,8 +487,10 @@ def evaluate_strategy(
     report["evaluation_id"] = hashlib.sha256(
         json.dumps(identity, sort_keys=True, default=str, separators=(",", ":")).encode()
     ).hexdigest()
+    shared_report = normalize_report(report)
     return {
         "report": report,
+        "unified_report": shared_report,
         "result": result,
         "benchmark_result": None if benchmark is None else benchmark["result"],
     }
@@ -693,6 +748,7 @@ def evaluate_portfolio(
     periods_per_year: int = 252,
     benchmark_prices: pd.DataFrame | None = None,
     benchmark_name: str | None = None,
+    benchmark_alignment: str = "strict",
     strategy: str = "target_weight_portfolio",
 ) -> dict:
     """Run a multi-asset portfolio with next-open or next-close execution."""
@@ -711,6 +767,8 @@ def evaluate_portfolio(
         cost_profile = evaluation_profile(costs.market)
         if cost_profile.market != profile.market or costs.currency != profile.currency:
             raise ValueError("cost schedule market/currency does not match portfolio market")
+    if benchmark_alignment not in {"strict", "intersection"}:
+        raise ValueError("benchmark_alignment must be strict or intersection")
     common = set.intersection(*(set(frame.index) for frame in validated_prices.values()))
     if not common:
         raise ValueError("portfolio assets have no common trading dates")
@@ -767,11 +825,19 @@ def evaluate_portfolio(
     if benchmark_prices is not None:
         benchmark_frame = _validate_prices(benchmark_prices, "benchmark")
         missing = index.difference(benchmark_frame.index)
-        if len(missing):
+        if benchmark_alignment == "strict" and len(missing):
             raise ValueError(
                 f"benchmark missing {len(missing)} matched portfolio sessions"
             )
-        benchmark_frame = benchmark_frame.loc[index].copy()
+        matched_index = index.intersection(benchmark_frame.index).sort_values()
+        if len(matched_index) < 2:
+            raise ValueError("benchmark alignment needs at least two common price observations")
+        alignment_report = align_benchmark_returns(
+            returns.dropna(),
+            benchmark_frame["close"].pct_change(fill_method=None).dropna(),
+            mode=benchmark_alignment,
+        ).report
+        benchmark_frame = benchmark_frame.loc[matched_index].copy()
         benchmark_frame["signal"] = 1.0
         resolver, schedule = _cost_resolver(costs, fee_rate)
         base_result = run_backtest(
@@ -792,15 +858,34 @@ def evaluate_portfolio(
             position=base_result["position"], turnover=base_result["trade"],
             transaction_cost=benchmark_cost,
         )
+        comparison_metrics = None
+        if benchmark_alignment == "intersection":
+            matched_daily = daily.loc[matched_index]
+            matched_portfolio_returns = matched_daily["equity"].pct_change(
+                fill_method=None
+            ).dropna()
+            if matched_portfolio_returns.empty:
+                raise ValueError("benchmark intersection has fewer than two scored observations")
+            comparison_metrics = _risk_metrics(
+                matched_portfolio_returns,
+                initial_capital,
+                periods_per_year,
+                risk_free_rate,
+                turnover=matched_daily.get("turnover"),
+                transaction_cost=float(matched_daily["transaction_cost"].sum()),
+            )
+        portfolio_comparison = comparison_metrics or metrics
         metrics["benchmark_relative_performance"] = (
-            metrics["total_return"] - benchmark_metrics["total_return"]
+            portfolio_comparison["total_return"] - benchmark_metrics["total_return"]
         )
         benchmark = {
             "name": benchmark_name or profile.benchmark,
-            "start": index[0].isoformat(),
-            "end": index[-1].isoformat(),
+            "start": matched_index[0].isoformat(),
+            "end": matched_index[-1].isoformat(),
             "metrics": benchmark_metrics,
             "assumption": "matched sessions; same fill and cost assumptions",
+            "alignment": alignment_report,
+            "portfolio_comparison_metrics": comparison_metrics,
         }
     else:
         metrics["benchmark_relative_performance"] = None
@@ -838,6 +923,7 @@ def evaluate_portfolio(
             "execution": "next available open" if fill == "next_open" else "next available close",
             "transaction_cost_classification": "simulated_estimate",
             "cost_schedule_source": schedule.source if schedule else "caller-supplied flat assumptions",
+            "benchmark_alignment": benchmark_alignment,
             "currency": config.currency,
             "cash_rate": cash_rate,
         },
@@ -847,6 +933,11 @@ def evaluate_portfolio(
               if benchmark is None else []),
         ],
     }
+    if benchmark is not None and benchmark_alignment == "intersection":
+        report["warnings"].append(
+            "Benchmark-relative metrics use common-date intersection observations "
+            "and do not cover the full portfolio period."
+        )
     report["evaluation_id"] = hashlib.sha256(json.dumps(
         {
             "report": report,
@@ -855,7 +946,12 @@ def evaluate_portfolio(
         },
         sort_keys=True, default=str, separators=(",", ":"),
     ).encode()).hexdigest()
-    return {"report": report, "daily": daily, "weights": weights}
+    return {
+        "report": report,
+        "unified_report": normalize_report(report),
+        "daily": daily,
+        "weights": weights,
+    }
 
 
 def evaluate_walk_forward(

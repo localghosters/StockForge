@@ -8,6 +8,9 @@ import pandas as pd
 import pytest
 
 from data.costs import CostComponent, MarketCostSchedule
+from data.benchmarks import BenchmarkDataset
+from data.evaluation import BenchmarkDefinition
+from data.universe import ConstituentRecord, PointInTimeUniverse
 from portfolio.engine_v3 import (
     PortfolioEngineConfig,
     PortfolioEngineV3,
@@ -97,6 +100,120 @@ def test_v3_engine_returns_reconciled_portfolio_ledger():
     assert result["parametric_tail_risk"]["method"] == "normal_parametric"
     assert result["rolling_risk"].index.equals(result["daily"].index[1:])
     json.dumps(result["report"], allow_nan=False)
+
+
+def test_v3_engine_validates_point_in_time_membership_and_unifies_report():
+    prices = _asset_prices()
+    targets = _targets(prices)
+    index = targets.index
+    universe = PointInTimeUniverse(
+        "historical fixture",
+        (
+            ConstituentRecord("A", "NYSE", index[0], index[2], "active"),
+            ConstituentRecord("A", "NYSE", index[3], None, "active"),
+            ConstituentRecord("B", "NASDAQ", index[0], index[2], "active"),
+            ConstituentRecord("B", "NASDAQ", index[3], None, "suspended"),
+        ),
+        source="deterministic test records",
+        verification_status="verified",
+        coverage={"start": index[0], "end": index[-1]},
+    )
+    with pytest.raises(ValueError, match="violates point-in-time universe"):
+        PortfolioEngineV3().evaluate(prices, targets, universe=universe)
+
+    valid_targets = targets.copy()
+    valid_targets.loc[index[3]:, "B"] = 0.0
+    valid_result = PortfolioEngineV3().evaluate(
+        prices,
+        valid_targets,
+        universe=universe,
+    )
+    assert valid_result["report"]["universe"]["valid"] is True
+    assert valid_result["unified_report"]["schema_version"] == 1
+    assert valid_result["unified_report"]["source_payload"] == valid_result["report"]
+
+    unverified = PointInTimeUniverse(
+        "unverified",
+        (ConstituentRecord("A", "NYSE", index[0]),),
+        source="incomplete sample",
+    )
+    with pytest.raises(ValueError, match="requires a verified"):
+        PortfolioEngineV3().evaluate(
+            prices,
+            valid_targets,
+            universe=unverified,
+        )
+
+
+def test_v3_universe_validation_is_limited_to_decisions_affecting_evaluation_window():
+    prices = _asset_prices()
+    targets = _targets(prices)
+    index = targets.index
+    targets.loc[index[4]:, "B"] = 0.5
+    targets.loc[index[4]:, "A"] = 0.0
+    universe = PointInTimeUniverse(
+        "windowed history",
+        (
+            ConstituentRecord("A", "NYSE", index[0]),
+            ConstituentRecord("B", "NASDAQ", index[0], index[3], "active"),
+            ConstituentRecord("B", "NASDAQ", index[4], None, "suspended"),
+        ),
+        source="synthetic test history",
+        verification_status="verified",
+    )
+
+    result = PortfolioEngineV3().evaluate(
+        prices,
+        targets,
+        universe=universe,
+        start=index[2],
+        end=index[4],
+    )
+
+    assert result["report"]["universe"]["valid"] is True
+    assert result["report"]["universe"]["checked_decision_dates"] == 3
+
+
+def test_v3_engine_uses_registered_benchmark_returns_with_explicit_alignment():
+    prices = _asset_prices()
+    targets = _targets(prices)
+    index = targets.index
+    definition = BenchmarkDefinition(
+        "test_total_return",
+        "Test total-return series",
+        "United States",
+        "USD",
+        None,
+        "total_return_index",
+        "user-supplied test data",
+    )
+    benchmark = BenchmarkDataset(
+        definition,
+        pd.Series(
+            [100.0, 101.0, 100.0, 102.0, 103.0],
+            index=index[[0, 1, 3, 4, 5]],
+        ),
+        "index_levels",
+        source="deterministic fixture",
+        verification_status="verified",
+    )
+    engine = PortfolioEngineV3()
+    with pytest.raises(ValueError, match="strict benchmark alignment"):
+        engine.evaluate(prices, targets, benchmark_data=benchmark)
+
+    result = engine.evaluate(
+        prices,
+        targets,
+        benchmark_data=benchmark,
+        benchmark_alignment="intersection",
+    )
+    alignment = result["benchmark_report"]["alignment"]
+    assert alignment["alignment_mode"] == "intersection"
+    assert alignment["portfolio_observation_count"] == len(index) - 1
+    assert alignment["matched_date_count"] < alignment["portfolio_observation_count"]
+    assert result["portfolio_risk"]["benchmark_observations"] == alignment["matched_date_count"]
+    assert result["report"]["benchmark_data"]["return_type"] == "total_return_index"
+    assert result["unified_report"]["report_schema"] == "stockforge.research-report"
 
 
 def test_v3_next_open_execution_is_lagged_and_audit_dates_reconcile():

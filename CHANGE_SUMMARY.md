@@ -1,6 +1,106 @@
 # CHANGE_SUMMARY
 
-## V3 portfolio and risk expansion on latest main
+## StockForge V3 Milestone 2 — research infrastructure
+
+## Baseline and architecture assessment
+
+This milestone is on `feature/stockforge-v3-research-infrastructure`, based on
+the latest `origin/main` commit `ca810947de33ac74252a1cf55fd17c9559e6b34d`.
+The prior portfolio/risk expansion (PR #1) was already merged. The baseline
+already had a canonical OHLC portfolio engine, rolling allocators and risk
+analytics, a basic point-in-time universe loader, benchmark definitions,
+chronological experiment utilities, and several report builders. The genuine
+gaps were not another allocator or execution engine: membership provenance and
+eligibility needed stronger contracts; benchmark data/alignment lacked a common
+validated representation; report shapes and migrations varied; and validation
+needed a reusable, scenario-based interface integrated with current portfolio
+execution.
+
+## Implemented systems
+
+- Extended `data.universe` with sourced/verified membership, inclusive
+  lifecycle-aware intervals, coverage and overlap diagnostics, snapshots,
+  asset availability, canonical manifests/fingerprints and decision-date target
+  eligibility. No historical constituents or delisting outcomes are invented.
+- Added `data.benchmarks` for benchmark definitions/datasets, price-return versus
+  total-return convention checks, market/currency compatibility, provenance,
+  fingerprints, registry operations and strict/intersection alignment reports.
+- Added `reporting` schema version 1, strict scientific-Python-to-JSON
+  normalization, shared metadata and report IDs, Markdown rendering, and
+  explicit adapters for supported legacy report families. Full source payloads
+  are retained during migration.
+- Added `research.historical_validation` for declared commission/spread/
+  slippage/impact scenarios, chronological validation folds, one preselected
+  holdout scenario executed once, benchmark/universe validation, optional
+  caller-supplied regime summaries and reproducibility fingerprints.
+- Added SQLite persistence and `python stockforge.py research-data` workflows
+  for universe diagnostics, benchmark validation/alignment, report migration
+  and historical scenarios.
+- Connected benchmark alignment to canonical evaluation, PortfolioEngineV3,
+  portfolio CLI/dashboard and risk analysis. Dashboard JSON research reports
+  now validate and present the shared schema ID/version.
+
+## Measured Git change
+
+Counts are `git diff --numstat` additions minus deletions on this feature branch.
+Only production Python files are in the production total; tests and Markdown
+are reported separately. The documentation count excludes this self-report.
+
+| Production subsystem | Net new Python lines |
+|---|---:|
+| Point-in-time universe and benchmark data | 920 |
+| Shared reporting and migration | 601 |
+| Historical validation and persistence | 626 |
+| CLI, portfolio/backtest, dashboard integrations | 574 |
+| **Production Python total** | **2,721** |
+| Automated tests | **1,254** |
+| Documentation/project Markdown (excluding this file) | **564** |
+
+This is above the 1,500–2,500 line target because the source contracts,
+validation, persistence and explicit integrations are all implemented and
+tested; no filler or duplicate execution system was added.
+
+## Validation and evidence
+
+- Full test suite: **482 passed** after the point-in-time evaluation-window
+  regression fix. Focused portfolio/report and engine/history groups also
+  passed.
+- `compileall`, `git diff --check`, and relative-link checks across 20 Markdown
+  files passed.
+- All automated behavior tests use deterministic fixtures/synthetic data.
+  No historical market performance improvement is claimed and no holdout was
+  used for parameter selection.
+- No benchmark vendor, constituent history or extra runtime dependency was
+  added. One synthetic sizing probe (3 assets, 1,000 observations, four
+  validation runs plus one holdout run) took **1.178 s** and reached **114.6
+  MiB peak RSS** in this environment. This is a single local measurement, not
+  a comparative benchmark or a prediction for larger research workloads.
+
+## Known limitations and remaining V3 work
+
+- The interfaces accept user-supplied data; StockForge does not bundle or
+  independently certify point-in-time constituents, delisting economics or
+  total-return benchmark histories.
+- Target histories are caller supplied in historical validation. The runner
+  verifies chronology and executes the predeclared scenario policy, but cannot
+  prove that the weights themselves were generated without leakage.
+- The final holdout is one interval and one scenario; further inspection or
+  scenario revision contaminates it. This infrastructure is not an optimizer or
+  profitability test.
+- Regime labels and asset-group classifications are caller supplied, and their
+  causal validity is not verified.
+- Some existing dashboard/report families retain legacy result keys; shared
+  schema integration is additive rather than a complete application-wide
+  result-schema replacement.
+- A review found that point-in-time eligibility was checked outside the
+  requested engine evaluation interval. Validation now scopes to source
+  decisions that can affect the requested interval, with a regression test for
+  inactive assets in later, out-of-window target rows.
+- Remaining work: obtain licensed immutable historical data, complete uniform
+  report use in every view, measure larger-dataset performance, and evaluate
+  preregistered strategies on independent untouched market holdouts.
+
+# Prior V3 portfolio and risk expansion on latest main
 
 ### Baseline architecture
 

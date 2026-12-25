@@ -4,6 +4,12 @@ StockForge 3.0 is an engineering and research-capability release. It does not pr
 
 ## Completed in this implementation slice
 
+- Added sourced, provider-neutral point-in-time universe manifests, dated membership snapshots, lifecycle-status handling, structural/missing-history diagnostics and target eligibility validation. No historical constituents are fabricated or bundled.
+- Added benchmark definitions, provider-neutral price-index/return datasets, provenance manifests, fingerprints, compatibility checks and strict-by-default/intersection-only-when-explicit return alignment.
+- Added a schema-v1 shared report envelope with strict serialization, Markdown output, explicit supported legacy adapters and full source-payload preservation.
+- Added historical validation scenarios for commission, spread, slippage and impact; all scenarios run on chronological validation folds, while one named scenario is run exactly once on the final holdout.
+- Integrated those contracts with PortfolioEngineV3, canonical evaluation, portfolio CLI/dashboard, report generation, research-data CLI and SQLite validation-report persistence.
+- Added regression, numerical and integration coverage plus user guides for point-in-time universes, benchmarks, reporting/migration and historical validation.
 - Established a public `PortfolioEngineV3` interface over the canonical aligned-OHLC multi-asset evaluator.
 - Treats target rows as close-dated decisions and explicitly delays next-open execution to the next matched session.
 - Added explicit portfolio configuration for market, fill mode, capital, cash/risk-free rates, periods and tail-risk confidence.
@@ -26,8 +32,8 @@ StockForge 3.0 is an engineering and research-capability release. It does not pr
 2. Add full rolling-portfolio weights and rebalancing policies to the V3 public interface.
 3. Standardize experiment specifications for dataset fingerprint, split, embargo, parameter neighborhood, benchmark and cost assumptions.
 4. Add effective-trial multiplicity reporting and cross-asset/cross-regime holdout comparisons.
-5. Add an explicit point-in-time universe and immutable benchmark data contract.
-6. Finish reconciling dashboard and CLI result schemas and add group-classification source/provenance display.
+5. Connect authoritative, licensed point-in-time constituent and total-return benchmark histories; the new contracts accept and validate inputs but do not ship or independently verify those datasets.
+6. Route remaining dashboard/CLI report families through the shared schema and expose source provenance for user-supplied group classifications.
 7. Add packaging metadata and public API typing only after the flat-layout compatibility path is verified.
 
 ## Strategy research backlog
@@ -40,6 +46,6 @@ StockForge 3.0 is an engineering and research-capability release. It does not pr
 ## Release blockers
 
 - A genuinely untouched, reproducible real-market final holdout.
-- Point-in-time constituent and total-return benchmark data.
+- Authoritative, licensed point-in-time constituent and total-return benchmark data (interfaces and validation exist, data does not ship).
 - Full reconciliation of dashboard, CLI and portfolio result objects.
 - Complete test, CI, migration and documentation review.
