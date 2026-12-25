@@ -4,6 +4,11 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+### Added
+
+- Added `PortfolioEngineV3` and `PortfolioEngineConfig`, a portfolio-level public interface over the canonical aligned OHLC engine.
+- Added historical VaR/CVaR reporting and explicit portfolio ledger reconciliation fields for final equity, cash, exposure, turnover and transaction costs.
+
 ### Fixed
 
 - Next-open backtests and paper-tracking simulations now split idle-cash yield across old and new exposure on rebalance days, rather than applying the new exposure's full cash fraction to the whole session. This reduces the first-session cash-yield bias on entries, exits and weight changes. The legacy close-fill and steady-state partial-exposure behavior is unchanged.
@@ -11,6 +16,15 @@ All notable changes to StockForge are documented here, newest first. The format 
 ### Documentation
 
 - Added a repository audit, implementation change summary and honest research report that clearly separates fixture validation from real-market evidence.
+
+## [3.0.0] - 2026-12-25
+
+### Added
+
+- StockForge 3.0 portfolio-level public API backed by the canonical multi-asset OHLC evaluator.
+- Historical VaR/CVaR diagnostics with explicit confidence, horizon and methodology.
+- Reconciled portfolio-risk reporting for invested/cash/gross/net exposure, concentration, turnover and transaction costs.
+- V3 roadmap and implementation change summary.
 
 ## [2.2.0] - 2026-12-25
 
