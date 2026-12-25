@@ -198,8 +198,12 @@ def reconcile_backtest_accounting(
             f"(maximum error {pnl_error:.3g})"
         )
 
+    has_trades = bool((result["trade"] > tolerance).any())
+    has_reported_costs = bool((result["transaction_cost"] > tolerance).any())
     cost_check = "unavailable"
-    if execution_cost is None:
+    if not has_trades and not has_reported_costs:
+        cost_check = "not_applicable"
+    elif execution_cost is None:
         if fee_rate == 0.0:
             if float(result["transaction_cost"].fillna(-1).sum()) == 0.0:
                 cost_check = "passed"
@@ -316,17 +320,25 @@ def reconcile_backtest_accounting(
             f"(maximum error {buy_hold_error:.3g})"
         )
 
+    checks = {
+        "equity_reconciliation": "passed",
+        "gross_equity_reconciliation": "passed",
+        "return_component_reconciliation": "passed",
+        "buy_hold_timing_reconciliation": "passed",
+        "data_integrity": "passed",
+        "cost_reconciliation": cost_check,
+        "independent_pnl_reconciliation": "passed",
+    }
+    if "failed" in checks.values():
+        status = "failed"
+    elif "unavailable" in checks.values():
+        status = "unavailable"
+    else:
+        status = "verified"
+
     return {
-        "status": "verified",
-        "checks": {
-            "equity_reconciliation": "passed",
-            "gross_equity_reconciliation": "passed",
-            "return_component_reconciliation": "passed",
-            "buy_hold_timing_reconciliation": "passed",
-            "data_integrity": "passed",
-            "cost_reconciliation": cost_check,
-            "independent_pnl_reconciliation": "passed",
-        },
+        "status": status,
+        "checks": checks,
         "maximum_errors": {
             "equity": equity_error,
             "gross_equity": gross_error,

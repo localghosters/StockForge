@@ -9,19 +9,70 @@ def test_collect_backtest_results_keeps_valid_assets_and_excludes_failures():
 
     valid_frame = pd.DataFrame({"equity": [100.0, 101.0]})
     valid_frame.attrs["integrity"] = {"status": "verified"}
-    valid = {"result": valid_frame}
+    valid = {
+        "result": valid_frame,
+        "summary": {"canonical_report": {"integrity": {"status": "verified"}}},
+    }
+    failed_frame = pd.DataFrame({"equity": [100.0, 101.0]})
+    failed_frame.attrs["integrity"] = {
+        "status": "failed",
+        "checks": {"cost_reconciliation": "failed"},
+    }
+    failed = {
+        "result": failed_frame,
+        "summary": {"canonical_report": {"integrity": {
+            "status": "failed",
+            "checks": {"cost_reconciliation": "failed"},
+        }}},
+    }
+    unavailable_frame = pd.DataFrame({"equity": [100.0, 101.0]})
+    unavailable_frame.attrs["integrity"] = {
+        "status": "unavailable",
+        "checks": {"cost_reconciliation": "unavailable"},
+    }
+    unavailable = {
+        "result": unavailable_frame,
+        "summary": {"canonical_report": {"integrity": {
+            "status": "unavailable",
+            "checks": {"cost_reconciliation": "unavailable"},
+        }}},
+    }
 
     def runner(ticker):
         if ticker == "GOOD":
             return valid
         if ticker == "NONE":
             return None
+        if ticker == "FAILED":
+            return failed
+        if ticker == "UNAVAILABLE":
+            return unavailable
         raise ValueError("equity reconciliation failed")
 
-    out, failed = collect_backtest_results(["GOOD", "NONE", "BAD"], runner)
+    out, failed = collect_backtest_results(
+        ["GOOD", "NONE", "FAILED", "UNAVAILABLE", "BAD"], runner
+    )
     assert set(out) == {"GOOD"}
     assert failed["NONE"] == "no data found"
+    assert "integrity verification" in failed["FAILED"]
+    assert "integrity verification" in failed["UNAVAILABLE"]
     assert "equity reconciliation failed" in failed["BAD"]
+
+
+def test_dashboard_collection_rejects_failed_canonical_report():
+    pytest.importorskip("streamlit")
+    import pandas as pd
+    from dashboard import collect_backtest_results
+
+    frame = pd.DataFrame({"equity": [100.0, 101.0]})
+    frame.attrs["integrity"] = {"status": "verified"}
+    result = {
+        "result": frame,
+        "summary": {"canonical_report": {"integrity": {"status": "failed"}}},
+    }
+    out, failed = collect_backtest_results(["BAD"], lambda _ticker: result)
+    assert out == {}
+    assert "integrity verification" in failed["BAD"]
 
 
 def test_dashboard_app_starts_with_streamlit_apptest():

@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtesting.execution import LiquidityConstraints
+from backtesting.execution import ExecutionCostModel, LiquidityConstraints
 from data.costs import CostComponent, MarketCostSchedule
 from data.evaluation import benchmark_definition
 from portfolio.diagnostics import trade_log
@@ -65,6 +65,35 @@ def test_next_open_and_next_close_execute_only_after_the_signal_bar():
     assert close_result["strategy_return"].iloc[1] == pytest.approx(0.0)
     assert close_result["strategy_return"].iloc[2] == pytest.approx(0.10)
     assert close_result["strategy_return"].iloc[4] == pytest.approx(100 / 110 - 1)
+
+
+def test_failed_cost_reconciliation_is_preserved_in_canonical_report(monkeypatch):
+    import backtesting.engine as engine
+
+    original_reconcile = engine.reconcile_backtest_accounting
+
+    def tampered_reconcile(result, **kwargs):
+        first_trade = result.index[result["trade"].gt(0)][0]
+        audit = dict(result.at[first_trade, "execution_audit"])
+        audit["execution_cost"] += 123.0
+        result.at[first_trade, "execution_audit"] = audit
+        return original_reconcile(result, **kwargs)
+
+    monkeypatch.setattr(engine, "reconcile_backtest_accounting", tampered_reconcile)
+    prices = _prices()
+    evaluation = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=pd.Series([1.0] * len(prices), index=prices.index),
+        config=EvaluationConfig("United States", "USD"),
+        costs=ExecutionCostModel(commission_percent=0.01),
+    )
+
+    integrity = evaluation["report"]["integrity"]
+    assert integrity["checks"]["cost_reconciliation"] == "failed"
+    assert integrity["status"] == "failed"
+    assert evaluation["result"].attrs["integrity"]["status"] == "failed"
 
 
 def test_effective_dated_market_fees_and_category_breakdown():

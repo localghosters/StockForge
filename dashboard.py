@@ -108,8 +108,31 @@ def collect_backtest_results(tickers, runner):
             else:
                 frame = result["result"]
                 integrity = frame.attrs.get("integrity")
-                if not isinstance(integrity, dict) or integrity.get("status") != "verified":
-                    failed[ticker] = "backtest failed independent accounting verification"
+                summary = result.get("summary")
+                has_canonical_report = (
+                    isinstance(summary, dict) and "canonical_report" in summary
+                )
+                canonical_report = (
+                    summary.get("canonical_report")
+                    if has_canonical_report else None
+                )
+                report_integrity = (
+                    canonical_report.get("integrity")
+                    if isinstance(canonical_report, dict) else None
+                )
+                if (
+                    not isinstance(integrity, dict)
+                    or integrity.get("status") != "verified"
+                    or (
+                        has_canonical_report
+                        and (
+                            not isinstance(canonical_report, dict)
+                            or not isinstance(report_integrity, dict)
+                            or report_integrity.get("status") != "verified"
+                        )
+                    )
+                ):
+                    failed[ticker] = "backtest failed independent integrity verification"
                 else:
                     out[ticker] = result
         except Exception as exc:
