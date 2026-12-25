@@ -213,7 +213,7 @@ The views below are in the Advanced Dashboard, except Paper tracking.
 
 **Paper tracking:** press **Update tracker** to simulate following your logged signals (weights decided at a close take effect at the next open, every change pays the fee) against equal-weight buy & hold of the same assets: total return, max drawdown, an equity chart with drawdowns, and the current target weights. It warns when there are too few days to judge.
 
-**Portfolio research:** choose a basket, allocation method, trailing lookback, minimum history, rebalance frequency, scored-from date, fee, spread, slippage, cash yield and per-asset weight bounds. The tab shows the resulting allocation and historical risk contributions, correlation matrix, portfolio/equal-weight/buy-and-hold performance, equity and drawdown charts, and rebalance history. It runs only when you press **Run portfolio research**.
+**Portfolio research:** choose a basket, allocation method, trailing lookback, minimum history, rebalance frequency, scored-from date, fee, spread, slippage, cash yield and per-asset weight bounds. Momentum and custom risk budgets are available as allocation methods. Optional explicit group labels and exposure caps constrain target weights. The tab shows historical risk contributions, correlation, benchmark-relative statistics, tail risk, rolling volatility/VaR/expected-shortfall, portfolio/equal-weight/buy-and-hold performance, equity and drawdown, and rebalance history. It runs only when you press **Run portfolio research**.
 
 **Predictive and risk research:** choose a ticker, target, horizon and chronological fold sizes to run Ridge or direction walk-forward research. The tab retains fold-level and aggregate metrics and displays profit-activated stop configuration. Predictions and protective controls are research outputs only and are not applied to live orders.
 
@@ -313,12 +313,23 @@ python stockforge.py portfolio
 python stockforge.py portfolio SPY QQQ EFA TLT GLD --method minimum_variance \
   --lookback 126 --min-observations 60 --rebalance monthly --start 2023-01-01 \
   --fee-rate 0.001 --cash-rate 0.03 --max-weight 0.40 --cash-reserve 0.10 \
+  --asset-group SPY=Equities --asset-group QQQ=Equities \
+  --asset-group EFA=Equities --asset-group TLT=Rates --asset-group GLD=RealAssets \
+  --group-limit Equities=0.60 --group-limit Rates=0.30 \
   --output results/portfolio.csv
+
+python stockforge.py portfolio SPY QQQ IEF --method risk_budget \
+  --risk-budget SPY=0.50 --risk-budget QQQ=0.30 --risk-budget IEF=0.20
 ```
 
 The default asset basket is `LIVE_TICKERS`. Available methods are `equal_weight`,
-`inverse_volatility`, `minimum_variance`, `maximum_sharpe`, and `risk_parity`. The
-allocation functions are reusable:
+`inverse_volatility`, `minimum_variance`, `maximum_sharpe`, `risk_parity`,
+`momentum`, and `risk_budget`. Custom risk shares are normalized and every selected
+asset must be specified. Group limits use explicit repeatable ticker/group and group/weight
+assignments; StockForge does not infer sector or asset-class labels. If maximum
+group exposures do not fill the target budget, the difference remains cash.
+Caps apply to target weights at rebalance; realized exposures can drift between
+rebalances. The allocation functions are reusable:
 
 ```python
 from portfolio.allocation import allocate_weights
@@ -327,6 +338,15 @@ from research.portfolio import prices_to_returns
 
 returns = prices_to_returns({"SPY": spy_prices, "TLT": tlt_prices})
 weights = allocate_weights(returns.iloc[-126:], "inverse_volatility")
+momentum_weights = allocate_weights(
+    returns.iloc[-126:], "momentum",
+    asset_groups={"SPY": "Equities", "TLT": "Rates"},
+    group_limits={"Equities": 0.60},
+)
+risk_budget_weights = allocate_weights(
+    returns.iloc[-126:], "risk_budget",
+    risk_budgets={"SPY": 0.6, "TLT": 0.4},
+)
 result = backtest_portfolio(
     returns, method="minimum_variance", lookback=126, min_observations=60,
     rebalance="monthly", fee_rate=0.001, cash_rate=0.03, start="2023-01-01",
@@ -334,6 +354,8 @@ result = backtest_portfolio(
 result["metrics"]                 # portfolio, equal_weight and buy_hold summaries
 result["weights"]                 # daily portfolio weights, including cash
 result["risk_contributions"]      # latest covariance-based asset contributions
+result["risk"]                    # drawdown duration, tail and benchmark-relative diagnostics
+result["rolling_risk"]             # trailing volatility, historical VaR and expected shortfall
 result["daily"]                   # returns, equity and drawdown for all benchmarks
 ```
 
@@ -357,7 +379,11 @@ aligned to the union of observation dates; a prior close is used as a stale mark
 asset's market has no observation on a date, while gaps longer than 10 calendar days are
 rejected, including stale trailing prices. For direct return inputs, dates missing any asset return are omitted from the
 common scored window. Volatility, drawdown, Sharpe, Sortino, Calmar, correlations and risk
-contributions are historical estimates, not predictions. The maximum-Sharpe estimate uses the trailing arithmetic
+contributions are historical estimates, not predictions. Rolling risk uses only trailing observations.
+Historical VaR uses the empirical inverted-CDF loss quantile and expected shortfall fractionally
+weights the finite-sample boundary. A separate normal-parametric estimate assumes iid normal returns
+and can understate tail risk. Benchmark beta and tracking error require aligned observed benchmark
+returns. The maximum-Sharpe estimate uses the trailing arithmetic
 mean above the flat cash rate and refuses to optimize when no asset has positive estimated
 excess return. No method is an investment recommendation or guarantee.
 
@@ -567,9 +593,13 @@ repository root, or with the repo on your `PYTHONPATH`.
 
 ### Portfolio API
 
-`portfolio.allocation.allocate_weights()` provides the five allocation methods;
+`portfolio.allocation.allocate_weights()` provides the seven allocation methods and explicit
+asset-group caps;
 `portfolio.backtest.backtest_portfolio()` adds the lagged historical simulation and
-benchmarks; `portfolio.risk.analyze_portfolio()` computes historical portfolio analytics.
+benchmarks; `portfolio.risk.analyze_portfolio()` computes historical portfolio analytics,
+including aligned benchmark-relative statistics. `rolling_risk_metrics()` provides trailing
+volatility and empirical VaR/expected shortfall; `parametric_tail_risk()` is a separate iid-normal
+estimate.
 The `research.portfolio.prices_to_returns()` helper converts ticker-keyed adjusted-price
 frames into aligned returns. These APIs do not download data; the CLI and dashboard use
 StockForge's existing Yahoo Finance and SQLite data flow.

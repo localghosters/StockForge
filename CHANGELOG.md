@@ -8,6 +8,11 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 - Added `PortfolioEngineV3` and `PortfolioEngineConfig`, an additive portfolio-level interface over the canonical aligned OHLC engine.
 - Added empirical loss VaR and expected shortfall with an explicit sign convention and estimator, plus reconciled portfolio fields for equity, cash, exposure, turnover and transaction costs.
+- Added trailing momentum allocation with an all-cash result when no asset has positive trailing log-return momentum.
+- Added custom covariance risk-budget allocation alongside equal-risk parity, with normalized per-asset target risk shares exposed through the backtest, CLI and dashboard.
+- Added explicit asset-group exposure caps across score-based and covariance-based allocation methods. Group caps can reduce the investable budget and leave the remainder in cash; the CLI and dashboard accept user-supplied group metadata.
+- Added shared historical and normal-parametric tail estimators, rolling historical volatility/VaR/expected-shortfall series, drawdown durations and aligned benchmark-relative beta, tracking error, information ratio and alpha.
+- Added portfolio dashboard summaries/charts and CLI diagnostics for the new risk estimates, with formulas and assumptions documented in `documentation/PORTFOLIO_ENGINE_V3.md`.
 
 ### Fixed
 
