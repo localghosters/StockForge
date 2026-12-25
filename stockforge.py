@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "2.2.0"
+__version__ = "3.0.0"
 ROOT = Path(__file__).resolve().parent
 
 # command -> (module run as __main__, description)
@@ -33,6 +33,7 @@ MODULES = {
     "robustness": ("research.robustness", "20-year multi-asset study with honest fills, costs and luck tests"),
     "lookback": ("research.lookback_sensitivity", "is the moving-average window a lucky choice?"),
     "walkforward": ("research.walk_forward", "re-choose the window each year from past data only, score it on the next year"),
+    "select": ("research.strategy_selection", "choose a strategy per ticker using walk-forward risk and drawdown checks"),
     "bandstudy": ("research.band_study", "does a rebalance band help the live rule (fewer trades, same results)?"),
     "scorecard": ("research.scorecard", "grade a strategy on a US stock list with six pass or fail checks"),
     "portfolio": ("research.portfolio", "construct and backtest multi-asset portfolios with costs and benchmarks"),
@@ -43,6 +44,7 @@ MODULES = {
     "optimise": ("optimisation.cli", "create, run, compare and export strategy optimisation experiments"),
     "forecast": ("research.forecasting_cli", "generate and comprehensively evaluate transparent multi-horizon forecasts"),
     "intelligence": ("research.intelligence_cli", "regimes, volatility, correlations, stress, monitoring and reports"),
+    "research-data": ("research.infrastructure_cli", "point-in-time universe, benchmark, report-schema and historical-validation tools"),
 }
 HELP = f"""StockForge {__version__}: research-backed trend-following signals, a paper tracker and a dashboard.
 
@@ -60,6 +62,7 @@ research
   lookback     {MODULES['lookback'][1]}
   scorecard    {MODULES['scorecard'][1]}
   walkforward  {MODULES['walkforward'][1]}
+  select       {MODULES['select'][1]}
   bandstudy    {MODULES['bandstudy'][1]}
   portfolio    {MODULES['portfolio'][1]}
   predict      {MODULES['predict'][1]}
@@ -69,6 +72,7 @@ research
   optimise     {MODULES['optimise'][1]}  (subcommands: create, run, status, show, list, compare, export, reproduce)
   forecast     {MODULES['forecast'][1]}  (subcommands: generate, compare, study, history, evaluate)
   intelligence {MODULES['intelligence'][1]}  (subcommands: regimes, volatility, correlation, summary, stress, scenario, risk, rebalance, monitor, report)
+  research-data {MODULES['research-data'][1]}  (subcommands: universe, benchmark, report, historical)
 
 setup
   doctor       check Python, packages, folders and (with --online) data access

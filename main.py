@@ -8,7 +8,7 @@ from database.db import create_tables, save_prices, load_prices
 from backtesting.pipeline import run_pipeline
 from portfolio.metric_formatting import format_metric, format_metric_frame
 from visualisation.plots import plot_overview, plot_detail
-from strategies import trend_filter
+from strategies import trend_breakout
 
 RESULTS_DIR = config.BASE_DIR / "results"
 
@@ -43,13 +43,13 @@ def main():
 
         prices = load_prices(ticker)
         out = run_pipeline(prices, config.EVAL_START, config.INITIAL_CAPITAL,
-                           config.FEE_RATE, config.SHORT_BORROW_RATE, allow_short=False,
-                           strategy_params={"trend_filter": {
-                               "lookbacks": config.LIVE_LOOKBACKS,
-                               "target_vol": config.LIVE_VOL_TARGET or None,
-                               "band": config.LIVE_BAND,
+                           config.FEE_RATE, config.SHORT_BORROW_RATE,
+                           allow_short=config.ALLOW_SHORT,
+                           strategy_params={"trend_breakout": {
+                               "entry_window": 20,
+                               "exit_window": 10,
                            }},
-                           fill="next_open", strategies=[trend_filter], gated=False,
+                           fill="next_open", strategies=[trend_breakout], gated=False,
                            cash_rate=config.CASH_RATE, asset=ticker)
         result, trades, actions = out["result"], out["trades"], out["actions"]
         results[ticker] = result
@@ -105,7 +105,7 @@ def main():
                 continue
             print(f"  {name}: {format_metric(name, value, currency)}")
 
-        if config.SHOW_CHARTS and ticker in config.DETAIL_TICKERS:
+        if config.SHOW_CHARTS:
             plot_detail(result, ticker, actions)
 
         if config.SAVE_FILES:

@@ -85,6 +85,7 @@ python stockforge.py signals      # today's target weights, logged for the track
 python stockforge.py track        # paper portfolio vs buy & hold
 python stockforge.py rebalance --capital 1000000   # amounts and share counts for your capital
 python stockforge.py portfolio SPY QQQ TLT --method risk_parity --start 2023-01-01
+python stockforge.py research-data --help
 python stockforge.py predict SPY --target return --horizon 1 --train 252 --test 63
 python stockforge.py risk --activation 0.05 --method atr --trail 0.03
 python stockforge.py validate SPY --entry-windows 10,20,30 --train-size 252
@@ -96,6 +97,12 @@ python stockforge.py help         # every command
 Arguments after a command are passed through, so `python stockforge.py signals SPY QQQ --vol-target 0`
 and `python stockforge.py robustness --cash-rate 0.03` work. The `python -m ...` forms used elsewhere
 in this guide are equivalent.
+
+The `research-data` command provides provider-neutral input validation and historical research
+workflows. It does not fetch or certify historical constituent or benchmark datasets. Start with
+[point-in-time universes](POINT_IN_TIME_UNIVERSES.md), [benchmark manifests](BENCHMARKS.md),
+[report schema migration](REPORTING_SCHEMA.md) and [historical validation](HISTORICAL_VALIDATION.md).
+For the basic and advanced web experience, see the [dashboard reference](DASHBOARD.md).
 
 ---
 
@@ -213,7 +220,7 @@ The views below are in the Advanced Dashboard, except Paper tracking.
 
 **Paper tracking:** press **Update tracker** to simulate following your logged signals (weights decided at a close take effect at the next open, every change pays the fee) against equal-weight buy & hold of the same assets: total return, max drawdown, an equity chart with drawdowns, and the current target weights. It warns when there are too few days to judge.
 
-**Portfolio research:** choose a basket, allocation method, trailing lookback, minimum history, rebalance frequency, scored-from date, fee, spread, slippage, cash yield and per-asset weight bounds. The tab shows the resulting allocation and historical risk contributions, correlation matrix, portfolio/equal-weight/buy-and-hold performance, equity and drawdown charts, and rebalance history. It runs only when you press **Run portfolio research**.
+**Portfolio research:** choose a basket, allocation method, trailing lookback, minimum history, rebalance frequency, scored-from date, fee, spread, slippage, cash yield and per-asset weight bounds. Momentum and custom risk budgets are available as allocation methods. Optional explicit group labels and exposure caps constrain target weights. The tab shows historical risk contributions, correlation, benchmark-relative statistics, tail risk, rolling volatility/VaR/expected-shortfall, portfolio/equal-weight/buy-and-hold performance, equity and drawdown, and rebalance history. It runs only when you press **Run portfolio research**.
 
 **Predictive and risk research:** choose a ticker, target, horizon and chronological fold sizes to run Ridge or direction walk-forward research. The tab retains fold-level and aggregate metrics and displays profit-activated stop configuration. Predictions and protective controls are research outputs only and are not applied to live orders.
 
@@ -265,6 +272,7 @@ Run these from the repository root.
 | **Band study** | `python stockforge.py bandstudy [TICKERS...] [--cash-rate R]` | Internet | Runs the live rule (50/100/200 vote, 10% vol target) with rebalance bands from 0 to 0.30 at 10 and 30 bps, to see how much trading a band removes and what it costs. |
 | **Strategy scorecard** | `python stockforge.py scorecard [--strategy NAME] [--universe U] [--cash-rate R]` | Internet (first run) | Grades a registered strategy on a stock list with six pass or fail checks. |
 | **Portfolio research** | `python stockforge.py portfolio [TICKERS...] [--method M] [--lookback N] [--rebalance F] [--start DATE]` | Internet (first run) | Rolling allocation backtest with costs, cash, historical risk metrics, equal-weight and buy-and-hold benchmarks. |
+| **Per-ticker strategy selection** | `python stockforge.py select [TICKERS...] [--train-years N] [--rolling]` | Internet | Selects independently for each ticker each year, ranking strategies by prior Sharpe only when prior max drawdown is no worse than buy-and-hold. Reports stitched out-of-sample results beside every fixed strategy and buy-and-hold. |
 | **Walk-forward test** | `python -m research.walk_forward [TICKERS...] [--cash-rate R] [--train-years N] [--rolling]` | Internet | Re-chooses the moving-average window every year using only earlier data, then scores it on the following year, next to fixed windows and buy & hold. |
 | **Lookback sensitivity** | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Internet | Sweeps the moving-average window of the "close above the N-day average" filter (50 to 300 days) to see whether 200 is a lucky choice. |
 | Compare variants | `python -m research.compare_variants` | Database (run `main.py` first) | Original strategy variants (trend / reversion, with and without regime filter) against buy & hold. |
@@ -296,6 +304,13 @@ periods (2006–2014 and 2015–now). Nothing is tuned. It prints five tables:
 diversified portfolio improves risk-adjusted return or drawdown.
 **Bad signs:** it only works with one fill assumption, in one period, or on one or two tickers.
 
+The per-ticker selection report uses an expanding (or optional rolling) training history, chooses
+one registered strategy per ticker annually, and scores the next year out of sample. The drawdown
+guardrail compares each candidate's training-period drawdown with that ticker's buy-and-hold
+drawdown; buy-and-hold is always an eligible fallback. The guardrail is not a promise about future
+risk, and trying many strategies still creates multiple-testing risk. This report compares existing
+rules; it does not claim that adding indicators improves them.
+
 For the full evaluation protocol see [METHODOLOGY.md](METHODOLOGY.md).
 
 ### Portfolio construction and risk
@@ -305,12 +320,26 @@ python stockforge.py portfolio
 python stockforge.py portfolio SPY QQQ EFA TLT GLD --method minimum_variance \
   --lookback 126 --min-observations 60 --rebalance monthly --start 2023-01-01 \
   --fee-rate 0.001 --cash-rate 0.03 --max-weight 0.40 --cash-reserve 0.10 \
+  --asset-group SPY=Equities --asset-group QQQ=Equities \
+  --asset-group EFA=Equities --asset-group TLT=Rates --asset-group GLD=RealAssets \
+  --group-limit Equities=0.60 --group-limit Rates=0.30 \
   --output results/portfolio.csv
+
+python stockforge.py portfolio SPY QQQ IEF --method risk_budget \
+  --risk-budget SPY=0.50 --risk-budget QQQ=0.30 --risk-budget IEF=0.20 \
+  --benchmark-alignment strict
 ```
 
 The default asset basket is `LIVE_TICKERS`. Available methods are `equal_weight`,
-`inverse_volatility`, `minimum_variance`, `maximum_sharpe`, and `risk_parity`. The
-allocation functions are reusable:
+`inverse_volatility`, `minimum_variance`, `maximum_sharpe`, `risk_parity`,
+`momentum`, and `risk_budget`. Custom risk shares are normalized and every selected
+asset must be specified. Group limits use explicit repeatable ticker/group and group/weight
+assignments; StockForge does not infer sector or asset-class labels. If maximum
+group exposures do not fill the target budget, the difference remains cash.
+Caps apply to target weights at rebalance; realized exposures can drift between
+rebalances. `--benchmark-alignment strict` is the default and rejects missing
+benchmark dates. `--benchmark-alignment intersection` compares only common
+return dates and reports coverage and exclusions. The allocation functions are reusable:
 
 ```python
 from portfolio.allocation import allocate_weights
@@ -319,6 +348,15 @@ from research.portfolio import prices_to_returns
 
 returns = prices_to_returns({"SPY": spy_prices, "TLT": tlt_prices})
 weights = allocate_weights(returns.iloc[-126:], "inverse_volatility")
+momentum_weights = allocate_weights(
+    returns.iloc[-126:], "momentum",
+    asset_groups={"SPY": "Equities", "TLT": "Rates"},
+    group_limits={"Equities": 0.60},
+)
+risk_budget_weights = allocate_weights(
+    returns.iloc[-126:], "risk_budget",
+    risk_budgets={"SPY": 0.6, "TLT": 0.4},
+)
 result = backtest_portfolio(
     returns, method="minimum_variance", lookback=126, min_observations=60,
     rebalance="monthly", fee_rate=0.001, cash_rate=0.03, start="2023-01-01",
@@ -326,6 +364,8 @@ result = backtest_portfolio(
 result["metrics"]                 # portfolio, equal_weight and buy_hold summaries
 result["weights"]                 # daily portfolio weights, including cash
 result["risk_contributions"]      # latest covariance-based asset contributions
+result["risk"]                    # drawdown duration, tail and benchmark-relative diagnostics
+result["rolling_risk"]             # trailing volatility, historical VaR and expected shortfall
 result["daily"]                   # returns, equity and drawdown for all benchmarks
 ```
 
@@ -349,7 +389,11 @@ aligned to the union of observation dates; a prior close is used as a stale mark
 asset's market has no observation on a date, while gaps longer than 10 calendar days are
 rejected, including stale trailing prices. For direct return inputs, dates missing any asset return are omitted from the
 common scored window. Volatility, drawdown, Sharpe, Sortino, Calmar, correlations and risk
-contributions are historical estimates, not predictions. The maximum-Sharpe estimate uses the trailing arithmetic
+contributions are historical estimates, not predictions. Rolling risk uses only trailing observations.
+Historical VaR uses the empirical inverted-CDF loss quantile and expected shortfall fractionally
+weights the finite-sample boundary. A separate normal-parametric estimate assumes iid normal returns
+and can understate tail risk. Benchmark beta and tracking error require aligned observed benchmark
+returns. The maximum-Sharpe estimate uses the trailing arithmetic
 mean above the flat cash rate and refuses to optimize when no asset has positive estimated
 excess return. No method is an investment recommendation or guarantee.
 
@@ -559,9 +603,13 @@ repository root, or with the repo on your `PYTHONPATH`.
 
 ### Portfolio API
 
-`portfolio.allocation.allocate_weights()` provides the five allocation methods;
+`portfolio.allocation.allocate_weights()` provides the seven allocation methods and explicit
+asset-group caps;
 `portfolio.backtest.backtest_portfolio()` adds the lagged historical simulation and
-benchmarks; `portfolio.risk.analyze_portfolio()` computes historical portfolio analytics.
+benchmarks; `portfolio.risk.analyze_portfolio()` computes historical portfolio analytics,
+including aligned benchmark-relative statistics. `rolling_risk_metrics()` provides trailing
+volatility and empirical VaR/expected shortfall; `parametric_tail_risk()` is a separate iid-normal
+estimate.
 The `research.portfolio.prices_to_returns()` helper converts ticker-keyed adjusted-price
 frames into aligned returns. These APIs do not download data; the CLI and dashboard use
 StockForge's existing Yahoo Finance and SQLite data flow.
@@ -650,6 +698,31 @@ res = run_backtest(
     liquidity=LiquidityConstraints(max_participation=0.1),
 )
 ```
+
+### Point-in-time data, report migration and historical validation
+
+The CLI has a separate workflow for explicit user-supplied research data:
+
+```bash
+python stockforge.py research-data universe \
+  --csv membership.csv --name "Example universe" \
+  --source "licensed archive" --verification-status verified \
+  --coverage-start 2010-01-01 --coverage-end 2024-01-01 --asof 2016-05-02
+
+python stockforge.py research-data benchmark --manifest benchmark.manifest.json \
+  --market "United States" --currency USD --require-verified
+
+python stockforge.py research-data report migrate legacy_report.json \
+  --output migrated_report.json
+```
+
+`research-data historical --config study.json` runs predeclared transaction-cost
+and slippage scenarios across chronological validation folds, then runs the
+named holdout scenario once. The command accepts price/target CSVs and optional
+benchmark and universe manifests; it makes no provider calls. See the dedicated
+[historical validation guide](HISTORICAL_VALIDATION.md) for the configuration
+shape and holdout restrictions. No supplied dataset is independently certified
+by StockForge.
 
 Nonzero `fee_rate` combined with `execution_cost` raises `ValueError` to avoid ambiguous
 legacy-fee behavior. Execution audit records report requested and filled quantities,

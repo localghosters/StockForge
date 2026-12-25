@@ -9,6 +9,9 @@ def test_dashboard_app_starts_with_streamlit_apptest():
     app = AppTest.from_file(Path(__file__).parents[1] / "dashboard.py")
     app.run(timeout=30)
     assert not app.exception
+    assert any(widget.label == "Allocation method" for widget in app.selectbox)
+    assert any(widget.label == "Asset groups (optional)" for widget in app.text_input)
+    assert any(widget.label == "Maximum group weights (optional)" for widget in app.text_input)
 
 
 def test_dashboard_profit_stop_simulation_runs(monkeypatch):

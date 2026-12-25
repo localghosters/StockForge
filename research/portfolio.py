@@ -1,6 +1,7 @@
 """CLI and data helpers for multi-asset portfolio research."""
 
 import argparse
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -11,8 +12,15 @@ from data.fetch import download_prices
 from database.db import create_tables, load_prices, save_prices
 from backtesting.execution import ExecutionCostModel
 from portfolio.backtest import backtest_portfolio
-from portfolio.risk import analyze_portfolio, drawdown_series
+from portfolio.risk import (
+    analyze_portfolio,
+    drawdown_series,
+    historical_tail_risk,
+    parametric_tail_risk,
+    rolling_risk_metrics,
+)
 from data.evaluation import evaluation_profile
+from data.benchmarks import align_benchmark_returns
 from portfolio.metric_formatting import format_metric, format_metric_frame
 from data.markets import infer_market
 from research.canonical_evaluation import evaluate_portfolio
@@ -31,7 +39,35 @@ METHODS = (
     "minimum_variance",
     "maximum_sharpe",
     "risk_parity",
+    "momentum",
+    "risk_budget",
 )
+
+
+def parse_mapping_assignments(
+    assignments: str | Sequence[str] | None,
+    *,
+    name: str,
+    value_parser: Callable[[str], object] | None = None,
+) -> dict[str, object]:
+    """Parse comma-separated or repeated ``KEY=VALUE`` configuration entries."""
+    if assignments is None:
+        return {}
+    entries = assignments.split(",") if isinstance(assignments, str) else assignments
+    result = {}
+    for entry in entries:
+        if not isinstance(entry, str) or "=" not in entry:
+            raise ValueError(f"{name} entries must use KEY=VALUE syntax")
+        key, value = (part.strip() for part in entry.split("=", 1))
+        if not key or not value:
+            raise ValueError(f"{name} entries must have non-empty keys and values")
+        if key in result:
+            raise ValueError(f"{name} contains duplicate key {key!r}")
+        try:
+            result[key] = value_parser(value) if value_parser else value
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{name} value for {key!r} is invalid: {value!r}") from exc
+    return result
 
 
 def prices_to_returns(prices):
@@ -119,8 +155,15 @@ def evaluate_portfolio_prices(
     benchmark_prices=None,
     liquidity=None,
     initial_capital=100000.0,
+    asset_groups=None,
+    group_limits=None,
+    risk_budgets=None,
+    benchmark_alignment="strict",
 ):
     """Use trailing allocation rules for decisions and the canonical next-open engine for P&L."""
+    benchmark_alignment = str(benchmark_alignment).strip().lower()
+    if benchmark_alignment not in {"strict", "intersection"}:
+        raise ValueError("benchmark_alignment must be strict or intersection")
     assets = list(prices)
     if not assets:
         raise ValueError("at least one asset is required")
@@ -143,6 +186,9 @@ def evaluate_portfolio_prices(
         cash_reserve=cash_reserve,
         start=start,
         risk_controls=risk_controls,
+        asset_groups=asset_groups,
+        group_limits=group_limits,
+        risk_budgets=risk_budgets,
     )
     equal_decision = (
         decision if method == "equal_weight" and not risk_controls else backtest_portfolio(
@@ -157,6 +203,8 @@ def evaluate_portfolio_prices(
             max_weight=max_weight,
             cash_reserve=cash_reserve,
             start=start,
+            asset_groups=asset_groups,
+            group_limits=group_limits,
         )
     )
     index = decision["daily"].index
@@ -181,6 +229,7 @@ def evaluate_portfolio_prices(
         liquidity=liquidity,
         initial_capital=initial_capital,
         benchmark_prices=benchmark_prices,
+        benchmark_alignment=benchmark_alignment,
         strategy=method,
     )
     equal = evaluate_portfolio(
@@ -258,6 +307,51 @@ def evaluate_portfolio_prices(
         risk_free_rate=cash_rate,
         periods_per_year=profile.periods_per_year,
     )
+    if isinstance(benchmark_prices, pd.DataFrame) and "close" in benchmark_prices:
+        benchmark_return_series = (
+            pd.to_numeric(benchmark_prices["close"], errors="coerce")
+            .astype(float)
+            .pct_change(fill_method=None)
+            .dropna()
+        )
+        portfolio_return_series = selected_daily["portfolio_return"].iloc[1:].dropna()
+        aligned_returns = align_benchmark_returns(
+            portfolio_return_series,
+            benchmark_return_series,
+            mode=benchmark_alignment,
+        )
+        benchmark_risk = analyze_portfolio(
+            aligned_returns.portfolio_returns,
+            risk_free_rate=cash_rate,
+            periods_per_year=profile.periods_per_year,
+            benchmark_returns=aligned_returns.benchmark_returns,
+        )
+        for key in (
+            "benchmark_observations",
+            "benchmark_beta",
+            "annualized_tracking_error",
+            "information_ratio",
+            "annualized_alpha",
+            "benchmark_total_return",
+        ):
+            risk[key] = benchmark_risk[key]
+        risk["benchmark_alignment"] = dict(aligned_returns.report)
+    portfolio_returns = selected_daily["portfolio_return"]
+    risk["historical_tail_risk"] = historical_tail_risk(portfolio_returns, 0.95)
+    risk["parametric_tail_risk"] = (
+        parametric_tail_risk(portfolio_returns, 0.95)
+        if len(portfolio_returns.dropna()) >= 2
+        else {
+            "method": "normal_parametric",
+            "available": False,
+            "reason": "at least two scored observations are required",
+        }
+    )
+    rolling_risk = rolling_risk_metrics(
+        portfolio_returns,
+        window=63,
+        periods_per_year=profile.periods_per_year,
+    )
     rebalances = selected_daily.loc[
         selected_daily["turnover"] > 1e-12
     ].join(selected["weights"])
@@ -277,6 +371,7 @@ def evaluate_portfolio_prices(
         "rebalances": rebalances,
         "metrics": metrics,
         "risk": risk,
+        "rolling_risk": rolling_risk,
         "correlation": latest_history.corr(),
         "risk_contributions": risk["risk_contributions"],
         "warnings": list(dict.fromkeys(warnings)),
@@ -288,6 +383,7 @@ def evaluate_portfolio_prices(
             "market": profile.market,
             "currency": profile.currency,
             "benchmark": profile.benchmark,
+            "benchmark_alignment": benchmark_alignment,
             "cost_source": report["assumptions"]["cost_schedule_source"],
         },
         "buy_hold_rebalances": buy_hold_rebalances,
@@ -318,6 +414,10 @@ def run_portfolio_research(
     costs=None,
     liquidity=None,
     initial_capital=100000.0,
+    asset_groups=None,
+    group_limits=None,
+    risk_budgets=None,
+    benchmark_alignment="strict",
 ):
     """Download/cache prices and run the canonical next-open portfolio engine."""
     tickers = list(dict.fromkeys(str(ticker).strip().upper() for ticker in tickers if str(ticker).strip()))
@@ -358,6 +458,10 @@ def run_portfolio_research(
         benchmark_prices=benchmark_prices,
         liquidity=liquidity,
         initial_capital=initial_capital,
+        asset_groups=asset_groups,
+        group_limits=group_limits,
+        risk_budgets=risk_budgets,
+        benchmark_alignment=benchmark_alignment,
     )
     if benchmark_warning:
         result["warnings"].append(benchmark_warning)
@@ -410,6 +514,24 @@ def _print_result(result):
     print(f"Latest turnover: {format_metric('turnover', result['rebalances']['turnover'].iloc[-1])}")
     print("\nHistorical risk contributions (latest weights and trailing sample covariance)")
     print(result["risk_contributions"].round(4).to_string())
+    for estimator in ("historical_tail_risk", "parametric_tail_risk"):
+        estimate = result["risk"][estimator]
+        if estimate.get("available", True):
+            print(
+                f"{estimate['method']} 95% one-observation loss risk: "
+                f"VaR {estimate['var']:.2%}, expected shortfall {estimate['cvar']:.2%}"
+            )
+        else:
+            print(f"{estimate['method']} risk unavailable: {estimate['reason']}")
+    for metric in (
+        "benchmark_beta",
+        "annualized_tracking_error",
+        "information_ratio",
+        "annualized_alpha",
+    ):
+        if metric in result["risk"]:
+            value = result["risk"][metric]
+            print(f"{metric.replace('_', ' ').title()}: {value if value is not None else 'unavailable'}")
     if not result["risk_events"].empty:
         print(f"\nRisk-control events: {len(result['risk_events'])}")
         print(result["risk_events"].tail(20).to_string(index=False))
@@ -437,10 +559,34 @@ def main(argv=None):
                         help="starting portfolio equity")
     parser.add_argument("--cash-rate", type=float, default=config.CASH_RATE,
                         help="annual yield on residual cash")
+    parser.add_argument(
+        "--benchmark-alignment",
+        choices=("strict", "intersection"),
+        default="strict",
+        help="require benchmark coverage for every portfolio date or explicitly compare common dates only",
+    )
     parser.add_argument("--min-weight", type=float, default=0.0)
     parser.add_argument("--max-weight", type=float, default=1.0)
     parser.add_argument("--cash-reserve", type=float, default=0.0,
                         help="minimum fraction held as cash; weight caps can leave more")
+    parser.add_argument(
+        "--asset-group",
+        action="append",
+        metavar="TICKER=GROUP",
+        help="explicit asset classification; repeat once for each selected ticker",
+    )
+    parser.add_argument(
+        "--group-limit",
+        action="append",
+        metavar="GROUP=WEIGHT",
+        help="maximum group exposure; repeat for each capped group",
+    )
+    parser.add_argument(
+        "--risk-budget",
+        action="append",
+        metavar="TICKER=SHARE",
+        help="custom target risk share; repeat for every asset when --method risk_budget",
+    )
     parser.add_argument("--max-position-weight", type=float,
                         help="optional risk-control cap for any active asset position")
     parser.add_argument("--max-exposure", type=float,
@@ -473,6 +619,16 @@ def main(argv=None):
     parser.add_argument("--output", help="optional CSV path for the daily equity and benchmark series")
     args = parser.parse_args(argv)
     tickers = args.tickers or config.LIVE_TICKERS
+    try:
+        asset_groups = parse_mapping_assignments(args.asset_group, name="asset groups")
+        group_limits = parse_mapping_assignments(
+            args.group_limit, name="group limits", value_parser=float
+        )
+        risk_budgets = parse_mapping_assignments(
+            args.risk_budget, name="risk budgets", value_parser=float
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     risk_controls = {}
     if args.max_position_weight is not None or args.max_exposure is not None:
         risk_controls["position_limits"] = PositionLimits(
@@ -530,6 +686,10 @@ def main(argv=None):
             start=args.start,
             cash_reserve=args.cash_reserve,
             risk_controls=risk_controls,
+            asset_groups=asset_groups or None,
+            group_limits=group_limits or None,
+            risk_budgets=risk_budgets or None,
+            benchmark_alignment=args.benchmark_alignment,
         )
     except (ValueError, OSError) as exc:
         print(f"Portfolio research failed: {exc}")

@@ -305,6 +305,9 @@ def backtest_portfolio(
     periods_per_year=252,
     cash_reserve=0.0,
     risk_controls=None,
+    asset_groups=None,
+    group_limits=None,
+    risk_budgets=None,
 ):
     """Run a trailing-window allocation backtest with explicit one-period lag.
 
@@ -396,6 +399,9 @@ def backtest_portfolio(
             risk_free_rate=risk_free_rate,
             min_observations=min_observations,
             cash_reserve=cash_reserve,
+            asset_groups=asset_groups,
+            group_limits=group_limits,
+            risk_budgets=risk_budgets,
         )
 
     def equal_target(date):
@@ -404,6 +410,8 @@ def backtest_portfolio(
             history, "equal_weight", min_weight, max_weight,
             min_observations=min_observations,
             cash_reserve=cash_reserve,
+            asset_groups=asset_groups,
+            group_limits=group_limits,
         )
 
     selected = _simulate(
@@ -417,6 +425,8 @@ def backtest_portfolio(
         initial_history, "equal_weight", min_weight, max_weight,
         min_observations=min_observations,
         cash_reserve=cash_reserve,
+        asset_groups=asset_groups,
+        group_limits=group_limits,
     )
     buy_hold = _simulate(
         scored,
@@ -499,6 +509,9 @@ def backtest_portfolio(
             "min_weight": min_weight,
             "max_weight": max_weight,
             "cash_reserve": cash_reserve,
+            "asset_groups": asset_groups,
+            "group_limits": group_limits,
+            "risk_budgets": risk_budgets,
         },
         "buy_hold_rebalances": buy_hold["rebalances"],
         "risk_events": selected["risk_events"],

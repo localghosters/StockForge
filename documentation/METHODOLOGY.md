@@ -17,6 +17,12 @@ be, the protocol to follow before trusting a result, and a log of what has been 
 | **Portfolio lookahead** | Portfolio targets are estimated from return rows strictly before the row where they are applied. Price series use the union of observed dates and carry a prior close on non-observation dates; price gaps longer than 10 calendar days are rejected. |
 | **Portfolio trading costs** | Rebalances trade against drifted holdings and charge the configured fee on the sum of absolute risky-weight changes. Equal weight is rebalanced at the selected frequency; buy & hold is initialized equal-weighted and then allowed to drift. |
 
+For next-open fills, the session-level cash yield now averages the old and new
+uninvested-weight fractions because the old exposure remains in place overnight and the
+new exposure takes effect at the open. This is an accounting approximation for a daily
+bar and does not invent intraday cash timing. Close-fill and steady-state partial-exposure
+cash accounting remain unchanged.
+
 ## Evaluation protocol
 
 Follow this order before believing a result:
@@ -32,6 +38,18 @@ Follow this order before believing a result:
 9. **Paper trade** (see [PAPER_TRADING.md](PAPER_TRADING.md)) before risking real money.
 
 ## Portfolio construction and risk
+
+The portfolio research CLI and dashboard require strict benchmark coverage by
+default for benchmark-relative results. `--benchmark-alignment intersection`
+is an explicit alternative that reports matched-date coverage and excluded
+observations; it must not be interpreted as a full-period comparison. See
+[benchmark contracts](BENCHMARKS.md) and [historical scenario validation](HISTORICAL_VALIDATION.md).
+
+Point-in-time membership is only as reliable as its supplied source. The
+universe API validates intervals and checks decision-date membership but does
+not infer constituents from present-day symbols or manufacture delisting
+returns. Review [the point-in-time universe contract](POINT_IN_TIME_UNIVERSES.md)
+before making historical-universe claims.
 
 `portfolio.allocation.allocate_weights()` supports equal weight, inverse volatility,
 minimum variance, maximum Sharpe and equal-risk-contribution (risk parity). All are

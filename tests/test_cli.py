@@ -19,6 +19,7 @@ def test_version_and_help():
     for argv in ([], ["help"], ["--help"]):
         code, out = _run(argv)
         assert code == 0 and "signals" in out and "track" in out and "dashboard" in out
+        assert "select" in out
 
 
 def test_unknown_command_is_an_error_with_help():
@@ -32,7 +33,7 @@ def test_doctor_reports_the_environment_and_returns_an_exit_code():
 
 
 def test_commands_pass_their_arguments_through_and_return_their_exit_code():
-    for cmd in ("signals", "track"):
+    for cmd in ("signals", "track", "select"):
         code, out = _run([cmd, "--help"])
         assert code == 0 and "usage" in out.lower()
     # a command that fails cleanly returns non-zero instead of raising

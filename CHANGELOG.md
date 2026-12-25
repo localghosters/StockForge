@@ -4,9 +4,48 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## [Unreleased]
 
+### Added
+
+- Added provider-neutral point-in-time universe records with inclusive membership intervals, explicit lifecycle statuses, sourced coverage, verification metadata, asset diagnostics, date-specific snapshots and deterministic fingerprints.
+- Added benchmark datasets and registry with price/total-return distinctions, manifest round-trips, provenance and compatibility checks, plus strict and explicit intersection date alignment with coverage diagnostics.
+- Added a shared schema-v1 report envelope, strict JSON normalization, Markdown rendering and loss-preserving migrations for supported canonical, portfolio, forecast, validation, experiment and research report families.
+- Added reusable historical cost/slippage scenario validation using chronological folds and exactly one predeclared scenario on the final holdout, with optional universe/benchmark checks, versioned report persistence and `research-data` CLI commands.
+- Integrated explicit benchmark-alignment policy in portfolio CLI/dashboard workflows and schema validation in dashboard report downloads.
+- Added `PortfolioEngineV3` and `PortfolioEngineConfig`, an additive portfolio-level interface over the canonical aligned OHLC engine.
+- Added empirical loss VaR and expected shortfall with an explicit sign convention and estimator, plus reconciled portfolio fields for equity, cash, exposure, turnover and transaction costs.
+- Added trailing momentum allocation with an all-cash result when no asset has positive trailing log-return momentum.
+- Added custom covariance risk-budget allocation alongside equal-risk parity, with normalized per-asset target risk shares exposed through the backtest, CLI and dashboard.
+- Added explicit asset-group exposure caps across score-based and covariance-based allocation methods. Group caps can reduce the investable budget and leave the remainder in cash; the CLI and dashboard accept user-supplied group metadata.
+- Added shared historical and normal-parametric tail estimators, rolling historical volatility/VaR/expected-shortfall series, drawdown durations and aligned benchmark-relative beta, tracking error, information ratio and alpha.
+- Added portfolio dashboard summaries/charts and CLI diagnostics for the new risk estimates, with formulas and assumptions documented in `documentation/PORTFOLIO_ENGINE_V3.md`.
+
 ### Fixed
 
+- Made the V3 package exports lazy to avoid a `backtesting.engine` import cycle.
+- Portfolio risk summaries now exclude the initial zero-return seed bar and gracefully mark risk attribution unavailable for short/all-cash histories.
+- V3 report fingerprints now include V3 configuration and risk diagnostics.
+- V3 treats target weights as close-dated decisions and shifts them one matched session before next-open fills, making signal timing explicit and causal.
+- Point-in-time universe eligibility is now checked only for decisions that can affect the requested evaluation window, not unrelated target rows outside it.
+- Removed SciPy's precision-loss warning in the model-degradation check for one constant sample by calculating the Welch statistic directly for that defined case.
 - Data validation no longer replaces an unavailable open with the same day's close or deletes historical price rows based on a later reversion. Invalid opens are reported and dropped; suspected reverted spikes are reported and retained to avoid look-ahead in fills and price history.
+
+### Fixed
+
+- Next-open backtests and paper-tracking simulations now split idle-cash yield across old and new exposure on rebalance days, rather than applying the new exposure's full cash fraction to the whole session. This reduces the first-session cash-yield bias on entries, exits and weight changes. The legacy close-fill and steady-state partial-exposure behavior is unchanged.
+
+### Documentation
+
+- Added point-in-time universe, benchmark, report-schema migration and historical-validation guides; updated CLI/dashboard usage, README, V3 roadmap and changelog.
+- Added a repository audit, implementation change summary and honest research report that clearly separates fixture validation from real-market evidence.
+
+## [3.0.0] - 2026-12-25
+
+### Added
+
+- StockForge 3.0 portfolio-level public API backed by the canonical multi-asset OHLC evaluator.
+- Historical VaR/CVaR diagnostics with explicit confidence, horizon and methodology.
+- Reconciled portfolio-risk reporting for invested/cash/gross/net exposure, concentration, turnover and transaction costs.
+- V3 roadmap and implementation change summary.
 
 ## [2.2.0] - 2026-12-25
 

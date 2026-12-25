@@ -44,7 +44,11 @@ from live.signals_today import (
     log_signals,
 )
 from live.track import run_tracker
-from research.portfolio import METHODS, evaluate_portfolio_prices
+from research.portfolio import (
+    METHODS,
+    evaluate_portfolio_prices,
+    parse_mapping_assignments,
+)
 from data.evaluation import evaluation_profile
 from data.markets import infer_market
 from research.predictive import (
@@ -423,7 +427,10 @@ with tab_portfolio:
                             placeholder="IEF, EEM", container=p1)
     method_label = field(
         "Allocation method", "portfolio_method", st.selectbox,
-        ["Equal weight", "Inverse volatility", "Minimum variance", "Maximum Sharpe", "Risk parity"],
+        [
+            "Equal weight", "Inverse volatility", "Minimum variance",
+            "Maximum Sharpe", "Risk parity", "Risk budget", "Momentum",
+        ],
         container=p2,
     )
     method_for_label = {
@@ -432,10 +439,28 @@ with tab_portfolio:
         "Minimum variance": "minimum_variance",
         "Maximum Sharpe": "maximum_sharpe",
         "Risk parity": "risk_parity",
+        "Risk budget": "risk_budget",
+        "Momentum": "momentum",
     }
+    portfolio_risk_budget_text = ""
+    if method_label == "Risk budget":
+        portfolio_risk_budget_text = field(
+            "Target risk shares",
+            "portfolio_risk_budgets",
+            st.text_input,
+            placeholder="SPY=0.60, IEF=0.40",
+            container=p2,
+        )
     portfolio_frequency = field(
         "Rebalance frequency", "portfolio_frequency", st.selectbox,
         ["monthly", "weekly", "daily", "quarterly", "yearly"], container=p3,
+    )
+    portfolio_benchmark_alignment = field(
+        "Benchmark date alignment",
+        "portfolio_benchmark_alignment",
+        st.selectbox,
+        ["strict", "intersection"],
+        container=p3,
     )
     q1, q2, q3, q4 = st.columns(4)
     portfolio_lookback = field("Lookback (observations)", "portfolio_lookback", st.number_input,
@@ -457,6 +482,21 @@ with tab_portfolio:
                                  0.0, 1.0, 1.0, step=0.05, format="%.2f", container=q7)
     portfolio_cash_reserve = field("Minimum cash reserve", "portfolio_cash_reserve", st.number_input,
                                    0.0, 1.0, 0.0, step=0.05, format="%.2f", container=q8)
+    group_col1, group_col2 = st.columns(2)
+    portfolio_asset_groups = field(
+        "Asset groups (optional)",
+        "portfolio_asset_groups",
+        st.text_input,
+        placeholder="SPY=Equities, IEF=Rates",
+        container=group_col1,
+    )
+    portfolio_group_limits = field(
+        "Maximum group weights (optional)",
+        "portfolio_group_limits",
+        st.text_input,
+        placeholder="Equities=0.60, Rates=0.50",
+        container=group_col2,
+    )
     q9, q10 = st.columns(2)
     portfolio_spread = field("Portfolio spread (basis points)", "portfolio_spread",
                              st.number_input, 0.0, 500.0, 0.0, step=1.0, container=q9)
@@ -553,6 +593,19 @@ with tab_portfolio:
                     benchmark_prices = load_ticker(
                         profile.benchmark, config.START_DATE, config.END_DATE
                     )
+                    asset_groups = parse_mapping_assignments(
+                        portfolio_asset_groups, name="asset groups"
+                    )
+                    group_limits = parse_mapping_assignments(
+                        portfolio_group_limits,
+                        name="group limits",
+                        value_parser=float,
+                    )
+                    risk_budgets = parse_mapping_assignments(
+                        portfolio_risk_budget_text,
+                        name="risk budgets",
+                        value_parser=float,
+                    )
                     result = evaluate_portfolio_prices(
                         price_frames,
                         method=method_for_label[method_label],
@@ -573,6 +626,10 @@ with tab_portfolio:
                         start=portfolio_start.isoformat(),
                         risk_controls=portfolio_risk_controls,
                         benchmark_prices=benchmark_prices,
+                        benchmark_alignment=portfolio_benchmark_alignment,
+                        asset_groups=asset_groups or None,
+                        group_limits=group_limits or None,
+                        risk_budgets=risk_budgets or None,
                     )
                     st.session_state["portfolio_research"] = result
             except ValueError as exc:
@@ -595,6 +652,35 @@ with tab_portfolio:
         ]
         heading("Portfolio vs benchmarks", "portfolio_comparison", level="bold")
         st.dataframe(psummary[comparison_columns].round(4), use_container_width=True)
+        relative_risk = {
+            key: pr["risk"].get(key)
+            for key in (
+                "benchmark_beta",
+                "annualized_tracking_error",
+                "information_ratio",
+                "annualized_alpha",
+                "max_drawdown_duration",
+                "current_drawdown_duration",
+            )
+            if key in pr["risk"]
+        }
+        historical_tail = pr["risk"]["historical_tail_risk"]
+        relative_risk.update({
+            "historical_95_var": historical_tail["var"],
+            "historical_95_expected_shortfall": historical_tail["cvar"],
+        })
+        parametric_tail = pr["risk"]["parametric_tail_risk"]
+        if parametric_tail.get("available", True):
+            relative_risk.update({
+                "normal_95_var": parametric_tail["var"],
+                "normal_95_expected_shortfall": parametric_tail["cvar"],
+            })
+        if relative_risk:
+            heading("Benchmark-relative and drawdown risk", "portfolio_relative_risk", level="bold")
+            st.dataframe(
+                pd.DataFrame([relative_risk], index=["Selected portfolio"]).round(4),
+                use_container_width=True,
+            )
 
         left, right = st.columns(2)
         latest_weights = pr["weights"].iloc[-1].sort_values(ascending=False)
@@ -637,6 +723,46 @@ with tab_portfolio:
         pfig.update_yaxes(tickformat=".0%", row=2, col=1)
         heading("Equity and drawdown", "portfolio_equity", level="bold")
         st.plotly_chart(pfig, use_container_width=True)
+        rolling_risk = pr["rolling_risk"].dropna(how="all")
+        if not rolling_risk.empty:
+            rfig = make_subplots(
+                rows=2,
+                cols=1,
+                shared_xaxes=True,
+                subplot_titles=(
+                    "Trailing annualized volatility",
+                    "One-observation historical loss VaR / expected shortfall",
+                ),
+                vertical_spacing=0.10,
+            )
+            rfig.add_trace(
+                go.Scatter(
+                    x=rolling_risk.index,
+                    y=rolling_risk["annualized_volatility"],
+                    name="Annualized volatility",
+                ),
+                row=1,
+                col=1,
+            )
+            for column, label in (
+                ("historical_var", "Historical VaR"),
+                ("historical_cvar", "Historical expected shortfall"),
+            ):
+                rfig.add_trace(
+                    go.Scatter(x=rolling_risk.index, y=rolling_risk[column], name=label),
+                    row=2,
+                    col=1,
+                )
+            rfig.update_yaxes(tickformat=".1%", row=1, col=1)
+            rfig.update_yaxes(tickformat=".1%", row=2, col=1)
+            rfig.update_layout(height=520, hovermode="x unified", margin=dict(t=40))
+            heading("Rolling historical risk estimates", "portfolio_rolling_risk", level="bold")
+            st.plotly_chart(rfig, use_container_width=True)
+            note(
+                "Rolling estimates use only trailing observations. Historical VaR and expected shortfall "
+                "are one-session loss estimates, not forecasts or guarantees.",
+                "portfolio_rolling_risk_note",
+            )
         heading("Rebalancing history", "portfolio_rebalances", level="bold")
         st.dataframe(pr["rebalances"].round(4), use_container_width=True)
         note(

@@ -31,7 +31,7 @@ VOL_CAP = 0.80
 
 SAVE_FILES = False
 
-ALLOW_SHORT = False
+ALLOW_SHORT = True
 SHORT_BORROW_RATE = 0.02
 
 # Annual yield earned on the uninvested part of the portfolio (cash).
@@ -39,7 +39,6 @@ SHORT_BORROW_RATE = 0.02
 CASH_RATE = 0.0
 
 SHOW_CHARTS = True
-DETAIL_TICKERS = ["SPY"]
 
 # --- live portfolio (python stockforge.py signals / track, and the dashboard's live tabs) ---
 # The trend-filter basket the research supports: diversified asset classes, long-only.

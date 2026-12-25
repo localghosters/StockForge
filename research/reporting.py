@@ -10,6 +10,10 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 import pandas as pd
 
+from reporting.models import ReportModel, validate_report
+from reporting.migrations import normalize_report
+from reporting.serialization import export_report
+
 DEFAULT_LIMITATIONS = [
     "Historical simulations and validation metrics do not guarantee future performance.",
     "Forecasts are uncertain estimates, not facts or investment advice.",
@@ -87,22 +91,32 @@ def generate_research_report(
         "limitations": limitation_list,
         "disclaimer": "Research output only. Not financial advice. Historical results do not guarantee future returns.",
     }
-    return report
+    return ReportModel(
+        report_type=report["report_type"],
+        generated_at=report["generated_at"],
+        metadata={"asset": asset},
+        sections=report["sections"],
+        warnings=report["data_quality_warnings"],
+        limitations=report["limitations"],
+        extensions={
+            "asset": asset,
+            "data_quality_warnings": report["data_quality_warnings"],
+            "disclaimer": report["disclaimer"],
+        },
+    ).to_dict()
 
 
 def export_research_report(report: Mapping[str, Any], path: str | Path, fmt: str | None = None) -> Path:
     if not isinstance(report, Mapping):
         raise ValueError("report must be a mapping")
+    normalized = normalize_report(report)
     output = Path(path)
-    output.parent.mkdir(parents=True, exist_ok=True)
     selected = (fmt or output.suffix.lstrip(".") or "json").lower()
-    if selected in {"json"}:
-        output.write_text(json.dumps(_safe(report), indent=2, sort_keys=True, default=str) + "\n")
-    elif selected in {"md", "markdown"}:
-        output.write_text(render_markdown_report(report))
-    else:
-        raise ValueError("format must be json or markdown")
-    return output.resolve()
+    if selected in {"md", "markdown"}:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(render_markdown_report(normalized), encoding="utf-8")
+        return output.resolve()
+    return export_report(normalized, output, format=selected)
 
 
 def _markdown_value(value: Any, indent: int = 0) -> list[str]:
@@ -134,6 +148,10 @@ def _markdown_value(value: Any, indent: int = 0) -> list[str]:
 def render_markdown_report(report: Mapping[str, Any]) -> str:
     if not isinstance(report, Mapping):
         raise ValueError("report must be a mapping")
+    if report.get("report_schema") is not None:
+        validate_report(report)
+    else:
+        report = normalize_report(report)
     lines = [
         f"# {report.get('report_type', 'StockForge Research Report')}",
         "",

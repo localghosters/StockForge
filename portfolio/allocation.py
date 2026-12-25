@@ -36,6 +36,142 @@ def _bounds(columns, min_weight, max_weight, cash_reserve):
     return lower, upper, budget
 
 
+def _group_constraints(columns, asset_groups, group_limits, lower, upper, budget):
+    if asset_groups is None and group_limits is None:
+        return None, None, budget
+    if not isinstance(asset_groups, Mapping) or not isinstance(group_limits, Mapping):
+        raise AllocationError("asset_groups and group_limits must both be mappings")
+    unknown_assets = set(asset_groups).difference(columns)
+    if unknown_assets:
+        raise AllocationError(
+            f"asset_groups contains unknown assets: {', '.join(sorted(map(str, unknown_assets)))}"
+        )
+    missing_assets = set(columns).difference(asset_groups)
+    if missing_assets:
+        raise AllocationError(
+            f"asset_groups missing assets: {', '.join(sorted(map(str, missing_assets)))}"
+        )
+    labels = []
+    for asset in columns:
+        label = asset_groups[asset]
+        if not isinstance(label, str) or not label.strip():
+            raise AllocationError(f"asset group for {asset!r} must be a non-empty string")
+        labels.append(label.strip())
+
+    normalized_limits = {}
+    for group, value in group_limits.items():
+        if not isinstance(group, str) or not group.strip():
+            raise AllocationError("group_limits must contain non-empty string group names")
+        key = group.strip()
+        if key in normalized_limits:
+            raise AllocationError(f"duplicate normalized group limit: {key!r}")
+        normalized_limits[key] = value
+    groups = sorted(normalized_limits)
+    if not groups or any(not group for group in groups):
+        raise AllocationError("group_limits must contain non-empty group names")
+    unknown_groups = set(groups).difference(labels)
+    if unknown_groups:
+        raise AllocationError(
+            f"group_limits contains unknown groups: {', '.join(sorted(unknown_groups))}"
+        )
+    try:
+        if any(isinstance(value, (bool, np.bool_)) for value in normalized_limits.values()):
+            raise AllocationError("group exposure limits must be numeric, not boolean")
+        caps = np.asarray([float(normalized_limits[group]) for group in groups], dtype=float)
+    except AllocationError:
+        raise
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise AllocationError("group exposure limits must be numeric") from exc
+    if not np.isfinite(caps).all() or (caps < 0).any() or (caps > 1).any():
+        raise AllocationError("group exposure limits must be finite and between zero and one")
+    matrix = np.asarray([[label == group for label in labels] for group in groups], dtype=float)
+    minimum_exposure = matrix @ lower
+    if (minimum_exposure > caps + 1e-10).any():
+        raise AllocationError("minimum position weights exceed a group exposure limit")
+
+    capacity = math.fsum(
+        min(float(upper[np.asarray(labels) == group].sum()), float(cap))
+        for group, cap in zip(groups, caps)
+    )
+    limited = set(groups)
+    capacity += math.fsum(
+        float(upper[i]) for i, label in enumerate(labels) if label not in limited
+    )
+    if capacity < float(lower.sum()) - 1e-10:
+        raise AllocationError("group exposure limits cannot satisfy minimum position weights")
+    return matrix, caps, min(budget, capacity)
+
+
+def _constraints(budget, group_matrix=None, group_caps=None):
+    result = [
+        {
+            "type": "eq",
+            "fun": lambda weights: float(weights.sum() - budget),
+            "jac": lambda weights: np.ones_like(weights),
+        }
+    ]
+    if group_matrix is not None:
+        result.append({
+            "type": "ineq",
+            "fun": lambda weights: group_caps - group_matrix @ weights,
+            "jac": lambda weights: -group_matrix,
+        })
+    return result
+
+
+def _project_allocation(values, lower, upper, budget, group_matrix, group_caps):
+    """Project a desired allocation onto the bounded, group-constrained simplex."""
+    initial = _bounded_simplex(np.maximum(values, 0.0), lower, upper, budget)
+    result = minimize(
+        lambda weights: float(np.sum((weights - initial) ** 2)),
+        initial,
+        jac=lambda weights: 2 * (weights - initial),
+        method="SLSQP",
+        bounds=list(zip(lower, upper)),
+        constraints=_constraints(budget, group_matrix, group_caps),
+        options={"maxiter": 1000, "ftol": 1e-12},
+    )
+    if not result.success:
+        raise AllocationError(f"group-constrained allocation failed: {result.message}")
+    weights = np.asarray(result.x, dtype=float)
+    if (
+        not np.isfinite(weights).all()
+        or (weights < lower - 1e-8).any()
+        or (weights > upper + 1e-8).any()
+        or abs(float(weights.sum()) - budget) > 1e-8
+        or (group_matrix @ weights > group_caps + 1e-8).any()
+    ):
+        raise AllocationError("group-constrained optimizer returned infeasible weights")
+    return weights
+
+
+def _normalized_risk_budgets(columns, risk_budgets):
+    if not isinstance(risk_budgets, Mapping):
+        raise AllocationError("risk_budgets must map every asset to a nonnegative budget")
+    missing = set(columns).difference(risk_budgets)
+    unknown = set(risk_budgets).difference(columns)
+    if missing or unknown:
+        details = []
+        if missing:
+            details.append(f"missing assets: {', '.join(sorted(map(str, missing)))}")
+        if unknown:
+            details.append(f"unknown assets: {', '.join(sorted(map(str, unknown)))}")
+        raise AllocationError("risk_budgets " + "; ".join(details))
+    values = []
+    for asset in columns:
+        value = risk_budgets[asset]
+        if isinstance(value, (bool, np.bool_)):
+            raise AllocationError(f"risk budget for {asset!r} must be numeric, not boolean")
+        try:
+            values.append(float(value))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise AllocationError(f"risk budget for {asset!r} must be numeric") from exc
+    budgets = np.asarray(values, dtype=float)
+    if not np.isfinite(budgets).all() or (budgets < 0).any() or budgets.sum() <= 0:
+        raise AllocationError("risk budgets must be finite, nonnegative, and sum to a positive value")
+    return budgets / budgets.sum()
+
+
 def _bounded_simplex(values, lower, upper, budget):
     """Project nonnegative proportions onto a bounded simplex by water filling."""
     values = np.asarray(values, dtype=float)
@@ -119,6 +255,9 @@ def allocate_weights(
     min_observations=20,
     covariance_ridge=1e-8,
     cash_reserve=0.0,
+    asset_groups=None,
+    group_limits=None,
+    risk_budgets=None,
 ):
     """Estimate long-only target weights from a trailing history of asset returns.
 
@@ -137,35 +276,75 @@ def allocate_weights(
     history = _prepared_returns(returns, min_observations)
     columns = list(history.columns)
     lower, upper, budget = _bounds(columns, min_weight, max_weight, cash_reserve)
+    group_matrix, group_caps, budget = _group_constraints(
+        columns, asset_groups, group_limits, lower, upper, budget
+    )
     method = str(method).strip().lower().replace("-", "_").replace(" ", "_")
 
     known_methods = {
         "equal", "equal_weight", "equal_weighted", "inverse_volatility", "inverse_vol", "inv_vol",
         "minimum_variance", "min_variance", "minvar", "maximum_sharpe", "max_sharpe",
-        "risk_parity", "equal_risk",
+        "risk_parity", "equal_risk", "momentum", "cross_sectional_momentum",
+        "relative_momentum", "risk_budget", "risk_budgeting",
     }
     if method not in known_methods:
         raise AllocationError(
             "unknown allocation method; choose equal_weight, inverse_volatility, "
-            "minimum_variance, maximum_sharpe, or risk_parity"
+            "minimum_variance, maximum_sharpe, risk_parity, risk_budget, or momentum"
         )
+    if method in {"risk_budget", "risk_budgeting"}:
+        target_risk_budgets = _normalized_risk_budgets(columns, risk_budgets)
+    else:
+        if risk_budgets is not None:
+            raise AllocationError("risk_budgets can only be used with the risk_budget method")
+        target_risk_budgets = None
     if budget <= 1e-12:
         return pd.Series(0.0, index=columns, name="weight")
 
     if method in {"equal", "equal_weight", "equal_weighted"}:
         raw = np.ones(len(columns))
-        weights = _bounded_simplex(raw, lower, upper, budget)
+        weights = (
+            _project_allocation(raw, lower, upper, budget, group_matrix, group_caps)
+            if group_matrix is not None else _bounded_simplex(raw, lower, upper, budget)
+        )
     elif method in {"inverse_volatility", "inverse_vol", "inv_vol"}:
         volatility = history.std(ddof=1).to_numpy(dtype=float)
         if (volatility <= 1e-12).any():
             raise AllocationError("inverse-volatility allocation is undefined for zero-volatility assets")
         raw = 1.0 / volatility
-        weights = _bounded_simplex(raw, lower, upper, budget)
+        weights = (
+            _project_allocation(raw, lower, upper, budget, group_matrix, group_caps)
+            if group_matrix is not None else _bounded_simplex(raw, lower, upper, budget)
+        )
+    elif method in {"momentum", "cross_sectional_momentum", "relative_momentum"}:
+        log_returns = np.log1p(history.to_numpy(dtype=float))
+        momentum = np.zeros(len(columns), dtype=float)
+        for i in range(len(columns)):
+            observations = log_returns[:, i]
+            if np.isfinite(observations).all():
+                average_log_return = float(observations.mean())
+                if average_log_return > 0:
+                    momentum[i] = math.expm1(average_log_return)
+        if not np.any(momentum > 0) and np.any(lower > 0):
+            raise AllocationError(
+                "momentum has no positive trailing signal but minimum weights require investment"
+            )
+        if not np.any(momentum > 0):
+            weights = np.zeros(len(columns), dtype=float)
+        else:
+            weights = (
+                _project_allocation(
+                    momentum, lower, upper, budget, group_matrix, group_caps
+                )
+                if group_matrix is not None else _bounded_simplex(momentum, lower, upper, budget)
+            )
     elif method in {"minimum_variance", "min_variance", "minvar"}:
         if (history.std(ddof=1) <= 1e-12).any():
             raise AllocationError("minimum-variance optimization cannot distinguish a zero-volatility asset from cash")
         covariance = _regularized_covariance(history, covariance_ridge)
-        weights = _optimize_quadratic(covariance, lower, upper, budget)
+        weights = _optimize_quadratic(
+            covariance, lower, upper, budget, group_matrix, group_caps
+        )
     elif method in {"maximum_sharpe", "max_sharpe"}:
         volatility = history.std(ddof=1).to_numpy(dtype=float)
         mean_excess = history.mean().to_numpy(dtype=float) - float(risk_free_rate) / 252
@@ -180,12 +359,22 @@ def allocate_weights(
                 "maximum-Sharpe allocation requires at least one asset with positive "
                 "estimated return above the configured cash rate"
             )
-        weights = _optimize_sharpe(covariance, mean_excess, lower, upper, budget)
-    elif method in {"risk_parity", "equal_risk"}:
+        weights = _optimize_sharpe(
+            covariance, mean_excess, lower, upper, budget, group_matrix, group_caps
+        )
+    elif method in {"risk_parity", "equal_risk", "risk_budget", "risk_budgeting"}:
         if (history.std(ddof=1) <= 1e-12).any():
             raise AllocationError("risk parity is undefined for zero-volatility assets")
         covariance = _regularized_covariance(history, covariance_ridge)
-        weights = _optimize_risk_parity(covariance, lower, upper, budget)
+        weights = _optimize_risk_parity(
+            covariance,
+            lower,
+            upper,
+            budget,
+            group_matrix,
+            group_caps,
+            target_risk_budgets,
+        )
     weights = np.asarray(weights, dtype=float)
     if not np.isfinite(weights).all():
         raise AllocationError("optimizer returned non-finite weights")
@@ -193,32 +382,47 @@ def allocate_weights(
         raise AllocationError("optimizer returned weights outside configured bounds")
     if (weights < 0).any() or weights.sum() > 1 + 1e-8:
         raise AllocationError("optimizer returned invalid long-only weights")
+    if group_matrix is not None and (group_matrix @ weights > group_caps + 1e-8).any():
+        raise AllocationError("optimizer returned weights above a group exposure limit")
     return pd.Series(weights, index=columns, name="weight")
 
 
-def _optimize_quadratic(covariance, lower, upper, budget):
-    initial = _bounded_simplex(np.ones(len(lower)), lower, upper, budget)
+def _optimize_quadratic(covariance, lower, upper, budget, group_matrix=None, group_caps=None):
+    initial = (
+        _project_allocation(
+            np.ones(len(lower)), lower, upper, budget, group_matrix, group_caps
+        )
+        if group_matrix is not None
+        else _bounded_simplex(np.ones(len(lower)), lower, upper, budget)
+    )
     result = minimize(
         lambda w: float(w @ covariance @ w),
         initial,
         jac=lambda w: 2 * covariance @ w,
         method="SLSQP",
         bounds=list(zip(lower, upper)),
-        constraints={"type": "eq", "fun": lambda w: float(w.sum() - budget),
-                     "jac": lambda w: np.ones_like(w)},
+        constraints=_constraints(budget, group_matrix, group_caps),
         options={"maxiter": 1000, "ftol": 1e-12},
     )
     if not result.success:
         raise AllocationError(f"minimum-variance optimization failed: {result.message}")
-    return _bounded_simplex(np.maximum(result.x, 0.0), lower, upper, budget)
+    weights = np.maximum(result.x, 0.0)
+    return _bounded_simplex(weights, lower, upper, budget) if group_matrix is None else weights
 
 
-def _optimize_sharpe(covariance, mean_excess, lower, upper, budget):
+def _optimize_sharpe(
+    covariance, mean_excess, lower, upper, budget, group_matrix=None, group_caps=None
+):
+    def project(values):
+        return (
+            _project_allocation(values, lower, upper, budget, group_matrix, group_caps)
+            if group_matrix is not None else _bounded_simplex(values, lower, upper, budget)
+        )
+
     starts = [
-        _bounded_simplex(np.maximum(mean_excess, 0), lower, upper, budget),
-        _bounded_simplex(np.ones(len(lower)), lower, upper, budget),
-        _bounded_simplex(1.0 / np.sqrt(np.maximum(np.diag(covariance), 1e-24)),
-                         lower, upper, budget),
+        project(np.maximum(mean_excess, 0)),
+        project(np.ones(len(lower))),
+        project(1.0 / np.sqrt(np.maximum(np.diag(covariance), 1e-24))),
     ]
 
     def objective(weights):
@@ -239,8 +443,7 @@ def _optimize_sharpe(covariance, mean_excess, lower, upper, budget):
             jac=gradient,
             method="SLSQP",
             bounds=list(zip(lower, upper)),
-            constraints={"type": "eq", "fun": lambda w: float(w.sum() - budget),
-                         "jac": lambda w: np.ones_like(w)},
+            constraints=_constraints(budget, group_matrix, group_caps),
             options={"maxiter": 1000, "ftol": 1e-12},
         )
         for initial in starts
@@ -250,23 +453,41 @@ def _optimize_sharpe(covariance, mean_excess, lower, upper, budget):
         reasons = "; ".join(str(result.message) for result in results)
         raise AllocationError(f"maximum-Sharpe optimization failed: {reasons}")
     best = min(successful, key=lambda result: objective(result.x))
-    return _bounded_simplex(np.maximum(best.x, 0.0), lower, upper, budget)
+    weights = np.maximum(best.x, 0.0)
+    return _bounded_simplex(weights, lower, upper, budget) if group_matrix is None else weights
 
 
-def _optimize_risk_parity(covariance, lower, upper, budget):
+def _optimize_risk_parity(
+    covariance,
+    lower,
+    upper,
+    budget,
+    group_matrix=None,
+    group_caps=None,
+    target_risk_budgets=None,
+):
     volatility = np.sqrt(np.maximum(np.diag(covariance), 1e-24))
+    if group_matrix is not None:
+        project = lambda values: _project_allocation(
+            values, lower, upper, budget, group_matrix, group_caps
+        )
+    else:
+        project = lambda values: _bounded_simplex(values, lower, upper, budget)
     starts = [
-        _bounded_simplex(1.0 / volatility, lower, upper, budget),
-        _bounded_simplex(np.ones(len(lower)), lower, upper, budget),
+        project(1.0 / volatility),
+        project(np.ones(len(lower))),
     ]
-    n_assets = len(lower)
+    risk_budgets = (
+        np.full(len(lower), 1.0 / len(lower))
+        if target_risk_budgets is None else target_risk_budgets
+    )
 
     def objective(weights):
         variance = float(weights @ covariance @ weights)
         if variance <= 1e-24:
             return 1e12
         contributions = weights * (covariance @ weights) / variance
-        return float(np.sum((contributions - 1.0 / n_assets) ** 2))
+        return float(np.sum((contributions - risk_budgets) ** 2))
 
     results = [
         minimize(
@@ -274,8 +495,7 @@ def _optimize_risk_parity(covariance, lower, upper, budget):
             initial,
             method="SLSQP",
             bounds=list(zip(lower, upper)),
-            constraints={"type": "eq", "fun": lambda w: float(w.sum() - budget),
-                         "jac": lambda w: np.ones_like(w)},
+            constraints=_constraints(budget, group_matrix, group_caps),
             options={"maxiter": 1000, "ftol": 1e-12},
         )
         for initial in starts
@@ -285,7 +505,9 @@ def _optimize_risk_parity(covariance, lower, upper, budget):
         reasons = "; ".join(str(result.message) for result in results)
         raise AllocationError(f"risk-parity optimization failed: {reasons}")
     best = min(successful, key=lambda result: objective(result.x))
-    weights = _bounded_simplex(np.maximum(best.x, 0.0), lower, upper, budget)
+    weights = np.maximum(best.x, 0.0)
+    if group_matrix is None:
+        weights = _bounded_simplex(weights, lower, upper, budget)
     contributions = weights * (covariance @ weights)
     if (contributions < -1e-10).any() or contributions.sum() <= 1e-20:
         raise AllocationError(

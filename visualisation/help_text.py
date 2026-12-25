@@ -623,15 +623,23 @@ HELP = {
     ),
     "portfolio_method": Help(
         "Allocation method",
-        "The rule used to assign asset weights from trailing return observations.",
+        "The rule used to assign asset weights or covariance risk shares from trailing return observations.",
         "Compare methods on a scored period chosen before reviewing results.",
-        "Minimum variance, maximum Sharpe and risk parity use constrained numerical optimization; no method is a recommendation.",
+        "Minimum variance, maximum Sharpe, risk parity and custom risk budgets use constrained numerical optimization; no method is a recommendation.",
     ),
     "portfolio_frequency": Help(
         "Rebalance frequency",
         "How often the simulator trades back to newly estimated target weights.",
         "More frequent rebalancing can keep allocations near target but increases turnover and fees.",
         "Weights drift with asset returns between scheduled rebalances.",
+    ),
+    "portfolio_benchmark_alignment": Help(
+        "Benchmark date alignment",
+        "How portfolio returns are matched with benchmark observations for benchmark-relative metrics.",
+        "Strict mode is the default and rejects a benchmark that misses any portfolio return date. "
+        "Intersection mode is an explicit opt-in that compares only dates observed in both series.",
+        "Intersection results include excluded-date and coverage diagnostics and do not represent the "
+        "full portfolio period when coverage is incomplete.",
     ),
     "portfolio_lookback": Help(
         "Lookback observations",
@@ -693,6 +701,24 @@ HELP = {
         "Reserve cash even when the asset weight caps would otherwise allow full investment.",
         "If the combined asset maximums are lower than the remaining investment budget, cash will be higher than this reserve.",
     ),
+    "portfolio_asset_groups": Help(
+        "Asset groups",
+        "Optional explicit ticker=group assignments used to define portfolio-level exposure limits.",
+        "Supply a classification for every selected asset when using any group limit.",
+        "StockForge does not infer sector or asset-class membership; labels and their historical validity are your responsibility.",
+    ),
+    "portfolio_group_limits": Help(
+        "Maximum group weights",
+        "Optional group=weight caps applied to target allocations for each constrained group.",
+        "Caps can leave additional portfolio weight in cash; other groups remain uncapped.",
+        "Limits apply at allocation decisions. Market movements can change realized exposures between rebalances.",
+    ),
+    "portfolio_risk_budgets": Help(
+        "Target risk shares",
+        "Optional nonnegative ticker=share inputs for the risk-budget allocation method.",
+        "Shares are normalized to sum to one; optimizer and position constraints may prevent exact contributions.",
+        "A risk budget describes estimated covariance risk, not a return target or guarantee.",
+    ),
     "run_portfolio": Help(
         "Run portfolio research",
         "Loads adjusted prices, converts them to close-to-close returns and runs the selected portfolio and benchmarks.",
@@ -723,11 +749,29 @@ HELP = {
         "Use it to inspect historical co-movement, not to assume correlations will persist.",
         "Correlation can rise during market stress.",
     ),
+    "portfolio_relative_risk": Help(
+        "Benchmark-relative and drawdown risk",
+        "Shows aligned benchmark beta, tracking error, information ratio, alpha, tail estimates and underwater durations when available.",
+        "Metrics use historical returns and the current benchmark alignment.",
+        "The normal-parametric tail estimate assumes iid normal returns; beta and alpha are unavailable when benchmark variance is zero.",
+    ),
     "portfolio_equity": Help(
         "Equity and drawdown",
         "Portfolio equity curves start at 1; the lower panel shows each curve's historical drawdown.",
         "Compare the selected method with both benchmarks over the same scored dates.",
         "Past equity paths do not predict future results.",
+    ),
+    "portfolio_rolling_risk": Help(
+        "Rolling historical risk estimates",
+        "Plots trailing annualized volatility and one-observation empirical loss VaR and expected shortfall.",
+        "Each estimate uses only observations through that date; empty warm-up windows are omitted.",
+        "Historical tail estimates are descriptive and are not forecasts.",
+    ),
+    "portfolio_rolling_risk_note": Help(
+        "Rolling risk note",
+        "Clarifies the trailing observation window and one-session loss horizon of the chart.",
+        "Compare how estimates changed across the scored dates.",
+        "Past risk regimes do not determine future losses.",
     ),
     "portfolio_rebalances": Help(
         "Rebalancing history",
