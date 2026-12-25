@@ -12,6 +12,13 @@ StockForge 3.0 is an engineering and research-capability release. It does not pr
 - Added final-equity, cash, gross/net exposure, turnover and transaction-cost reconciliation.
 - Added focused synthetic tests for next-open portfolio execution, target validation and tail-risk reporting.
 - Preserved existing strategy parameters and the 2.2.0 portfolio implementation.
+- Added trailing cross-sectional momentum allocation. It uses only the supplied lookback, gives no score to non-positive trailing log returns, and remains in cash when no positive signal exists.
+- Added custom risk-budget allocation alongside equal-risk parity. Target shares are normalized and optimized as covariance risk contributions subject to the same asset and group constraints.
+- Added explicit asset-to-group classifications and maximum group exposure constraints to all allocation methods. Constraints apply to rebalance targets; market drift may temporarily change realized exposures between trades.
+- Integrated group limits and momentum into the rolling portfolio API, CLI and portfolio dashboard. Classifications remain user supplied; StockForge does not infer sector or asset-class membership.
+- Added one shared historical loss VaR / expected-shortfall implementation, a separately labeled normal-parametric estimate, trailing volatility/tail-risk series, drawdown durations, and aligned benchmark beta, tracking error, information ratio and arithmetic alpha.
+- Added dashboard risk summaries and trailing-risk charts, plus CLI output for tail and benchmark-relative estimates.
+- Added deterministic unit and integration coverage for allocator feasibility, causal momentum selection, grouped budgets, risk formulas, benchmark alignment, CLI usage and dashboard startup.
 
 ## Next implementation priorities
 
@@ -20,7 +27,7 @@ StockForge 3.0 is an engineering and research-capability release. It does not pr
 3. Standardize experiment specifications for dataset fingerprint, split, embargo, parameter neighborhood, benchmark and cost assumptions.
 4. Add effective-trial multiplicity reporting and cross-asset/cross-regime holdout comparisons.
 5. Add an explicit point-in-time universe and immutable benchmark data contract.
-6. Expand dashboard allocation, exposure, drawdown, turnover and tail-risk views without removing advanced functionality.
+6. Finish reconciling dashboard and CLI result schemas and add group-classification source/provenance display.
 7. Add packaging metadata and public API typing only after the flat-layout compatibility path is verified.
 
 ## Strategy research backlog

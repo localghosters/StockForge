@@ -12,7 +12,12 @@ import numpy as np
 import pandas as pd
 
 from data.dataset import fingerprint_dataset
-from portfolio.risk import analyze_portfolio
+from portfolio.risk import (
+    analyze_portfolio,
+    historical_tail_risk,
+    parametric_tail_risk,
+    rolling_risk_metrics,
+)
 from research.canonical_evaluation import evaluate_portfolio
 
 
@@ -59,59 +64,6 @@ class PortfolioEngineConfig:
             raise ValueError("periods_per_year must be a positive integer")
         if not 0.5 < numeric["var_confidence"] < 1:
             raise ValueError("var_confidence must be between 0.5 and 1")
-
-
-def historical_tail_risk(returns: pd.Series, confidence: float = 0.95) -> dict:
-    """Return historical loss VaR and expected shortfall at a confidence level.
-
-    VaR is the empirical inverted-CDF quantile of one-period losses (-returns).
-    CVaR/expected shortfall averages exactly the worst ``1 - confidence``
-    probability mass, fractionally weighting the boundary observation when
-    the finite sample does not contain an integer number of tail observations.
-    Positive values denote losses; negative values denote gains.
-    """
-    try:
-        confidence = float(confidence)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("confidence must be between 0.5 and 1") from exc
-    if not math.isfinite(confidence) or not 0.5 < confidence < 1:
-        raise ValueError("confidence must be between 0.5 and 1")
-    values = pd.Series(returns, dtype=float).dropna()
-    if values.empty:
-        raise ValueError("returns must contain at least one observation")
-    if not np.isfinite(values.to_numpy()).all():
-        raise ValueError("returns must be finite")
-    if (values < -1).any():
-        raise ValueError("portfolio returns cannot be below -100%")
-    losses = np.sort(-values.to_numpy(dtype=float))[::-1]
-    var = float(np.quantile(losses, confidence, method="inverted_cdf"))
-    tail_mass = (1 - confidence) * len(losses)
-    full_count = int(math.floor(tail_mass))
-    fraction = tail_mass - full_count
-    tail_weights = np.ones(full_count, dtype=float)
-    if fraction > 0:
-        tail_weights = np.append(tail_weights, fraction)
-    tail_losses = losses[:len(tail_weights)]
-    scale = float(np.max(np.abs(tail_losses))) if len(tail_losses) else 0.0
-    cvar = (
-        float(scale * (
-            math.fsum(
-                float(loss / scale) * float(weight)
-                for loss, weight in zip(tail_losses, tail_weights)
-            ) / tail_mass
-        ))
-        if scale else 0.0
-    )
-    return {
-        "method": "historical",
-        "confidence": confidence,
-        "horizon": "one portfolio observation",
-        "observations": int(len(losses)),
-        "sign_convention": "positive values denote losses; negative values denote gains",
-        "quantile_estimator": "empirical inverted CDF",
-        "var": var,
-        "cvar": cvar,
-    }
 
 
 def _validate_targets(target_weights: pd.DataFrame, assets: list[str]) -> pd.DataFrame:
@@ -214,6 +166,14 @@ class PortfolioEngineV3:
                 if "close" in prices[asset]
             }
         ).reindex(returns.index)
+        benchmark_returns = (
+            pd.to_numeric(benchmark_prices["close"], errors="coerce")
+            .astype(float)
+            .pct_change(fill_method=None)
+            .reindex(returns.index)
+            if isinstance(benchmark_prices, pd.DataFrame)
+            and "close" in benchmark_prices else None
+        )
         complete_asset_returns = asset_returns.dropna(how="any")
         risky_weights = (
             risk_weights.iloc[-1].drop(labels=["cash"], errors="ignore").to_numpy(dtype=float)
@@ -233,6 +193,22 @@ class PortfolioEngineV3:
             turnover=daily["turnover"].reindex(returns.index),
             risk_free_rate=self.config.risk_free_rate,
             periods_per_year=self.config.periods_per_year,
+            benchmark_returns=benchmark_returns,
+        )
+        portfolio_risk["parametric_tail_risk"] = (
+            parametric_tail_risk(returns, self.config.var_confidence)
+            if len(returns) >= 2
+            else {
+                "method": "normal_parametric",
+                "available": False,
+                "reason": "at least two scored observations are required",
+            }
+        )
+        rolling_risk = rolling_risk_metrics(
+            returns,
+            window=max(2, min(63, len(returns))),
+            periods_per_year=self.config.periods_per_year,
+            confidence=self.config.var_confidence,
         )
         portfolio_risk["risk_attribution"] = {
             "available": bool(risk_attribution_available),
@@ -244,6 +220,8 @@ class PortfolioEngineV3:
             ),
         }
         evaluation["portfolio_risk"] = portfolio_risk
+        evaluation["parametric_tail_risk"] = portfolio_risk["parametric_tail_risk"]
+        evaluation["rolling_risk"] = rolling_risk
         final_equity = float(daily["equity"].iloc[-1])
         final_cash = float(daily["cash_weight"].iloc[-1] * final_equity)
         final_positions = {
@@ -303,6 +281,9 @@ class PortfolioEngineV3:
             "decision_target_fingerprint": decision_target_fingerprint,
         }
         evaluation["report"]["tail_risk"] = tail
+        evaluation["report"]["parametric_tail_risk"] = portfolio_risk[
+            "parametric_tail_risk"
+        ]
         report_risk = dict(portfolio_risk)
         for key in ("risk_contributions", "correlation"):
             if isinstance(report_risk.get(key), pd.DataFrame):

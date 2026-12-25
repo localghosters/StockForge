@@ -1,5 +1,88 @@
 # CHANGE_SUMMARY
 
+## V3 portfolio and risk expansion on latest main
+
+### Baseline architecture
+
+This branch starts from the fork's actual `main` at `45895a349f` (the merged V3
+portfolio engine and follow-up timing/risk fixes). The baseline already
+contained long-only equal, inverse-volatility, minimum-variance, maximum-Sharpe
+and equal-risk-parity allocators; a causal rolling rebalance simulator; next-bar
+OHLC execution and partial fills; drawdown/loss/volatility controls; portfolio
+stress utilities; walk-forward and parameter-search infrastructure; and a
+portfolio dashboard. The implementation therefore extends those paths rather
+than introducing duplicate execution, research, or data frameworks.
+
+### Implemented
+
+- Added momentum allocation from trailing average log returns. The allocator
+  allocates only to positive signals and remains in cash when all signals are
+  non-positive; all weight decisions in the rolling simulator use strictly
+  prior complete observations.
+- Added user-supplied asset group classifications and max group exposure
+  constraints to score-based and covariance-based allocators. Group caps
+  participate in the constrained optimization and reduce investable budget
+  when necessary, leaving the remainder as cash. Constraints apply at
+  allocation decisions; drift can move realized exposure between rebalances.
+- Added custom covariance risk-budget allocation alongside equal risk parity.
+  Target shares are normalized and optimized as covariance risk contributions
+  under asset/group bounds.
+- Added drawdown duration, normal-parametric tail estimates with explicit iid
+  normal assumptions, rolling annualized volatility and empirical VaR/expected
+  shortfall, plus aligned benchmark beta, tracking error, information ratio and
+  arithmetic alpha. Historical tail risk now has one shared implementation
+  used by V3 and the CLI/dashboard path.
+- Integrated momentum, group constraints and risk budgets into the rolling
+  portfolio API, CLI and dashboard. Added dashboard tail-risk summaries and
+  trailing risk charts, with contextual help and documented formulas.
+- Added V3 report outputs for parametric tail risk, rolling risk and aligned
+  benchmark-relative metrics while preserving existing report fields.
+- Added API/CLI/dashboard/methodology documentation and updated the changelog
+  and roadmap. No market data or performance claims were added.
+
+### Measured code expansion
+
+Git staged diff counts (net additions = additions minus deletions):
+
+| Subsystem | Net production Python lines |
+|---|---:|
+| Portfolio allocation and rolling-backtest integration | 235 |
+| Risk analytics and shared V3 tail-risk refactor | 177 |
+| CLI, canonical research adapter, dashboard and contextual help | 277 |
+| **Total production Python** | **689** |
+
+The staged diff also contains 399 net test lines and 257 net documentation and
+changelog lines, excluding this report section. These are Git-diff line counts,
+not estimates; test and documentation code is not included in production
+totals.
+
+The test-line breakdown is 131 for allocation/backtest, 158 for risk and V3
+reporting, and 110 for CLI/dashboard integration. The full suite passed with
+425 tests; the final added group-cap assertion also passed in a focused test.
+
+### Performance and evidence
+
+On one deterministic synthetic panel (1,100 business-date rows, eight assets,
+900 scored rows, 126-observation lookback), the unchanged equal-weight rolling
+backtest measured 0.363 seconds / 152,412 KiB peak RSS on baseline `main` and
+0.354 seconds / 152,464 KiB on this branch. This single local run is a
+regression check, not a statistically meaningful speedup claim. No
+performance-oriented code rewrite was made.
+
+No historical strategy was tuned or promoted. The new tests use deterministic
+synthetic data; no untouched real-market final holdout was available or
+consumed. Current Yahoo histories and current ticker lists still do not provide
+immutable point-in-time universes.
+
+### Remaining work
+
+- Complete unification of CLI/dashboard reporting on `PortfolioEngineV3`.
+- Add explicit provenance and point-in-time lifecycle for user-supplied group
+  metadata and benchmark data.
+- Validate allocator choices across a pre-registered independent universe and
+  untouched final holdout at realistic market-specific costs.
+- Finish package-wide public typing, packaging, and report-schema migration.
+
 ## Summary
 
 This audit started from `main` at commit `fab32c8` and was implemented on a fresh feature branch. It found no confirmed strategy-profitability defect; it did find a next-open accounting inconsistency in idle-cash yield. The repository's existing 378-test suite passed at baseline, with one SciPy precision-loss warning.
