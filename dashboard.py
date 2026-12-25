@@ -94,6 +94,29 @@ STRATEGY_CHOICES = {  # label -> (strategy modules, parameter override, regime g
 }
 
 
+def collect_backtest_results(tickers, runner):
+    """Run independent assets, retaining only verified successes and explicit failures."""
+    out = {}
+    failed = {}
+    for ticker in tickers:
+        try:
+            result = runner(ticker)
+            if result is None:
+                failed[ticker] = "no data found"
+            elif not isinstance(result, dict) or "result" not in result:
+                failed[ticker] = "backtest returned no result frame"
+            else:
+                frame = result["result"]
+                integrity = frame.attrs.get("integrity")
+                if not isinstance(integrity, dict) or integrity.get("status") != "verified":
+                    failed[ticker] = "backtest failed independent accounting verification"
+                else:
+                    out[ticker] = result
+        except Exception as exc:
+            failed[ticker] = str(exc)
+    return out, failed
+
+
 # ---------------------------------------------------------------- data/run
 @st.cache_data(show_spinner=False, ttl=3600)
 def load_ticker(ticker, start, end):
@@ -256,22 +279,17 @@ heading("StockForge", "app_start", level="title")
 st.caption(f"v{__version__}  |  portfolio research, trend-following signals, paper tracking and backtests  |  "
            "not financial advice")
 if run:
-    out = {}
-    failed = {}
     with st.spinner("Running backtests..."):
-        for t in tickers:
-            try:
-                r = run_one(t, eval_start, capital, fee, borrow, short,
-                            adx_trend, adx_range, vol_cap, strategy_params, fill, strategy_name,
-                            cash_rate, spread_bps, slippage_bps)
-                if r is None:
-                    failed[t] = "no data found"
-                    st.warning(f"{t}: no data found, skipped.")
-                else:
-                    out[t] = r
-            except Exception as e:
-                failed[t] = str(e)
-                st.error(f"{t}: {e}")
+        out, failed = collect_backtest_results(
+            tickers,
+            lambda ticker: run_one(
+                ticker, eval_start, capital, fee, borrow, short,
+                adx_trend, adx_range, vol_cap, strategy_params, fill, strategy_name,
+                cash_rate, spread_bps, slippage_bps,
+            ),
+        )
+    for ticker, reason in failed.items():
+        st.error(f"{ticker}: backtest not displayed; {reason}")
     st.session_state["out"] = out
     st.session_state["run_info"] = {"tickers": list(tickers), "failed": failed}
 out = st.session_state.get("out", {})

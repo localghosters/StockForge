@@ -236,3 +236,143 @@ def test_deterministic_randomized_accounting_reconciliation():
         )
         check = out.attrs["integrity"]
         assert check["status"] == "verified"
+
+
+def test_positional_indexes_are_explicit_and_next_open_does_not_fabricate_dates():
+    positional = pd.DataFrame({"close": [100, 101], "signal": [1, 1]})
+    close = run_backtest(positional, 1000, 0.0, fill="close")
+    assert close.attrs["index_type"] == "positional"
+    assert close.attrs["provenance"].startswith("positional-index")
+    positional_next = run_backtest(
+        positional.assign(open=[100, 100]),
+        1000,
+        0.0,
+        fill="next_open",
+    )
+    assert positional_next.attrs["provenance"] == (
+        "positional-index next_open-fill simulation; no market dates"
+    )
+
+
+def test_invalid_string_and_timezone_indexes_are_handled_explicitly():
+    with pytest.raises(ValueError, match="DatetimeIndex or positional integer"):
+        run_backtest(
+            pd.DataFrame(
+                {"close": [100, 101], "signal": [1, 1]},
+                index=["2024-01-02", "2024-01-03"],
+            ),
+            1000,
+            0.0,
+            fill="close",
+        )
+    tz = pd.DataFrame(
+        {"open": [100, 100], "close": [100, 110], "signal": [1, 1]},
+        index=pd.DatetimeIndex(
+            ["2024-01-02", "2024-01-03"], tz="America/New_York"
+        ),
+    )
+    assert run_backtest(tz, 1000, 0.0, fill="next_open").index.tz is not None
+
+
+def test_missing_calendar_dates_remain_visible_without_fabricated_rows():
+    index = pd.DatetimeIndex(["2024-01-02", "2024-01-04"])
+    frame = pd.DataFrame(
+        {"open": [100, 100], "close": [100, 110], "signal": [1, 1]},
+        index=index,
+    )
+    out = run_backtest(frame, 1000, 0.0, fill="next_open")
+    assert list(out.index) == list(index)
+    assert len(out) == 2
+
+
+def test_tampered_execution_audit_cost_is_failed():
+    prices = _next_open_prices([100.0, 110.0, 121.0], [1.0, 1.0, 1.0])
+    out = run_backtest(
+        prices,
+        100_000,
+        0.0,
+        fill="next_open",
+        execution_cost=ExecutionCostModel(commission_percent=0.01),
+    )
+    tampered = out.copy()
+    audit = dict(tampered["execution_audit"].dropna().iloc[0])
+    audit["execution_cost"] = float(audit["execution_cost"]) + 123.0
+    first_trade_index = tampered.index[tampered["trade"].gt(0)][0]
+    tampered.at[first_trade_index, "execution_audit"] = audit
+    check = reconcile_backtest_accounting(
+        tampered,
+        initial_capital=100_000,
+        fill="next_open",
+        execution_cost=ExecutionCostModel(commission_percent=0.01),
+    )
+    assert check["checks"]["cost_reconciliation"] == "failed"
+
+
+def test_missing_or_empty_execution_audits_are_unavailable_not_passed():
+    prices = _next_open_prices([100.0, 110.0, 121.0], [1.0, 1.0, 1.0])
+    out = run_backtest(
+        prices,
+        100_000,
+        0.0,
+        fill="next_open",
+        execution_cost=ExecutionCostModel(commission_percent=0.01),
+    )
+    model = ExecutionCostModel(commission_percent=0.01)
+    missing = out.copy()
+    missing.loc[missing["trade"] > 0, "execution_audit"] = None
+    check = reconcile_backtest_accounting(
+        missing, initial_capital=100_000, fill="next_open",
+        execution_cost=model,
+    )
+    assert check["checks"]["cost_reconciliation"] == "unavailable"
+
+    empty = out.copy()
+    empty.loc[empty["trade"] > 0, "execution_audit"] = {}
+    check = reconcile_backtest_accounting(
+        empty, initial_capital=100_000, fill="next_open",
+        execution_cost=model,
+    )
+    assert check["checks"]["cost_reconciliation"] == "unavailable"
+
+
+def test_legacy_fee_and_zero_cost_models_have_explicit_cost_states():
+    prices = _next_open_prices([100.0, 110.0, 121.0], [1.0, 1.0, 1.0])
+    zero = run_backtest(prices, 100_000, 0.0, fill="next_open")
+    assert zero.attrs["integrity"]["checks"]["cost_reconciliation"] == "passed"
+    legacy = run_backtest(prices, 100_000, 0.01, fill="next_open")
+    assert legacy.attrs["integrity"]["checks"]["cost_reconciliation"] == "passed"
+    tampered = legacy.copy()
+    tampered.loc[tampered.index[-1], "transaction_cost"] += 1.0
+    check = reconcile_backtest_accounting(
+        tampered, initial_capital=100_000, fill="next_open", fee_rate=0.01,
+    )
+    assert check["checks"]["cost_reconciliation"] == "failed"
+
+
+def test_buy_hold_next_open_uses_open_entry_and_close_to_close_afterwards():
+    frame = pd.DataFrame(
+        {
+            "open": [50.0, 80.0, 90.0, 70.0],
+            "close": [100.0, 120.0, 60.0, 75.0],
+            "signal": [0.0, 0.0, 0.0, 0.0],
+        },
+        index=pd.bdate_range("2024-01-02", periods=4),
+    )
+    out = run_backtest(frame, 1000.0, 0.0, fill="next_open")
+    assert out["buy_hold"].tolist() == pytest.approx([
+        1000.0,
+        1000.0 * 120 / 80,
+        1000.0 * 120 / 80 * 60 / 120,
+        1000.0 * 120 / 80 * 60 / 120 * 75 / 60,
+    ])
+
+
+def test_tampered_gross_position_pnl_is_rejected():
+    prices = _next_open_prices([100.0, 110.0, 121.0], [1.0, 1.0, 1.0])
+    out = run_backtest(prices, 100_000, 0.0, fill="next_open")
+    tampered = out.copy()
+    tampered.loc[tampered.index[-1], "gross_strategy_return"] = 0.123
+    with pytest.raises(BacktestIntegrityError, match="gross equity|position P&L"):
+        reconcile_backtest_accounting(
+            tampered, initial_capital=100_000, fill="next_open"
+        )

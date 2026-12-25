@@ -24,13 +24,18 @@ def reconcile_backtest_accounting(
     initial_capital: float,
     fill: str,
     tolerance: float = 1e-8,
+    fee_rate: float = 0.0,
+    execution_cost=None,
+    cash_rate: float = 0.0,
+    borrow_rate: float = 0.0,
 ) -> dict:
     """Independently verify equity, returns, costs and benchmark-style curves."""
     if not isinstance(result, pd.DataFrame) or result.empty:
         raise BacktestIntegrityError("accounting result is empty")
-    if not isinstance(result.index, pd.DatetimeIndex):
-        raise BacktestIntegrityError("accounting result must use a DatetimeIndex")
-    if result.index.has_duplicates or not result.index.is_monotonic_increasing:
+    positional = not isinstance(result.index, pd.DatetimeIndex)
+    if isinstance(result.index, pd.DatetimeIndex) and (
+        result.index.has_duplicates or not result.index.is_monotonic_increasing
+    ):
         raise BacktestIntegrityError("accounting dates must be unique and sorted")
     if fill not in {"close", "next_open"}:
         raise BacktestIntegrityError("accounting fill model is invalid")
@@ -109,25 +114,170 @@ def reconcile_backtest_accounting(
             f"(maximum error {component_error:.3g})"
         )
 
-    cost_check = "not_applicable"
-    if "execution_audit" in result:
-        audited_cost = 0.0
-        for audit in result["execution_audit"].dropna():
-            if isinstance(audit, dict) and "execution_cost" in audit:
-                audited_cost += float(audit["execution_cost"])
-        reported_cost = float(result["transaction_cost"].sum())
-        if "execution_cost_fraction" in result:
-            execution_model = result["execution_cost_fraction"].notna().any()
-            if execution_model and audited_cost > tolerance:
-                scaled_reported = reported_cost
-                if abs(scaled_reported - audited_cost) > tolerance * max(1.0, scaled_reported):
-                    raise BacktestIntegrityError(
-                        "execution audit cost does not reconcile with transaction costs "
-                        f"(audit {audited_cost:.12g}, reported {reported_cost:.12g})"
+    # Independent P&L reconstruction: this uses previous/current positions,
+    # open/close session prices, cash and cost dollars rather than cumproducing
+    # the reported strategy_return series.
+    close = pd.to_numeric(result["close"], errors="coerce")
+    position = pd.to_numeric(result["position"], errors="coerce")
+    previous_position = position.shift(1).fillna(0.0)
+    reported_gross = pd.to_numeric(result["gross_strategy_return"], errors="coerce")
+    reconstructed_gross = pd.Series(0.0, index=result.index)
+    reconstructed_cash = pd.Series(0.0, index=result.index)
+    reconstructed_borrow = pd.Series(0.0, index=result.index)
+
+    if fill == "close":
+        prior_close = close.shift(1)
+        session_return = previous_position * (close / prior_close - 1)
+        reconstructed_gross = session_return.fillna(0.0)
+        exposure = previous_position if fill == "close" else previous_position
+        reconstructed_cash = (
+            (1.0 - exposure.abs()).clip(lower=0.0) * cash_rate / 252
+        ).fillna(0.0)
+        reconstructed_cash.iloc[0] = 0.0
+        reconstructed_gross = reconstructed_gross + reconstructed_cash
+        reconstructed_borrow = (
+            (-exposure).clip(lower=0.0) * borrow_rate / 252
+        ).fillna(0.0)
+    else:
+        opens = pd.to_numeric(result["open"], errors="coerce")
+        prior_close = close.shift(1)
+        overnight = (opens / prior_close - 1).fillna(0.0)
+        intraday = (close / opens - 1).fillna(0.0)
+        for i in range(len(result)):
+            if i == 0:
+                continue
+            held = float(previous_position.iloc[i])
+            current = float(position.iloc[i])
+            reconstructed_gross.iloc[i] = (
+                (1 + held * float(overnight.iloc[i]))
+                * (1 + current * float(intraday.iloc[i]))
+                - 1
+            )
+            reconstructed_cash.iloc[i] = (
+                (max(0.0, 1.0 - abs(held)) + max(0.0, 1.0 - abs(current)))
+                * 0.5 * cash_rate / 252
+            )
+            reconstructed_gross.iloc[i] += reconstructed_cash.iloc[i]
+            reconstructed_borrow.iloc[i] = (
+                max(0.0, -float(current)) * borrow_rate / 252
+            )
+
+    gross_pnl_error = float(np.max(np.abs(
+        reported_gross.to_numpy(dtype=float)
+        - reconstructed_gross.to_numpy(dtype=float)
+    )))
+    if gross_pnl_error > tolerance:
+        raise BacktestIntegrityError(
+            f"independent position P&L does not match gross strategy return "
+            f"(maximum error {gross_pnl_error:.3g})"
+        )
+
+    previous_equity = pd.Series(initial_capital, index=result.index, dtype=float)
+    previous_equity.iloc[1:] = pd.to_numeric(
+        result["equity"], errors="coerce"
+    ).shift(1).iloc[1:].to_numpy(dtype=float)
+    cost_fraction = pd.to_numeric(result["transaction_cost"], errors="coerce") / previous_equity
+    if "execution_cost_fraction" in result:
+        execution_fraction = pd.to_numeric(
+            result["execution_cost_fraction"], errors="coerce"
+        )
+        cost_fraction = execution_fraction
+    reported_net = pd.to_numeric(result["strategy_return"], errors="coerce")
+    reconstructed_net = (
+        reconstructed_gross
+        - cost_fraction.fillna(0.0)
+        - reconstructed_borrow
+    )
+    pnl_error = float(np.max(np.abs(
+        reported_net.to_numpy(dtype=float)
+        - reconstructed_net.to_numpy(dtype=float)
+    )))
+    if pnl_error > tolerance:
+        raise BacktestIntegrityError(
+            f"independent daily P&L does not match strategy return "
+            f"(maximum error {pnl_error:.3g})"
+        )
+
+    cost_check = "unavailable"
+    if execution_cost is None:
+        if fee_rate == 0.0:
+            if float(result["transaction_cost"].fillna(-1).sum()) == 0.0:
+                cost_check = "passed"
+            else:
+                cost_check = "failed"
+        else:
+            legacy_cost = pd.Series(0.0, index=result.index)
+            previous_equity = pd.Series(initial_capital, index=result.index, dtype=float)
+            previous_equity.iloc[1:] = pd.to_numeric(
+                result["equity"], errors="coerce"
+            ).shift(1).iloc[1:].to_numpy(dtype=float)
+            for i in range(len(result)):
+                if i == 0:
+                    continue
+                if fill == "next_open" and "open" in result:
+                    equity_at_order = (
+                        float(previous_equity.iloc[i])
+                        * (1 + float(previous_position.iloc[i])
+                           * float((opens.iloc[i] / close.shift(1).iloc[i]) - 1))
                     )
-                cost_check = "passed"
-            elif execution_model:
-                cost_check = "passed"
+                else:
+                    equity_at_order = float(previous_equity.iloc[i]) * (
+                        1 + float(reconstructed_gross.iloc[i])
+                        - float(reconstructed_borrow.iloc[i])
+                    )
+                legacy_cost.iloc[i] = (
+                    float(result["trade"].iloc[i]) * equity_at_order * fee_rate
+                )
+            cost_error = float(np.max(np.abs(
+                legacy_cost.to_numpy(dtype=float)
+                - pd.to_numeric(result["transaction_cost"], errors="coerce").to_numpy(dtype=float)
+            )))
+            cost_check = "passed" if cost_error <= tolerance * max(1.0, initial_capital) else "failed"
+    else:
+        audit_errors = []
+        missing_audits = 0
+        audited_total = 0.0
+        for i in range(len(result)):
+            trade = float(result["trade"].iloc[i])
+            audit = result["execution_audit"].iloc[i]
+            reported = float(result["transaction_cost"].iloc[i])
+            if trade > tolerance:
+                if not isinstance(audit, dict) or not audit:
+                    missing_audits += 1
+                    continue
+                for name in ("execution_cost", "requested_quantity",
+                             "simulated_fill_quantity", "fill_price", "state"):
+                    if name not in audit:
+                        missing_audits += 1
+                        break
+                else:
+                    audit_cost = float(audit["execution_cost"])
+                    if not math.isfinite(audit_cost) or audit_cost < 0:
+                        audit_errors.append(
+                            f"invalid audit cost on {result.index[i]}"
+                        )
+                    elif abs(audit_cost - reported) > tolerance * max(1.0, reported):
+                        audit_errors.append(
+                            f"audit/report cost mismatch on {result.index[i]} "
+                            f"({audit_cost:.12g} vs {reported:.12g})"
+                        )
+                    audited_total += audit_cost
+            elif reported > tolerance:
+                audit_errors.append(
+                    f"reported cost exists without a trade on {result.index[i]}"
+                )
+        if missing_audits:
+            cost_check = "unavailable"
+        elif audit_errors:
+            cost_check = "failed"
+        else:
+            reported_total = float(pd.to_numeric(
+                result["transaction_cost"], errors="coerce"
+            ).sum())
+            cost_check = (
+                "passed" if abs(audited_total - reported_total)
+                <= tolerance * max(1.0, reported_total) else "failed"
+            )
 
     close = pd.to_numeric(result["close"], errors="coerce")
     if not np.isfinite(close.to_numpy(dtype=float)).all() or (close <= 0).any():
@@ -175,11 +325,14 @@ def reconcile_backtest_accounting(
             "buy_hold_timing_reconciliation": "passed",
             "data_integrity": "passed",
             "cost_reconciliation": cost_check,
+            "independent_pnl_reconciliation": "passed",
         },
         "maximum_errors": {
             "equity": equity_error,
             "gross_equity": gross_error,
             "return_components": component_error,
             "buy_hold": buy_hold_error,
+            "gross_position_pnl": gross_pnl_error,
+            "independent_net_pnl": pnl_error,
         },
     }

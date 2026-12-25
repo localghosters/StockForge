@@ -137,6 +137,29 @@ The separate reconciliation suite has 100 deterministic randomized accounting ca
 tampered-equity, OHLC, duplicate-date, unsorted-date, rising, falling, flat, short,
 no-trade and cost regressions. The full suite passes with 495 tests.
 
+## Second-pass review hardening
+
+The independent second review found and corrected three implementation gaps:
+
+1. Positional indexes are no longer converted into invented business dates. Direct
+   position-only close/next-open simulations remain supported, but the result explicitly
+   identifies itself as positional and canonical historical reports still require a genuine
+   `DatetimeIndex`. String indexes are rejected.
+2. Transaction-cost reconciliation now distinguishes `passed`, `failed`, `unavailable` and
+   `not_applicable`. Missing/empty execution audits are unavailable rather than passed;
+   legacy fees and execution-cost audits are checked against the reported dollar costs.
+3. Accounting now independently reconstructs daily gross P&L from previous/current positions
+   and open/close session prices, independently reconstructing next-open and close-fill timing,
+   cash and borrow effects, and executed cost deductions. Buy & Hold also has dedicated
+   first-entry and subsequent-session timing checks.
+
+The dashboard now partitions a multi-asset run into verified successes and explicit failures:
+failed assets are reported by ticker and reason, excluded from aggregate/curve results, and
+do not prevent unrelated valid assets from completing.
+
+The full suite passes 504 tests after these additions. External historical OHLCV remains
+unavailable, so no historical 8-of-9 before/after result is claimed.
+
 ## Remaining limitations
 
 - The 8-of-9 current-period result remains unreproduced and unattributed until the exact

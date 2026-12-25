@@ -525,8 +525,20 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
     if df.index.has_duplicates:
         raise ValueError("price frame dates must be unique")
     if not isinstance(df.index, pd.DatetimeIndex):
+        if fill == "next_open":
+            if not pd.api.types.is_integer_dtype(df.index.dtype):
+                raise ValueError(
+                    "next_open backtests require a genuine DatetimeIndex or positional integer index"
+                )
+        elif not pd.api.types.is_integer_dtype(df.index.dtype):
+            raise ValueError(
+                "close backtests require a DatetimeIndex or positional integer index"
+            )
         df = df.copy()
-        df.index = pd.date_range("2024-01-02", periods=len(df), freq="B")
+        df.attrs["index_type"] = "positional"
+        df.attrs["provenance"] = (
+            f"positional-index {fill}-fill simulation; no market dates"
+        )
     elif not df.index.is_monotonic_increasing:
         raise ValueError("price frame dates must be sorted in ascending order")
     if df.index.hasnans:
@@ -572,5 +584,9 @@ def run_backtest(df, initial_capital, fee_rate, borrow_rate=0.0, fill="close", c
         result,
         initial_capital=initial_capital,
         fill=fill,
+        fee_rate=fee_rate,
+        execution_cost=execution_cost,
+        cash_rate=cash_rate,
+        borrow_rate=borrow_rate,
     )
     return result
