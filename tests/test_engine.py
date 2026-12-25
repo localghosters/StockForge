@@ -306,6 +306,7 @@ def test_tampered_execution_audit_cost_is_failed():
         execution_cost=ExecutionCostModel(commission_percent=0.01),
     )
     assert check["checks"]["cost_reconciliation"] == "failed"
+    assert check["status"] == "failed"
 
 
 def test_missing_or_empty_execution_audits_are_unavailable_not_passed():
@@ -325,6 +326,7 @@ def test_missing_or_empty_execution_audits_are_unavailable_not_passed():
         execution_cost=model,
     )
     assert check["checks"]["cost_reconciliation"] == "unavailable"
+    assert check["status"] == "unavailable"
 
     empty = out.copy()
     empty.loc[empty["trade"] > 0, "execution_audit"] = {}
@@ -333,20 +335,37 @@ def test_missing_or_empty_execution_audits_are_unavailable_not_passed():
         execution_cost=model,
     )
     assert check["checks"]["cost_reconciliation"] == "unavailable"
+    assert check["status"] == "unavailable"
 
 
 def test_legacy_fee_and_zero_cost_models_have_explicit_cost_states():
     prices = _next_open_prices([100.0, 110.0, 121.0], [1.0, 1.0, 1.0])
     zero = run_backtest(prices, 100_000, 0.0, fill="next_open")
     assert zero.attrs["integrity"]["checks"]["cost_reconciliation"] == "passed"
+    assert zero.attrs["integrity"]["status"] == "verified"
     legacy = run_backtest(prices, 100_000, 0.01, fill="next_open")
     assert legacy.attrs["integrity"]["checks"]["cost_reconciliation"] == "passed"
+    assert legacy.attrs["integrity"]["status"] == "verified"
     tampered = legacy.copy()
     tampered.loc[tampered.index[-1], "transaction_cost"] += 1.0
     check = reconcile_backtest_accounting(
         tampered, initial_capital=100_000, fill="next_open", fee_rate=0.01,
     )
     assert check["checks"]["cost_reconciliation"] == "failed"
+    assert check["status"] == "failed"
+
+
+def test_cost_reconciliation_without_trades_is_not_applicable():
+    prices = _next_open_prices([100.0, 110.0, 121.0], [0.0, 0.0, 0.0])
+    out = run_backtest(
+        prices,
+        100_000,
+        0.0,
+        fill="next_open",
+        execution_cost=ExecutionCostModel(commission_percent=0.01),
+    )
+    assert out.attrs["integrity"]["checks"]["cost_reconciliation"] == "not_applicable"
+    assert out.attrs["integrity"]["status"] == "verified"
 
 
 def test_buy_hold_next_open_uses_open_entry_and_close_to_close_afterwards():

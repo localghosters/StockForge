@@ -157,6 +157,12 @@ The dashboard now partitions a multi-asset run into verified successes and expli
 failed assets are reported by ticker and reason, excluded from aggregate/curve results, and
 do not prevent unrelated valid assets from completing.
 
+Follow-up status propagation ensures a failed reconciliation makes the enclosing integrity
+status `failed`, while missing execution audits remain `unavailable` and checks with no
+applicable trades remain `not_applicable`. Only `verified` results are collected: dashboard
+collection also rejects a non-verified canonical report, preventing invalid runs from
+appearing in performance tables or charts.
+
 The full suite passes 504 tests after these additions. External historical OHLCV remains
 unavailable, so no historical 8-of-9 before/after result is claimed.
 
