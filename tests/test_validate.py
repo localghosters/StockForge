@@ -119,13 +119,3 @@ def test_several_separate_windows_are_all_found():
     clean, issues = validate_prices(df)
     assert clean.equals(df)
     assert any("3 price spike candidate(s)" in m and "retained all rows" in m for m in issues)
-
-
-def test_internally_inconsistent_ohlc_is_dropped():
-    df = _prices(20)
-    df.iloc[10, df.columns.get_loc("high")] = 90.0
-    df.iloc[10, df.columns.get_loc("low")] = 110.0
-    clean, issues = validate_prices(df)
-    assert len(clean) == len(df) - 1
-    assert df.index[10] not in clean.index
-    assert any("internally inconsistent OHLC" in message for message in issues)

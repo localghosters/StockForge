@@ -117,49 +117,6 @@ skipped tests require Streamlit, which is not installed in the isolated test env
 No full historical backtest, full-suite test run, dashboard screenshot comparison, or
 remote validation run was possible from the available data/network conditions.
 
-## Independent integrity repair
-
-The repair branch adds a separate reconciliation module that independently reconstructs
-the strategy and gross equity curves from daily return series, compares net return
-components, reconstructs the configured Buy & Hold fill timing, validates data and
-execution-cost audit totals, and rejects tampered or internally inconsistent results.
-Verified canonical reports now expose these checks under `integrity`. The dashboard's
-existing per-asset failure handling reports rejected backtests as skipped assets instead
-of presenting them as valid curves.
-
-Direct backtests also now reject duplicate and unsorted dates, and OHLC validation rejects
-internally inconsistent open/high/low/close rows instead of passing them into accounting.
-One deterministic manifest at `tests/fixtures/synthetic_equity_manifest.json` records the
-synthetic stress-test setup and explicitly distinguishes it from historical data.
-It does not create or claim any market-history provenance.
-
-The separate reconciliation suite has 100 deterministic randomized accounting cases plus
-tampered-equity, OHLC, duplicate-date, unsorted-date, rising, falling, flat, short,
-no-trade and cost regressions. The full suite passes with 495 tests.
-
-## Second-pass review hardening
-
-The independent second review found and corrected three implementation gaps:
-
-1. Positional indexes are no longer converted into invented business dates. Direct
-   position-only close/next-open simulations remain supported, but the result explicitly
-   identifies itself as positional and canonical historical reports still require a genuine
-   `DatetimeIndex`. String indexes are rejected.
-2. Transaction-cost reconciliation now distinguishes `passed`, `failed`, `unavailable` and
-   `not_applicable`. Missing/empty execution audits are unavailable rather than passed;
-   legacy fees and execution-cost audits are checked against the reported dollar costs.
-3. Accounting now independently reconstructs daily gross P&L from previous/current positions
-   and open/close session prices, independently reconstructing next-open and close-fill timing,
-   cash and borrow effects, and executed cost deductions. Buy & Hold also has dedicated
-   first-entry and subsequent-session timing checks.
-
-The dashboard now partitions a multi-asset run into verified successes and explicit failures:
-failed assets are reported by ticker and reason, excluded from aggregate/curve results, and
-do not prevent unrelated valid assets from completing.
-
-The full suite passes 504 tests after these additions. External historical OHLCV remains
-unavailable, so no historical 8-of-9 before/after result is claimed.
-
 ## Remaining limitations
 
 - The 8-of-9 current-period result remains unreproduced and unattributed until the exact

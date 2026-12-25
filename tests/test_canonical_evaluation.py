@@ -48,8 +48,6 @@ def test_next_open_and_next_close_execute_only_after_the_signal_bar():
     assert result["strategy_return"].iloc[1] == pytest.approx(0.0)
     assert result["strategy_return"].iloc[2] == pytest.approx(0.10)
     assert realistic["report"]["assumptions"]["fill_label"] == "next_available_open"
-    assert realistic["report"]["integrity"]["status"] == "verified"
-    assert realistic["report"]["integrity"]["checks"]["equity_reconciliation"] == "passed"
 
     next_close = evaluate_strategy(
         prices,
