@@ -12,6 +12,9 @@ import numpy as np
 import pandas as pd
 
 from data.dataset import fingerprint_dataset
+from data.benchmarks import BenchmarkDataset, align_benchmark_returns
+from data.evaluation import evaluation_profile
+from data.universe import PointInTimeUniverse
 from portfolio.risk import (
     analyze_portfolio,
     historical_tail_risk,
@@ -19,6 +22,7 @@ from portfolio.risk import (
     rolling_risk_metrics,
 )
 from research.canonical_evaluation import evaluate_portfolio
+from reporting.migrations import normalize_report
 
 
 @dataclass(frozen=True)
@@ -116,12 +120,22 @@ class PortfolioEngineV3:
         costs=None,
         liquidity=None,
         benchmark_prices: pd.DataFrame | None = None,
+        benchmark_data: BenchmarkDataset | None = None,
         benchmark_name: str | None = None,
+        benchmark_alignment: str = "strict",
+        universe: PointInTimeUniverse | None = None,
+        require_verified_universe: bool = True,
         start=None,
         end=None,
     ) -> dict:
         if not prices:
             raise ValueError("at least one asset is required")
+        if benchmark_prices is not None and benchmark_data is not None:
+            raise ValueError("supply benchmark_prices or benchmark_data, not both")
+        if not isinstance(require_verified_universe, bool):
+            raise ValueError("require_verified_universe must be a boolean")
+        if universe is not None and not isinstance(universe, PointInTimeUniverse):
+            raise ValueError("universe must be a PointInTimeUniverse")
         targets = _validate_targets(target_weights, list(prices))
         decision_target_fingerprint = fingerprint_dataset(targets)
         price_indexes = [frame.index for frame in prices.values()]
@@ -133,6 +147,33 @@ class PortfolioEngineV3:
             sorted(set.intersection(*(set(index) for index in price_indexes)))
         )
         matched_targets = targets.reindex(matched_index)
+        universe_validation = None
+        if universe is not None:
+            evaluation_index = matched_index
+            if start is not None:
+                evaluation_index = evaluation_index[
+                    evaluation_index >= pd.Timestamp(start)
+                ]
+            if end is not None:
+                evaluation_index = evaluation_index[
+                    evaluation_index <= pd.Timestamp(end)
+                ]
+            if self.config.fill == "next_open":
+                decision_positions = matched_index.get_indexer(evaluation_index) - 1
+                decision_positions = decision_positions[decision_positions >= 0]
+                validation_targets = matched_targets.iloc[decision_positions]
+            else:
+                validation_targets = matched_targets.reindex(evaluation_index)
+            universe_validation = universe.validate_assets_at(
+                validation_targets,
+                require_verified=require_verified_universe,
+            )
+            if not universe_validation["valid"]:
+                first_violation = universe_validation["violations"][0]
+                raise ValueError(
+                    "target weight violates point-in-time universe eligibility: "
+                    f"{first_violation['ticker']} on {first_violation['date']}"
+                )
         execution_targets = (
             matched_targets.shift(1) if self.config.fill == "next_open" else matched_targets
         )
@@ -152,6 +193,7 @@ class PortfolioEngineV3:
             periods_per_year=self.config.periods_per_year,
             benchmark_prices=benchmark_prices,
             benchmark_name=benchmark_name,
+            benchmark_alignment=benchmark_alignment,
             strategy="StockForge 3.0 target-weight portfolio",
         )
         daily = evaluation["daily"].copy()
@@ -195,6 +237,57 @@ class PortfolioEngineV3:
             periods_per_year=self.config.periods_per_year,
             benchmark_returns=benchmark_returns,
         )
+        benchmark_data_report = None
+        if benchmark_data is not None:
+            if not isinstance(benchmark_data, BenchmarkDataset):
+                raise ValueError("benchmark_data must be a BenchmarkDataset")
+            profile = evaluation_profile(self.config.market)
+            compatibility = benchmark_data.compatibility_report(
+                market=profile.market,
+                currency=profile.currency,
+                require_verified=False,
+            )
+            if not compatibility["compatible"]:
+                raise ValueError(
+                    "incompatible benchmark data: " + "; ".join(compatibility["errors"])
+                )
+            aligned = align_benchmark_returns(
+                returns,
+                benchmark_data.observations,
+                mode=benchmark_alignment,
+            )
+            comparison_risk = analyze_portfolio(
+                aligned.portfolio_returns,
+                risk_free_rate=self.config.risk_free_rate,
+                periods_per_year=self.config.periods_per_year,
+                benchmark_returns=aligned.benchmark_returns,
+            )
+            benchmark_keys = {
+                key: value
+                for key, value in comparison_risk.items()
+                if key.startswith("benchmark_")
+                or key in {"annualized_tracking_error", "information_ratio", "annualized_alpha"}
+            }
+            portfolio_risk.update(benchmark_keys)
+            benchmark_data_report = {
+                "benchmark_id": benchmark_data.definition.key,
+                "name": benchmark_data.definition.name,
+                "market": benchmark_data.definition.market,
+                "currency": benchmark_data.definition.currency,
+                "return_type": benchmark_data.definition.return_type,
+                "data_kind": benchmark_data.data_kind,
+                "source": benchmark_data.source,
+                "verification_status": benchmark_data.verification_status,
+                "dataset_fingerprint": benchmark_data.fingerprint_sha256,
+                "compatibility": compatibility,
+                "alignment": dict(aligned.report),
+                "comparison_method": (
+                    "aligned user-supplied benchmark returns; benchmark execution costs "
+                    "are not applied to the supplied series"
+                ),
+                "metrics": benchmark_keys,
+            }
+            evaluation["benchmark_report"] = benchmark_data_report
         portfolio_risk["parametric_tail_risk"] = (
             parametric_tail_risk(returns, self.config.var_confidence)
             if len(returns) >= 2
@@ -289,6 +382,18 @@ class PortfolioEngineV3:
             if isinstance(report_risk.get(key), pd.DataFrame):
                 report_risk[key] = report_risk[key].to_dict(orient="index")
         evaluation["report"]["portfolio_risk"] = report_risk
+        if benchmark_data_report is not None:
+            evaluation["report"]["benchmark_data"] = benchmark_data_report
+        if universe_validation is not None:
+            evaluation["report"]["universe"] = {
+                **universe_validation,
+                "dataset_fingerprint": universe.fingerprint_sha256,
+            }
+        if benchmark_alignment == "intersection":
+            evaluation["report"]["warnings"].append(
+                "Benchmark statistics use only explicitly intersected observations; "
+                "coverage is reported in the benchmark alignment metadata."
+            )
         evaluation["report"]["reconciliation"] = reconciliation
         evaluation["report"]["warnings"].append(
             "Tail-risk estimates are historical descriptive measures, not probabilistic forecasts."
@@ -309,4 +414,5 @@ class PortfolioEngineV3:
             },
             sort_keys=True, default=str, separators=(",", ":"),
         ).encode()).hexdigest()
+        evaluation["unified_report"] = normalize_report(report)
         return evaluation

@@ -455,6 +455,13 @@ with tab_portfolio:
         "Rebalance frequency", "portfolio_frequency", st.selectbox,
         ["monthly", "weekly", "daily", "quarterly", "yearly"], container=p3,
     )
+    portfolio_benchmark_alignment = field(
+        "Benchmark date alignment",
+        "portfolio_benchmark_alignment",
+        st.selectbox,
+        ["strict", "intersection"],
+        container=p3,
+    )
     q1, q2, q3, q4 = st.columns(4)
     portfolio_lookback = field("Lookback (observations)", "portfolio_lookback", st.number_input,
                                2, 2520, 126, container=q1)
@@ -619,6 +626,7 @@ with tab_portfolio:
                         start=portfolio_start.isoformat(),
                         risk_controls=portfolio_risk_controls,
                         benchmark_prices=benchmark_prices,
+                        benchmark_alignment=portfolio_benchmark_alignment,
                         asset_groups=asset_groups or None,
                         group_limits=group_limits or None,
                         risk_budgets=risk_budgets or None,

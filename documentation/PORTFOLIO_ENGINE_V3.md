@@ -200,6 +200,26 @@ rolling = rolling_risk_metrics(daily_portfolio_returns, window=63)
 its existing report schema. Historical tail risk is implemented once in
 `portfolio.risk` and re-exported by `portfolio.engine_v3` for compatibility.
 
+## Universe and benchmark contracts
+
+When supplied, `PortfolioEngineV3` can validate positive target weights against a
+`PointInTimeUniverse` on each decision date. The engine requires verified
+membership by default; this validates only the supplied records and does not
+prove that a provider's history is complete. Membership intervals and
+verification status are described in [POINT_IN_TIME_UNIVERSES.md](POINT_IN_TIME_UNIVERSES.md).
+
+Benchmark inputs may be supplied as a `BenchmarkDataset`, which distinguishes
+price-return from total-return data and carries source and verification
+metadata. Strict alignment requires benchmark data for every portfolio return
+date. Intersection mode is opt-in and returns coverage and excluded-date
+diagnostics; metrics describe only the matched sample. No values are filled or
+interpolated. See [BENCHMARKS.md](BENCHMARKS.md).
+
+The portfolio CLI and dashboard expose the same `strict` and `intersection`
+choice. Strict is the default. Historical scenario reports preserve the selected
+policy and benchmark alignment diagnostics in the common report schema described
+in [REPORTING_SCHEMA.md](REPORTING_SCHEMA.md).
+
 ## Testing and performance
 
 Use synthetic deterministic return streams to verify allocation arithmetic,

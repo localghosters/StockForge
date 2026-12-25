@@ -23,6 +23,7 @@ def test_stockforge_dispatches_portfolio_help():
     assert "--asset-group" in output.getvalue()
     assert "--group-limit" in output.getvalue()
     assert "--risk-budget" in output.getvalue()
+    assert "--benchmark-alignment" in output.getvalue()
 
 
 def test_portfolio_group_assignment_parser_is_strict_and_reusable():
@@ -173,3 +174,55 @@ def test_price_research_integrates_grouped_momentum_and_benchmark_risk():
     assert result["risk"]["parametric_tail_risk"]["method"] == "normal_parametric"
     assert result["rolling_risk"]["annualized_volatility"].notna().any()
     assert result["daily"]["portfolio_equity"].notna().all()
+    assert result["assumptions"]["benchmark_alignment"] == "strict"
+
+
+def test_portfolio_benchmark_intersection_is_explicit_and_reports_coverage():
+    index = pd.bdate_range("2022-01-03", periods=180)
+    close = 100 * np.exp(np.cumsum(np.random.default_rng(31).normal(0.0002, 0.008, len(index))))
+    prices = {
+        "AAA": pd.DataFrame(
+            {"open": close, "high": close * 1.01, "low": close * 0.99, "close": close},
+            index=index,
+        )
+    }
+    benchmark = prices["AAA"].drop(index[120])
+    with pytest.raises(ValueError, match="benchmark missing"):
+        portfolio_cli.evaluate_portfolio_prices(
+            prices,
+            lookback=30,
+            min_observations=20,
+            start=index[60],
+            benchmark_prices=benchmark,
+        )
+
+    result = portfolio_cli.evaluate_portfolio_prices(
+        prices,
+        lookback=30,
+        min_observations=20,
+        start=index[60],
+        benchmark_prices=benchmark,
+        benchmark_alignment="intersection",
+    )
+    alignment = result["risk"]["benchmark_alignment"]
+    assert alignment["alignment_mode"] == "intersection"
+    assert alignment["portfolio_coverage_pct"] < 100
+    assert result["canonical_report"]["benchmark"]["alignment"]["alignment_mode"] == "intersection"
+
+
+def test_portfolio_rejects_unknown_benchmark_alignment_without_benchmark_data():
+    index = pd.bdate_range("2022-01-03", periods=80)
+    close = np.linspace(100, 120, len(index))
+    prices = {
+        "AAA": pd.DataFrame(
+            {"open": close, "high": close, "low": close, "close": close},
+            index=index,
+        )
+    }
+    with pytest.raises(ValueError, match="benchmark_alignment"):
+        portfolio_cli.evaluate_portfolio_prices(
+            prices,
+            lookback=20,
+            min_observations=10,
+            benchmark_alignment="partial",
+        )
