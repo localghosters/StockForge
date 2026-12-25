@@ -126,7 +126,8 @@ def test_report_lines_keep_a_space_between_label_and_value():
 
 def test_live_lookbacks_and_band_defaults_are_sane_and_used():
     import live.signals_today as sg
-    assert tuple(config.LIVE_LOOKBACKS) == (100, 150, 200) and 0 <= config.LIVE_BAND <= 0.3
+    assert tuple(config.LIVE_LOOKBACKS) == (50, 100, 200)
+    assert config.LIVE_VOL_TARGET == 0.0 and 0 <= config.LIVE_BAND <= 0.3
     prices = _prices(5)
     saved = config.LIVE_LOOKBACKS
     try:

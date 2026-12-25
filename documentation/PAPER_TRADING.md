@@ -14,7 +14,7 @@ have watched it behave for a meaningful stretch.
    ```bash
    python stockforge.py signals
    ```
-   The basket, lookbacks and volatility target come from `LIVE_TICKERS`, `LIVE_LOOKBACKS` and `LIVE_VOL_TARGET` in `config.py`. The default basket is SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ and DBC. You can also pass your own tickers: `python stockforge.py signals SPY QQQ GLD`.
+   The basket, lookbacks and optional volatility target come from `LIVE_TICKERS`, `LIVE_LOOKBACKS` and `LIVE_VOL_TARGET` in `config.py`. Defaults are the SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ and DBC basket, a 50/100/200 trend vote, and no volatility scaling. You can also pass your own tickers: `python stockforge.py signals SPY QQQ GLD`.
 2. Check `last_date` in the output. If it is not the most recent trading day, the data
    provider hasn't published it yet; run it again later.
 3. Read the table:

@@ -184,6 +184,10 @@ def test_vote_candidates_are_the_documented_twelve_and_the_live_rule_matches_the
     try:
         cands = mod.vote_candidates()
         assert len(cands) == 12 and mod.LIVE_LABEL in cands
-        assert mod.LIVE_LABEL == "50/100/200 vt" + str(int(round(__import__("config").LIVE_VOL_TARGET * 100)))
+        live_vol_label = (
+            "no vt" if not config.LIVE_VOL_TARGET
+            else "vt" + str(int(round(config.LIVE_VOL_TARGET * 100)))
+        )
+        assert mod.LIVE_LABEL == "50/100/200 " + live_vol_label
     finally:
         _restore(saved)

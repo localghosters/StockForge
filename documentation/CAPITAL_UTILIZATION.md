@@ -19,6 +19,10 @@ No real price history was available (only 3-row fixtures, no network). Every num
 from **synthetic** data. It demonstrates mechanisms; it says nothing about how SPY, TLT, GLD,
 VNQ or DBC actually performed. For the real per-asset report run:
 
+The synthetic `live_rule` figures below used the retired 100/150/200 vote and 15% volatility
+target. Current defaults use an unscaled 50/100/200 vote; the old figures are not results for
+the current configuration.
+
 ```bash
 python -m research.capital_utilization SPY QQQ EFA TLT GLD IEF EEM VNQ DBC
 ```
