@@ -7,7 +7,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 import pandas as pd
-from scipy.stats import ks_2samp, ttest_ind
+from scipy.stats import ks_2samp, t, ttest_ind
 
 from research.forecasting_models import calibration_curve
 
@@ -123,8 +123,26 @@ def performance_degradation_test(
                 "reason": "not enough baseline observations", "observations": int(len(joined))}
     baseline_mean = float(np.mean(baseline))
     recent_mean = float(np.mean(recent))
-    if np.std(recent) == 0 and np.std(baseline) == 0:
+    recent_variance = float(np.var(recent, ddof=1))
+    baseline_variance = float(np.var(baseline, ddof=1))
+    if recent_variance == 0 and baseline_variance == 0:
         p_value = 1.0
+    elif recent_variance == 0 or baseline_variance == 0:
+        # Welch's statistic is defined when only one sample variance is zero,
+        # but scipy warns while computing moments for the constant sample.
+        recent_component = recent_variance / len(recent)
+        baseline_component = baseline_variance / len(baseline)
+        standard_error_squared = recent_component + baseline_component
+        difference = recent_mean - baseline_mean
+        if standard_error_squared == 0:
+            p_value = 0.0 if difference > 0 else 1.0
+        else:
+            degrees_of_freedom = standard_error_squared**2 / (
+                recent_component**2 / (len(recent) - 1)
+                + baseline_component**2 / (len(baseline) - 1)
+            )
+            statistic = difference / math.sqrt(standard_error_squared)
+            p_value = float(t.sf(statistic, degrees_of_freedom))
     else:
         test = ttest_ind(recent, baseline, equal_var=False, alternative="greater")
         p_value = float(test.pvalue) if math.isfinite(float(test.pvalue)) else 1.0

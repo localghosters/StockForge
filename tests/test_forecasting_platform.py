@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import t
 
 from backtesting.engine import run_backtest
 from portfolio.intelligence import (
@@ -1129,6 +1130,25 @@ def test_rolling_performance_and_degradation_test_independently():
         performance_degradation_test([0.0] * 50, [0.1] * 50, window=10, alpha=1.5)
     with pytest.raises(ValueError, match="binary"):
         performance_degradation_test([0, 2] * 25, [0.5] * 50, kind="direction", window=10)
+
+
+def test_performance_degradation_test_handles_one_constant_sample_without_warning():
+    baseline = np.linspace(0.01, 0.20, 40)
+    recent = np.ones(20)
+    result = performance_degradation_test(
+        np.zeros(60),
+        np.r_[baseline, recent],
+        window=20,
+        min_observations=20,
+    )
+    assert result["degraded"] is True
+    assert result["p_value"] < 0.05
+    baseline_variance = np.var(baseline, ddof=1)
+    expected_statistic = (np.mean(recent) - np.mean(baseline)) / np.sqrt(
+        baseline_variance / len(baseline)
+    )
+    expected_p = t.sf(expected_statistic, len(baseline) - 1)
+    assert result["p_value"] == pytest.approx(expected_p)
 
 
 def test_calibration_degradation_shift_drift_and_monitor_alerts():
