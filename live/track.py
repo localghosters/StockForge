@@ -70,7 +70,9 @@ def simulate(targets, prices, fee_rate=0.001, cash_rate=0.0):
     intraday = (closes.reindex(days) / opens.reindex(days) - 1).fillna(0.0)
     gross = (1 + (w_old * overnight).sum(axis=1)) * (1 + (w_new * intraday).sum(axis=1)) - 1
     turnover = (w_new - w_old).abs().sum(axis=1)
-    cash = (1 - w_new.sum(axis=1)).clip(lower=0) * cash_rate / 252
+    old_cash = (1 - w_old.sum(axis=1)).clip(lower=0)
+    new_cash = (1 - w_new.sum(axis=1)).clip(lower=0)
+    cash = (old_cash + new_cash) * 0.5 * cash_rate / 252
     paper = gross - turnover * fee_rate + cash
 
     bh = closes_ff.pct_change().reindex(days).mean(axis=1).fillna(0.0)

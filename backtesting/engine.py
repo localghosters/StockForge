@@ -245,7 +245,12 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
         execution_cost_fraction = transaction_cost / equity
         borrow_cost = 0.0
         exposure = held if fill == "close" else end_position
-        cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / 252
+        if fill == "next_open":
+            cash_return = _split_session_exposure_cash(
+                held, end_position, cash_rate
+            )
+        else:
+            cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / 252
         cash_returns.append(cash_return)
         positions.append(end_position)
         turnovers.append(traded)
@@ -318,6 +323,13 @@ def _buy_hold_equity(close, open_prices, initial_capital, fill):
             / close.iloc[1:-1].to_numpy(dtype=float) - 1
         )
     return initial_capital * np.cumprod(1 + returns)
+
+
+def _split_session_exposure_cash(old_exposure, new_exposure, cash_rate):
+    """Approximate the separate overnight and intraday exposure for daily cash yield."""
+    cash_fraction_old = max(0.0, 1.0 - abs(float(old_exposure)))
+    cash_fraction_new = max(0.0, 1.0 - abs(float(new_exposure)))
+    return (cash_fraction_old + cash_fraction_new) * 0.5 * cash_rate / 252
 
 
 def _run_backtest_without_stop(
@@ -425,7 +437,9 @@ def _run_backtest_without_stop(
         if fill == "next_open" and i:
             gross = (1 + held * overnight) * (1 + actual_position * intraday) - 1
             exposure = actual_position
-            cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / 252
+            cash_return = _split_session_exposure_cash(
+                held, actual_position, cash_rate
+            )
             borrow_cost = max(0.0, -exposure) * borrow_rate / 252
         elif fill == "close":
             exposure = held

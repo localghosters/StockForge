@@ -51,6 +51,10 @@ python stockforge.py track
 
 reads `results/signals_log.csv` and simulates following your signals with the same timing the backtests assume (weights decided at a close take effect at the next open, every change pays the fee `LIVE_FEE_RATE`). It compares the result with equal-weight buy & hold of the same assets and prints total return, max drawdown, average exposure and turnover. Until there are 60 trading days of history it says so and withholds annualised figures: a few weeks of results mean almost nothing. The live signal drawdown guard also stays inactive until it has those 60 paper-trading days. The dashboard's *Paper tracking* tab shows the same thing with charts.
 
+On a rebalance day, cash yield averages the cash fraction held overnight and the cash
+fraction held after the next-open rebalance. This avoids applying the final target's cash
+fraction to the full session on the first day of an entry or exit.
+
 Days you didn't run the script keep the previous weights, and running it twice for the same market day is harmless (the later run wins).
 
 ## What to track

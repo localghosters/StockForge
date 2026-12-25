@@ -2,6 +2,16 @@
 
 All notable changes to StockForge are documented here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Next-open backtests and paper-tracking simulations now split idle-cash yield across old and new exposure on rebalance days, rather than applying the new exposure's full cash fraction to the whole session. This reduces the first-session cash-yield bias on entries, exits and weight changes. The legacy close-fill and steady-state partial-exposure behavior is unchanged.
+
+### Documentation
+
+- Added a repository audit, implementation change summary and honest research report that clearly separates fixture validation from real-market evidence.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added

@@ -79,6 +79,19 @@ def test_uninvested_portfolio_earns_the_cash_rate():
     assert np.allclose(sim["paper_return"], 0.05 / 252)
 
 
+def test_next_open_rebalance_splits_cash_across_old_and_new_exposure():
+    px = _gappy_prices()
+    targets = _targets([px.index[1]], [[1.0]])
+    sim = simulate(targets, {"AAA": px}, fee_rate=0.0, cash_rate=0.05)
+
+    entry_day = px.index[2]
+    assert np.isclose(
+        sim.loc[entry_day, "paper_return"],
+        px.loc[entry_day, "close"] / px.loc[entry_day, "open"] - 1
+        + 0.5 * 0.05 / 252,
+    )
+
+
 def test_different_trading_calendars_do_not_create_nans():
     a = _gappy_prices(20)
     b = _gappy_prices(20).drop(_gappy_prices(20).index[[6, 7, 12]])      # B has holidays A does not
