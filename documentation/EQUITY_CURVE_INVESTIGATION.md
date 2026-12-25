@@ -117,6 +117,26 @@ skipped tests require Streamlit, which is not installed in the isolated test env
 No full historical backtest, full-suite test run, dashboard screenshot comparison, or
 remote validation run was possible from the available data/network conditions.
 
+## Independent integrity repair
+
+The repair branch adds a separate reconciliation module that independently reconstructs
+the strategy and gross equity curves from daily return series, compares net return
+components, reconstructs the configured Buy & Hold fill timing, validates data and
+execution-cost audit totals, and rejects tampered or internally inconsistent results.
+Verified canonical reports now expose these checks under `integrity`. The dashboard's
+existing per-asset failure handling reports rejected backtests as skipped assets instead
+of presenting them as valid curves.
+
+Direct backtests also now reject duplicate and unsorted dates, and OHLC validation rejects
+internally inconsistent open/high/low/close rows instead of passing them into accounting.
+One deterministic manifest at `tests/fixtures/synthetic_equity_manifest.json` records the
+synthetic stress-test setup and explicitly distinguishes it from historical data.
+It does not create or claim any market-history provenance.
+
+The separate reconciliation suite has 100 deterministic randomized accounting cases plus
+tampered-equity, OHLC, duplicate-date, unsorted-date, rising, falling, flat, short,
+no-trade and cost regressions. The full suite passes with 495 tests.
+
 ## Remaining limitations
 
 - The 8-of-9 current-period result remains unreproduced and unattributed until the exact

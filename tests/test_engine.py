@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 from backtesting.engine import run_backtest
 from backtesting.execution import ExecutionCostModel
+from backtesting.reconciliation import BacktestIntegrityError, reconcile_backtest_accounting
 from portfolio.diagnostics import action_log
 
 
@@ -188,3 +189,50 @@ def test_invalid_frames_fail_with_clear_errors():
     pytest.raises(ValueError, run_backtest, pd.DataFrame({"close": [100], "signal": [float("nan")]}), 1000, 0.0)
     pytest.raises(ValueError, run_backtest, pd.DataFrame({"close": [100], "signal": [1], "open": [0]}),
                   1000, 0.0, fill="next_open")
+
+
+def test_duplicate_and_unsorted_dates_are_rejected():
+    duplicate = pd.DataFrame(
+        {"close": [100, 101], "signal": [1, 1]},
+        index=pd.to_datetime(["2024-01-02", "2024-01-02"]),
+    )
+    unsorted = pd.DataFrame(
+        {"close": [101, 100], "signal": [1, 1]},
+        index=pd.to_datetime(["2024-01-03", "2024-01-02"]),
+    )
+    with pytest.raises(ValueError, match="unique"):
+        run_backtest(duplicate, 1000, 0.0)
+    with pytest.raises(ValueError, match="sorted"):
+        run_backtest(unsorted, 1000, 0.0)
+
+
+def test_tampered_accounting_is_rejected_by_independent_reconciliation():
+    prices = _next_open_prices([100.0, 110.0, 121.0], [1.0, 1.0, 1.0])
+    out = run_backtest(prices, 100_000, 0.0, fill="next_open")
+    tampered = out.copy()
+    tampered.loc[tampered.index[-1], "equity"] = 999.0
+    with pytest.raises(BacktestIntegrityError, match="equity is not reconstructed"):
+        reconcile_backtest_accounting(tampered, initial_capital=100_000, fill="next_open")
+
+
+def test_deterministic_randomized_accounting_reconciliation():
+    rng = __import__("numpy").random.default_rng(20261225)
+    import numpy as np
+    for seed in range(100):
+        n = 12 + seed % 20
+        close = 100 * np.exp(np.cumsum(rng.normal(0.0002, 0.02, n)))
+        opens = np.r_[close[0], close[:-1] * (1 + rng.normal(0, 0.002, n - 1))]
+        signal = rng.choice([-1.0, -0.25, 0.0, 0.5, 1.0], size=n)
+        frame = pd.DataFrame(
+            {"open": opens, "close": close, "signal": signal},
+            index=pd.bdate_range("2024-01-01", periods=n),
+        )
+        out = run_backtest(
+            frame,
+            100_000,
+            0.001,
+            borrow_rate=0.02,
+            fill="next_open",
+        )
+        check = out.attrs["integrity"]
+        assert check["status"] == "verified"
