@@ -58,6 +58,12 @@ def donchian_breakout(prices):
                         gated=False, allow_short=False)
 
 
+def donchian_breakout_short(prices):
+    """Direct Donchian breakout that can open both long and short positions."""
+    return build_signal(prices, strategies=[trend_breakout],
+                        gated=False, allow_short=True)
+
+
 def rsi2_mean_reversion(prices):
     """Direct RSI(2) mean-reversion strategy."""
     return build_signal(prices, strategies=[mean_reversion],
@@ -83,6 +89,7 @@ STRATEGIES = {
     "sma200": sma200,
     "buy_and_hold": buy_and_hold,
     "donchian_breakout": donchian_breakout,
+    "donchian_breakout_short": donchian_breakout_short,
     "rsi2_mean_reversion": rsi2_mean_reversion,
     "momentum_12_1": momentum_12_1,
 }
@@ -98,6 +105,7 @@ DESCRIPTIONS = {
     "sma200": "hold when the close is above the 200 day average",
     "buy_and_hold": "control: always invested",
     "donchian_breakout": "Donchian 20/10 day breakout, direct and long only",
+    "donchian_breakout_short": "Donchian 20/10 day breakout, direct, long and short",
     "rsi2_mean_reversion": "RSI(2) mean reversion, direct and long only",
     "momentum_12_1": "12-month momentum with a 1-month skip, long only",
 }

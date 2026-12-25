@@ -66,6 +66,12 @@ def test_summarize_known_series():
     assert abs(flat["annual"] - (1.001 ** 252 - 1)) < 1e-9
 
 
+def test_summarize_includes_starting_capital_in_drawdown_peak():
+    idx = pd.bdate_range("2020-01-01", periods=2)
+    result = summarize(pd.Series([-0.1, 0.02], index=idx))
+    assert abs(result["max_dd"] + 0.1) < 1e-12
+
+
 def test_rf_is_subtracted_before_ranking():
     # a stream that merely earns the cash rate has an excess Sharpe near zero, so it must lose to a real edge
     idx = pd.bdate_range("2005-01-03", "2016-12-31")
@@ -74,6 +80,30 @@ def test_rf_is_subtracted_before_ranking():
     edge = pd.Series(0.05 / 252 + 0.0004 + rng.normal(0, 0.005, len(idx)), idx)
     wf = walk_forward({"cash": cash_like, "edge": edge}, min_train_years=8, rf=0.05)
     assert (wf["choices"]["chosen"] == "edge").all()
+
+
+def test_drawdown_guardrail_rejects_high_sharpe_candidate_with_deeper_drawdown():
+    idx = pd.bdate_range("2005-01-03", "2016-12-31")
+    noise = np.where(np.arange(len(idx)) % 2 == 0, 0.001, -0.001)
+    benchmark = pd.Series(0.0002 + noise, index=idx)
+    risky = pd.Series(0.005 + noise * 0.1, index=idx)
+    risky.iloc[100] = -0.5
+    streams = {
+        "risky": risky,
+        "safe": benchmark,
+        "buy_and_hold": benchmark,
+    }
+
+    unguarded = walk_forward(streams, min_train_years=8)
+    guarded = walk_forward(
+        streams, min_train_years=8, drawdown_guardrail="buy_and_hold",
+    )
+
+    assert unguarded["choices"].iloc[0]["chosen"] == "risky"
+    assert guarded["choices"].iloc[0]["chosen"] == "safe"
+    assert guarded["choices"].iloc[0]["train_max_dd"] >= (
+        guarded["choices"].iloc[0]["guardrail_max_dd"] - 1e-12
+    )
 
 
 def _fake_prices(seed, n=5200):
