@@ -2,6 +2,11 @@
 
 All notable changes to StockForge are documented here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+- Optional Alpaca stock bar provider (mock-tested only) and candle viewer in the Advanced Market data tab.
+- Session-aware 15m/1h/4h candle construction. Backtests remain daily.
+
 ## [Unreleased]
 
 ### Added

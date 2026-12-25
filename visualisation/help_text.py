@@ -1318,4 +1318,32 @@ HELP = {
         "Hover for exact values. It reflects the settings of the run that produced it, not the "
         "current inputs.",
     ),
+    "alpaca_section": Help(
+        "Alpaca bars",
+        "Downloads US stock and ETF candles from Alpaca for inspection. It does not feed the "
+        "backtests, which remain daily.",
+        "Check what intraday coverage your account returns.",
+        "Needs APCA_API_KEY_ID and APCA_API_SECRET_KEY. No orders are placed.",
+    ),
+    "alpaca_timeframe": Help(
+        "Candle interval",
+        "1d uses Alpaca's daily bars. 15m, 1h and 4h are built from 15-minute bars, regular hours "
+        "only, anchored at 09:30 New York time. The last candle of a day can be shorter.",
+        note="Candles that are unfinished or missing a 15-minute bar are dropped and counted.",
+    ),
+    "alpaca_feed": Help(
+        "Data feed",
+        "iex is one exchange, so volume and prices can differ from the whole market. sip is the "
+        "consolidated tape and may need a paid plan for recent data.",
+        note="Prices are requested adjusted for splits and dividends, so history can be revised later.",
+    ),
+    "alpaca_load": Help(
+        "Load candles",
+        "Requests the symbol and date range, then shows row count, coverage, dropped candles and a "
+        "closing-price chart.",
+        note="Timestamps are candle start times in UTC (dates for 1d). Coverage is not verified "
+        "against a second source.",
+    ),
+    "alpaca_symbol": Help("Symbol", "A US stock or ETF symbol, such as SPY."),
+    "alpaca_start": Help("Start date", "First date requested. Long intraday ranges take many pages."),
 }

@@ -58,6 +58,7 @@ from research.predictive import (
     make_targets,
     walk_forward_evaluate,
 )
+from visualisation.alpaca_section import render_alpaca
 from visualisation.help_ui import field, heading, inject_css, inline, metric, note
 from visualisation.overview import capital_allocation, per_asset_table
 from visualisation.scorecard_tab import render_scorecard_tab
@@ -947,6 +948,7 @@ with tab_predict:
         )
 
 with tab_market:
+    render_alpaca()
     st.subheader("Market data quality and provenance")
     quality_ticker = field("Data ticker", "quality_ticker", st.selectbox, tickers or ["SPY"], key="quality_ticker")
     if inline("data_quality_check", st.button, "Inspect data quality", key="quality_check"):

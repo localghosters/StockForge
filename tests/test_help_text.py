@@ -13,7 +13,8 @@ import pytest
 from visualisation.help_text import HELP, Help
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = [ROOT / "dashboard.py", ROOT / "visualisation" / "scorecard_tab.py"]
+SOURCES = [ROOT / "dashboard.py", ROOT / "visualisation" / "scorecard_tab.py",
+           ROOT / "visualisation" / "alpaca_section.py"]
 PIPELINE = ROOT / "backtesting" / "pipeline.py"
 METRICS = ROOT / "portfolio" / "metrics.py"
 
