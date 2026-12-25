@@ -172,6 +172,74 @@ def test_benchmark_requires_matched_observations_and_reports_relative_return():
         )
 
 
+def test_benchmark_intersection_mode_reports_partial_coverage_and_period():
+    prices = _prices()
+    signal = pd.Series([1, 1, 1, 0, 0, 0], index=prices.index)
+    benchmark = prices.drop(index=prices.index[[2, 4]])
+    result = evaluate_strategy(
+        prices,
+        market="US",
+        asset="AAPL",
+        signal=signal,
+        benchmark_prices=benchmark,
+        benchmark_alignment="intersection",
+    )
+    alignment = result["report"]["benchmark"]["alignment"]
+
+    assert alignment["alignment_mode"] == "intersection"
+    assert alignment["portfolio_observation_count"] == len(prices) - 1
+    assert alignment["matched_date_count"] < alignment["portfolio_observation_count"]
+    assert alignment["portfolio_coverage_pct"] < 100
+    assert alignment["covers_full_portfolio_period"] is False
+    assert result["report"]["benchmark"]["portfolio_comparison_metrics"] is not None
+    assert any("intersection" in warning for warning in result["report"]["warnings"])
+    assert result["unified_report"]["schema_version"] == 1
+
+
+def test_benchmark_intersection_rejects_empty_or_invalid_coverage():
+    prices = _prices()
+    signal = pd.Series([1, 1, 1, 0, 0, 0], index=prices.index)
+    with pytest.raises(ValueError, match="at least two common price observations"):
+        evaluate_strategy(
+            prices,
+            market="US",
+            asset="AAPL",
+            signal=signal,
+            benchmark_prices=prices.iloc[[0]],
+            benchmark_alignment="intersection",
+        )
+    with pytest.raises(ValueError, match="benchmark_alignment"):
+        evaluate_strategy(
+            prices,
+            market="US",
+            asset="AAPL",
+            signal=signal,
+            benchmark_alignment="forward_fill",
+        )
+
+
+def test_portfolio_evaluation_intersection_scopes_relative_metrics_to_coverage():
+    prices = _prices()
+    benchmark = prices.drop(index=prices.index[[2]])
+    targets = pd.DataFrame(
+        {"AAPL": [1.0] * len(prices)},
+        index=prices.index,
+    )
+    result = evaluate_portfolio(
+        {"AAPL": prices},
+        targets,
+        market="United States",
+        benchmark_prices=benchmark,
+        benchmark_alignment="intersection",
+    )
+
+    alignment = result["report"]["benchmark"]["alignment"]
+    assert alignment["alignment_mode"] == "intersection"
+    assert alignment["matched_date_count"] < alignment["portfolio_observation_count"]
+    assert result["report"]["benchmark"]["portfolio_comparison_metrics"] is not None
+    assert result["unified_report"]["report_schema"] == "stockforge.research-report"
+
+
 def test_metrics_are_explicit_when_undefined_and_report_is_reproducible(tmp_path):
     prices = _prices()
     signal = pd.Series(0.0, index=prices.index)

@@ -39,6 +39,18 @@ Follow this order before believing a result:
 
 ## Portfolio construction and risk
 
+The portfolio research CLI and dashboard require strict benchmark coverage by
+default for benchmark-relative results. `--benchmark-alignment intersection`
+is an explicit alternative that reports matched-date coverage and excluded
+observations; it must not be interpreted as a full-period comparison. See
+[benchmark contracts](BENCHMARKS.md) and [historical scenario validation](HISTORICAL_VALIDATION.md).
+
+Point-in-time membership is only as reliable as its supplied source. The
+universe API validates intervals and checks decision-date membership but does
+not infer constituents from present-day symbols or manufacture delisting
+returns. Review [the point-in-time universe contract](POINT_IN_TIME_UNIVERSES.md)
+before making historical-universe claims.
+
 `portfolio.allocation.allocate_weights()` supports equal weight, inverse volatility,
 minimum variance, maximum Sharpe and equal-risk-contribution (risk parity). All are
 long-only. Bounds are checked per asset and outputs are normalized to the largest

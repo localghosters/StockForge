@@ -633,6 +633,14 @@ HELP = {
         "More frequent rebalancing can keep allocations near target but increases turnover and fees.",
         "Weights drift with asset returns between scheduled rebalances.",
     ),
+    "portfolio_benchmark_alignment": Help(
+        "Benchmark date alignment",
+        "How portfolio returns are matched with benchmark observations for benchmark-relative metrics.",
+        "Strict mode is the default and rejects a benchmark that misses any portfolio return date. "
+        "Intersection mode is an explicit opt-in that compares only dates observed in both series.",
+        "Intersection results include excluded-date and coverage diagnostics and do not represent the "
+        "full portfolio period when coverage is incomplete.",
+    ),
     "portfolio_lookback": Help(
         "Lookback observations",
         "The maximum number of prior complete return observations used for each weight estimate.",

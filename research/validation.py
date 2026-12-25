@@ -8,6 +8,10 @@ from typing import Callable, Iterable, Mapping, Sequence
 import numpy as np
 import pandas as pd
 
+from reporting.migrations import normalize_report
+from reporting.models import ReportModel
+from reporting.serialization import export_report
+
 
 @dataclass(frozen=True)
 class WalkForwardStrategyConfig:
@@ -452,7 +456,7 @@ def make_research_report(
     warnings=None,
 ):
     """Create a machine-readable report containing all assumptions and results."""
-    required = {
+    legacy = {
         "strategy_config": strategy_config,
         "data_period": data_period,
         "assets": list(assets),
@@ -469,23 +473,43 @@ def make_research_report(
             "Daily OHLCV simulation does not reproduce market microstructure.",
         ],
     }
-    return required
+    return ReportModel(
+        report_type="StockForge chronological validation report",
+        sections={
+            "strategy": strategy_config,
+            "data": {"period": data_period, "assets": list(assets)},
+            "execution": execution_assumptions,
+            "costs": costs,
+            "benchmark": benchmark,
+            "performance": performance,
+            "risk": risk,
+            "validation": validation,
+            "robustness": robustness,
+        },
+        metadata={"assets": list(assets), "data_period": data_period},
+        warnings=legacy["warnings"],
+        limitations=legacy["limitations"],
+        extensions=legacy,
+    ).to_dict()
 
 
 def export_research_report(report, path):
     """Write a reproducible JSON report and return the resolved path."""
     if not isinstance(report, Mapping):
         raise ValueError("report must be a mapping")
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(report, indent=2, sort_keys=True, default=str) + "\n")
-    return path.resolve()
+    normalized = normalize_report(report)
+    return export_report(normalized, path, format="json")
 
 
 def render_research_report_markdown(report):
     """Render a human-readable snapshot of a structured research report."""
     if not isinstance(report, Mapping):
         raise ValueError("report must be a mapping")
+    if report.get("report_schema") is not None:
+        normalized = normalize_report(report)
+        report = {**normalized, **dict(report)}
+    else:
+        report = normalize_report(report)
     lines = [
         "# StockForge Research Report",
         "",

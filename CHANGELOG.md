@@ -6,6 +6,11 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Added
 
+- Added provider-neutral point-in-time universe records with inclusive membership intervals, explicit lifecycle statuses, sourced coverage, verification metadata, asset diagnostics, date-specific snapshots and deterministic fingerprints.
+- Added benchmark datasets and registry with price/total-return distinctions, manifest round-trips, provenance and compatibility checks, plus strict and explicit intersection date alignment with coverage diagnostics.
+- Added a shared schema-v1 report envelope, strict JSON normalization, Markdown rendering and loss-preserving migrations for supported canonical, portfolio, forecast, validation, experiment and research report families.
+- Added reusable historical cost/slippage scenario validation using chronological folds and exactly one predeclared scenario on the final holdout, with optional universe/benchmark checks, versioned report persistence and `research-data` CLI commands.
+- Integrated explicit benchmark-alignment policy in portfolio CLI/dashboard workflows and schema validation in dashboard report downloads.
 - Added `PortfolioEngineV3` and `PortfolioEngineConfig`, an additive portfolio-level interface over the canonical aligned OHLC engine.
 - Added empirical loss VaR and expected shortfall with an explicit sign convention and estimator, plus reconciled portfolio fields for equity, cash, exposure, turnover and transaction costs.
 - Added trailing momentum allocation with an all-cash result when no asset has positive trailing log-return momentum.
@@ -20,6 +25,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 - Portfolio risk summaries now exclude the initial zero-return seed bar and gracefully mark risk attribution unavailable for short/all-cash histories.
 - V3 report fingerprints now include V3 configuration and risk diagnostics.
 - V3 treats target weights as close-dated decisions and shifts them one matched session before next-open fills, making signal timing explicit and causal.
+- Point-in-time universe eligibility is now checked only for decisions that can affect the requested evaluation window, not unrelated target rows outside it.
 - Removed SciPy's precision-loss warning in the model-degradation check for one constant sample by calculating the Welch statistic directly for that defined case.
 
 ### Fixed
@@ -28,6 +34,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Documentation
 
+- Added point-in-time universe, benchmark, report-schema migration and historical-validation guides; updated CLI/dashboard usage, README, V3 roadmap and changelog.
 - Added a repository audit, implementation change summary and honest research report that clearly separates fixture validation from real-market evidence.
 
 ## [3.0.0] - 2026-12-25

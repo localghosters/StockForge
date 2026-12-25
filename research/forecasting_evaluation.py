@@ -15,6 +15,7 @@ import pandas as pd
 from data.dataset import fingerprint_dataset
 from data.markets import exchange_from_symbol, get_market_profile, infer_market
 from data.universe import INDEX_UNIVERSES, PointInTimeUniverse
+from reporting.migrations import normalize_report
 from research.forecasting import (
     walk_forward_ensemble_evaluate,
     walk_forward_evaluate_extended,
@@ -674,6 +675,7 @@ def evaluate_asset_forecasts(
         "seed": config.seed,
         "generated_at": None,
     }
+    report["unified_report"] = normalize_report(report)
     return _safe(report)
 
 
@@ -717,6 +719,7 @@ def evaluate_multi_market_forecasts(
         "evaluation_id": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
         "generated_at": None,
     }
+    report["unified_report"] = normalize_report(report)
     return _safe(report)
 
 
