@@ -3,6 +3,9 @@
     pip install -r requirements.txt
     python stockforge.py dashboard        # or: streamlit run dashboard.py
 
+After a backtest the page shows four tabs: Backtest Overview, Paper tracking, Monitoring and
+Scorecard. Everything else is in the Advanced Dashboard section below them.
+
 Live tabs (Today's signals, Paper tracking) use the basket in config.py; the research tabs
 use the sidebar settings and the same pipeline as main.py, so numbers match the CLI.
 """
@@ -52,6 +55,7 @@ from research.predictive import (
     walk_forward_evaluate,
 )
 from visualisation.help_ui import field, heading, inject_css, inline, metric, note
+from visualisation.overview import capital_allocation, per_asset_table
 from visualisation.scorecard_tab import render_scorecard_tab
 from visualisation.optimisation_tab import render_optimisation_tab
 from visualisation.intelligence_tab import render_market_intelligence_tab
@@ -186,7 +190,7 @@ def live_loader(ticker, start, end=None):
 
 # ----------------------------------------------------------------- sidebar
 st.sidebar.title("📈 StockForge")
-st.sidebar.caption("These settings drive the research tabs (Overview to Parameter sweep). The live tabs use config.py.")
+st.sidebar.caption("These settings drive the backtest views. Today's signals and Paper tracking use config.py.")
 with st.sidebar:
     picked = field("Tickers", "tickers", st.multiselect, config.TICKERS, default=config.TICKERS)
     extra = field("Extra tickers (comma separated)", "extra_tickers", st.text_input, placeholder="TCS.NS, NVDA")
@@ -249,6 +253,7 @@ st.caption(f"v{__version__}  |  portfolio research, trend-following signals, pap
            "not financial advice")
 if run:
     out = {}
+    failed = {}
     with st.spinner("Running backtests..."):
         for t in tickers:
             try:
@@ -256,20 +261,30 @@ if run:
                             adx_trend, adx_range, vol_cap, strategy_params, fill, strategy_name,
                             cash_rate, spread_bps, slippage_bps)
                 if r is None:
+                    failed[t] = "no data found"
                     st.warning(f"{t}: no data found, skipped.")
                 else:
                     out[t] = r
             except Exception as e:
+                failed[t] = str(e)
                 st.error(f"{t}: {e}")
     st.session_state["out"] = out
+    st.session_state["run_info"] = {"tickers": list(tickers), "failed": failed}
 out = st.session_state.get("out", {})
 NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-tab_today, tab_paper, tab_portfolio, tab_predict, tab_market, tab_validation, tab_monitoring, tab_card, tab_over, tab_detail, tab_trades, tab_sweep, tab_optimise, tab_intel, tab_forecast, tab_pintel, tab_reports = st.tabs(
-    ["Today's signals", "Paper tracking", "Portfolio research", "Predictive & risk",
-     "Market data", "Validation & reports", "Monitoring", "Scorecard", "Overview",
-     "Ticker detail", "Trades & export", "Parameter sweep", "Strategy research & optimisation",
-     "Market intelligence", "Forecasting lab", "Portfolio intelligence", "Research reports"])
+tab_over, tab_paper, tab_monitoring, tab_card = st.tabs(
+    ["Backtest Overview", "Paper tracking", "Monitoring", "Scorecard"])
+# An expander rather than a separate page: everything inside still runs, so widget values
+# and results survive when the section is closed.
+advanced = st.expander("Advanced Dashboard")
+(tab_today, tab_portfolio, tab_predict, tab_market, tab_validation, tab_metrics, tab_detail,
+ tab_trades, tab_sweep, tab_optimise, tab_intel, tab_forecast, tab_pintel,
+ tab_reports) = advanced.tabs(
+    ["Today's signals", "Portfolio research", "Predictive & risk", "Market data",
+     "Validation & reports", "All metrics", "Ticker detail", "Trades & export",
+     "Parameter sweep", "Strategy research & optimisation", "Market intelligence",
+     "Forecasting lab", "Portfolio intelligence", "Research reports"])
 
 with tab_today:
     heading("Today's target weights", "today_tab")
@@ -351,6 +366,7 @@ with tab_paper:
     st.caption("Follows your logged signals with realistic timing (weights decided at a close take effect at the next open, "
                "and every change pays the fee) and compares the result with equal-weight buy & hold of the same assets. "
                "Judge over months, not days.")
+    st.caption("To log signals, open Advanced Dashboard below, then Today's signals.")
     p1, p2 = st.columns(2)
     p_fee = field("Fee rate", "p_fee", st.number_input, 0.0, 0.05, float(config.LIVE_FEE_RATE), step=0.0005,
                   format="%.4f", key="p_fee", container=p1)
@@ -866,7 +882,43 @@ with tab_monitoring:
         st.warning(f"Paper account monitoring unavailable: {exc}")
 
 with tab_over:
-    heading("Summary", "overview_summary")
+    run_info = st.session_state.get("run_info")
+    if not run_info or not run_info["tickers"]:
+        st.info(NEED_RUN)
+    else:
+        allocation = capital_allocation(out)
+        heading("Capital allocation", "overview_allocation")
+        invested_col, cash_col = st.columns(2)
+        average = allocation["average"]
+        metric("Invested", format_metric("average_exposure", average["invested"]),
+               "overview_invested", container=invested_col)
+        metric("Cash", format_metric("average_exposure", average["cash"]),
+               "overview_cash", container=cash_col)
+        if out:
+            st.caption(
+                f"Average over the scored period, equal weight across {len(out)} backtested "
+                f"ticker(s). Each is a separate backtest, not one portfolio. On the last bar: "
+                f"{format_metric('average_exposure', allocation['latest']['invested'])} invested, "
+                f"{format_metric('average_exposure', allocation['latest']['cash'])} cash."
+            )
+
+        heading("Performance by ticker", "overview_table")
+        table = per_asset_table(run_info["tickers"], out)
+        st.dataframe(table, width="stretch", hide_index=True, height=35 * (len(table) + 1) + 3,
+                     column_config={"Ticker": st.column_config.TextColumn(pinned=True)})
+        st.caption("Columns marked Buy & Hold are the benchmark; all others are the strategy. "
+                   "N/A means the value is not defined or could not be calculated.")
+        for ticker, reason in run_info["failed"].items():
+            st.caption(f"{ticker} has no results: {reason}")
+
+        if out:
+            heading("Strategy equity", "overview_equity", level="bold")
+            st.plotly_chart(overview_figure(out), use_container_width=True)
+            heading("Strategy vs buy & hold", "overview_compare", level="bold")
+            st.plotly_chart(compare_figure(out), use_container_width=True)
+
+with tab_metrics:
+    heading("All metrics", "overview_summary")
     if not out:
         st.info(NEED_RUN)
     else:
@@ -878,11 +930,6 @@ with tab_over:
             for ticker, result in out.items()
         }).T
         st.dataframe(summary_table, use_container_width=True)
-        left, right = st.columns(2)
-        heading("Strategy equity", "overview_equity", level="bold", container=left)
-        left.plotly_chart(overview_figure(out), use_container_width=True)
-        heading("Strategy vs buy & hold", "overview_compare", level="bold", container=right)
-        right.plotly_chart(compare_figure(out), use_container_width=True)
 
 with tab_detail:
     heading("Ticker detail", "detail_tab")
@@ -898,9 +945,12 @@ with tab_detail:
         }
         summary_metrics = [(k, v) for k, v in o["summary"].items() if k != "canonical_report"]
         currency = o["summary"]["canonical_report"]["currency"]
-        for c, (k, v) in zip(st.columns(len(summary_metrics)), summary_metrics):
+        # Four to a row: all of them side by side squeezes each card to a few characters.
+        for i, (k, v) in enumerate(summary_metrics):
+            if i % 4 == 0:
+                row = st.columns(4)
             metric(k.replace("_", " "), format_metric(k, v, currency),
-                   metric_help.get(k, f"m_{k}"), container=c, suffix=f"_{k}")
+                   metric_help.get(k, f"m_{k}"), container=row[i % 4], suffix=f"_{k}")
         show_regimes = inline("shade_regimes", st.checkbox, "Shade regimes (green trend, blue range, red crisis)", True)
         heading("Price, equity and drawdown", "detail_chart", level="bold")
         st.plotly_chart(detail_figure(o["result"], o["actions"], show_regimes), use_container_width=True)
