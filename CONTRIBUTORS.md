@@ -6,6 +6,7 @@ Thank you to everyone who has contributed to this project!
 - [@Daniel234775](https://github.com/Daniel234775)
 - [@samarthchugh0602](https://github.com/samarthchugh0602)
 - [@rushilbihani-rgb](https://github.com/rushilbihani-rgb)
+- [@claude](https://github.com/claude)
 - [@coolguy173](https://github.com/coolguy173)
 - [@dependabot[bot]](https://github.com/apps/dependabot)
 - [@github-actions[bot]](https://github.com/apps/github-actions)
