@@ -94,6 +94,8 @@ def test_v3_engine_returns_reconciled_portfolio_ledger():
     assert result["report"]["engine"] == "PortfolioEngineV3"
     assert result["tail_risk"]["method"] == "historical"
     assert result["portfolio_risk"]["observations"] == len(daily) - 1
+    assert result["parametric_tail_risk"]["method"] == "normal_parametric"
+    assert result["rolling_risk"].index.equals(result["daily"].index[1:])
     json.dumps(result["report"], allow_nan=False)
 
 
@@ -222,6 +224,20 @@ def test_v3_rejects_misaligned_price_dates_and_unsorted_targets():
     targets.index = targets.index.tz_localize("UTC")
     with pytest.raises(ValueError, match="matching time zones"):
         PortfolioEngineV3().evaluate(prices, targets)
+
+
+def test_v3_risk_report_includes_aligned_benchmark_relative_metrics():
+    prices = _asset_prices()
+    result = PortfolioEngineV3().evaluate(
+        prices,
+        _targets(prices),
+        benchmark_prices=prices["A"],
+        benchmark_name="A",
+    )
+    assert result["portfolio_risk"]["benchmark_observations"] == len(
+        result["daily"]
+    ) - 1
+    assert "benchmark_beta" in result["report"]["portfolio_risk"]
 
 
 def test_v3_evaluation_id_includes_risk_configuration():

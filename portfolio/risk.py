@@ -1,6 +1,7 @@
 """Historical portfolio risk analytics; these are estimates, not forecasts."""
 
 import math
+from statistics import NormalDist
 
 import numpy as np
 import pandas as pd
@@ -22,6 +23,155 @@ def drawdown_series(returns):
     log_equity = np.log1p(values.to_numpy()).cumsum()
     peaks = np.maximum.accumulate(np.maximum(log_equity, 0.0))
     return pd.Series(np.expm1(log_equity - peaks), index=values.index, name="drawdown")
+
+
+def drawdown_durations(returns: pd.Series) -> dict[str, int]:
+    """Return maximum and current underwater duration, measured in observations."""
+    drawdowns = drawdown_series(returns).to_numpy(dtype=float)
+    maximum = current = 0
+    for drawdown in drawdowns:
+        if drawdown < 0:
+            current += 1
+            maximum = max(maximum, current)
+        else:
+            current = 0
+    return {
+        "max_drawdown_duration": int(maximum),
+        "current_drawdown_duration": int(current),
+    }
+
+
+def _validate_confidence(confidence):
+    try:
+        confidence = float(confidence)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("confidence must be between 0.5 and 1") from exc
+    if not math.isfinite(confidence) or not 0.5 < confidence < 1:
+        raise ValueError("confidence must be between 0.5 and 1")
+    return confidence
+
+
+def historical_tail_risk(
+    returns: pd.Series, confidence: float = 0.95
+) -> dict[str, object]:
+    """Estimate one-observation loss VaR and expected shortfall empirically.
+
+    VaR uses the empirical inverted-CDF quantile of losses. Expected shortfall
+    averages exactly the worst ``1-confidence`` probability mass, fractionally
+    weighting the boundary observation. Positive values indicate losses.
+    """
+    confidence = _validate_confidence(confidence)
+    values = _clean_returns(returns)
+    if values.empty:
+        raise ValueError("returns must contain at least one observation")
+    losses = np.sort(-values.to_numpy(dtype=float))[::-1]
+    var = float(np.quantile(losses, confidence, method="inverted_cdf"))
+    tail_mass = (1 - confidence) * len(losses)
+    full_count = int(math.floor(tail_mass))
+    fraction = tail_mass - full_count
+    tail_weights = np.ones(full_count, dtype=float)
+    if fraction > 0:
+        tail_weights = np.append(tail_weights, fraction)
+    tail_losses = losses[:len(tail_weights)]
+    scale = float(np.max(np.abs(tail_losses))) if len(tail_losses) else 0.0
+    cvar = (
+        float(scale * (
+            math.fsum(
+                float(loss / scale) * float(weight)
+                for loss, weight in zip(tail_losses, tail_weights)
+            ) / tail_mass
+        ))
+        if scale else 0.0
+    )
+    return {
+        "method": "historical",
+        "confidence": confidence,
+        "horizon": "one portfolio observation",
+        "observations": int(len(losses)),
+        "sign_convention": "positive values denote losses; negative values denote gains",
+        "quantile_estimator": "empirical inverted CDF",
+        "var": var,
+        "cvar": cvar,
+    }
+
+
+def parametric_tail_risk(
+    returns: pd.Series, confidence: float = 0.95
+) -> dict[str, object]:
+    """Estimate normal-model one-observation loss VaR and expected shortfall.
+
+    This estimate assumes iid normally distributed returns. It is not suitable
+    for distributions with material skew, fat tails, or unstable parameters.
+    """
+    confidence = _validate_confidence(confidence)
+    values = _clean_returns(returns)
+    if len(values) < 2:
+        raise ValueError("at least two observations are required for parametric risk")
+    mean = float(values.mean())
+    volatility = float(values.std(ddof=1))
+    z_score = NormalDist().inv_cdf(confidence)
+    density = math.exp(-0.5 * z_score**2) / math.sqrt(2 * math.pi)
+    var = z_score * volatility - mean
+    cvar = (
+        volatility * density / (1 - confidence) - mean
+        if volatility > 0 else -mean
+    )
+    return {
+        "method": "normal_parametric",
+        "confidence": confidence,
+        "horizon": "one portfolio observation",
+        "observations": int(len(values)),
+        "sign_convention": "positive values denote losses; negative values denote gains",
+        "assumption": "iid normally distributed returns with sample mean and sample standard deviation",
+        "var": float(var),
+        "cvar": float(cvar),
+    }
+
+
+def rolling_risk_metrics(
+    returns: pd.Series,
+    window: int = 63,
+    periods_per_year: float = 252,
+    confidence: float = 0.95,
+) -> pd.DataFrame:
+    """Calculate trailing annualized volatility and historical tail risk.
+
+    Values at date ``t`` use only the ``window`` returns ending at ``t``.
+    Incomplete windows are NaN; VaR/CVaR are one-observation loss estimates.
+    """
+    values = _clean_returns(returns)
+    if isinstance(window, (bool, np.bool_)) or not isinstance(window, (int, np.integer)):
+        raise ValueError("window must be an integer of at least two")
+    if window < 2:
+        raise ValueError("window must be an integer of at least two")
+    try:
+        periods_per_year = float(periods_per_year)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("periods_per_year must be finite and positive") from exc
+    if not math.isfinite(periods_per_year) or periods_per_year <= 0:
+        raise ValueError("periods_per_year must be finite and positive")
+    confidence = _validate_confidence(confidence)
+    output = pd.DataFrame(
+        np.nan,
+        index=values.index,
+        columns=[
+            "annualized_volatility",
+            "historical_var",
+            "historical_cvar",
+        ],
+    )
+    if len(values) < window:
+        return output
+    observations = values.to_numpy(dtype=float)
+    for end in range(window - 1, len(observations)):
+        sample = pd.Series(observations[end - window + 1:end + 1])
+        tail = historical_tail_risk(sample, confidence)
+        output.iloc[end] = (
+            float(sample.std(ddof=1) * math.sqrt(periods_per_year)),
+            tail["var"],
+            tail["cvar"],
+        )
+    return output
 
 
 def risk_contributions(returns, weights):
@@ -66,6 +216,7 @@ def analyze_portfolio(
     turnover=None,
     risk_free_rate=0.0,
     periods_per_year=252,
+    benchmark_returns=None,
 ):
     """Summarize realized historical portfolio returns and optional exposures."""
     values = _clean_returns(returns)
@@ -126,6 +277,51 @@ def analyze_portfolio(
         "total_return": float(total_return),
         "observations": int(len(values)),
     }
+    result.update(drawdown_durations(values))
+
+    if benchmark_returns is not None:
+        benchmark = pd.Series(benchmark_returns, dtype=float)
+        if benchmark.index.has_duplicates or values.index.has_duplicates:
+            raise ValueError("benchmark-relative risk requires unique observation dates")
+        if not np.isfinite(benchmark.dropna().to_numpy()).all() or (benchmark.dropna() < -1).any():
+            raise ValueError("benchmark returns must be finite and at least -100%")
+        aligned = pd.concat(
+            [values.rename("portfolio"), benchmark.rename("benchmark")], axis=1
+        ).dropna()
+        if len(aligned) < 2:
+            raise ValueError("benchmark-relative risk requires two aligned observations")
+        active = aligned["portfolio"] - aligned["benchmark"]
+        tracking_error = float(active.std(ddof=1) * math.sqrt(periods_per_year))
+        active_std = float(active.std(ddof=1))
+        benchmark_variance = float(aligned["benchmark"].var(ddof=1))
+        beta = (
+            float(aligned["portfolio"].cov(aligned["benchmark"]) / benchmark_variance)
+            if benchmark_variance > 1e-24 else None
+        )
+        alpha = (
+            float(
+                (
+                    (aligned["portfolio"] - risk_free_rate / periods_per_year).mean()
+                    - beta * (
+                        aligned["benchmark"] - risk_free_rate / periods_per_year
+                    ).mean()
+                ) * periods_per_year
+            )
+            if beta is not None else None
+        )
+        result.update({
+            "benchmark_observations": int(len(aligned)),
+            "benchmark_beta": beta,
+            "annualized_tracking_error": tracking_error,
+            "information_ratio": (
+                float(active.mean() / active_std * math.sqrt(periods_per_year))
+                if active_std > 0 else None
+            ),
+            "annualized_alpha": alpha,
+            "benchmark_total_return": float(np.expm1(np.log1p(
+                aligned["benchmark"].to_numpy(dtype=float)
+            ).sum())),
+        })
 
     if weights is not None:
         if isinstance(weights, pd.DataFrame):

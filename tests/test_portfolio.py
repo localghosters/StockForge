@@ -31,7 +31,10 @@ def synthetic_returns(n=420, seed=41):
 
 @pytest.mark.parametrize(
     "method",
-    ["equal_weight", "inverse_volatility", "minimum_variance", "maximum_sharpe", "risk_parity"],
+    [
+        "equal_weight", "inverse_volatility", "minimum_variance",
+        "maximum_sharpe", "risk_parity", "momentum",
+    ],
 )
 def test_allocation_methods_return_long_only_normalized_weights(method):
     weights = allocate_weights(synthetic_returns(), method, min_observations=60)
@@ -39,6 +42,67 @@ def test_allocation_methods_return_long_only_normalized_weights(method):
     assert np.isfinite(weights.to_numpy()).all()
     assert (weights >= 0).all()
     assert weights.sum() == pytest.approx(1.0)
+
+
+def test_momentum_allocator_uses_trailing_returns_and_holds_cash_without_positive_signal():
+    index = pd.bdate_range("2024-01-02", periods=80)
+    history = pd.DataFrame(
+        {
+            "leader": np.full(80, 0.01),
+            "laggard": np.full(80, -0.01),
+        },
+        index=index,
+    )
+    weights = allocate_weights(history, "momentum", min_observations=30)
+    assert weights["leader"] == pytest.approx(1.0)
+    assert weights["laggard"] == pytest.approx(0.0)
+
+    losing = allocate_weights(-history.abs(), "momentum", min_observations=30)
+    assert losing.eq(0.0).all()
+    with pytest.raises(AllocationError, match="minimum weights"):
+        allocate_weights(
+            -history.abs(), "momentum", min_observations=30, min_weight=0.01
+        )
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        "equal_weight", "inverse_volatility", "minimum_variance",
+        "maximum_sharpe", "risk_parity", "momentum",
+    ],
+)
+def test_group_exposure_caps_apply_to_every_allocator(method):
+    history = synthetic_returns()[["steady", "low_vol", "volatile"]]
+    weights = allocate_weights(
+        history,
+        method,
+        min_observations=60,
+        asset_groups={"steady": "growth", "low_vol": "growth", "volatile": "defensive"},
+        group_limits={"growth": 0.4},
+    )
+    assert weights[["steady", "low_vol"]].sum() <= 0.4 + 1e-8
+    assert weights.sum() == pytest.approx(1.0)
+
+
+def test_group_constraints_validate_metadata_and_feasibility():
+    history = synthetic_returns()[["steady", "low_vol", "volatile"]]
+    groups = {"steady": "growth", "low_vol": "growth", "volatile": "defensive"}
+    with pytest.raises(AllocationError, match="missing assets"):
+        allocate_weights(
+            history, min_observations=60, asset_groups={"steady": "growth"},
+            group_limits={"growth": 0.5},
+        )
+    constrained = allocate_weights(
+        history, min_observations=60, asset_groups=groups,
+        group_limits={"growth": 0.2, "defensive": 0.2},
+    )
+    assert constrained.sum() == pytest.approx(0.4)
+    with pytest.raises(AllocationError, match="minimum position weights"):
+        allocate_weights(
+            history, min_observations=60, min_weight=0.3,
+            asset_groups=groups, group_limits={"growth": 0.5},
+        )
 
 
 def test_allocation_respects_bounds_and_reports_residual_cash():
@@ -113,6 +177,50 @@ def test_risk_parity_balances_asset_risk_contributions():
     assert shares == pytest.approx([0.5, 0.5], abs=1e-4)
 
 
+def test_custom_risk_budget_targets_covariance_risk_shares():
+    rng = np.random.default_rng(18)
+    returns = pd.DataFrame({
+        "lower_vol": rng.normal(0.0003, 0.01, 2000),
+        "higher_vol": rng.normal(0.0002, 0.03, 2000),
+    })
+    weights = allocate_weights(
+        returns,
+        "risk_budget",
+        min_observations=60,
+        risk_budgets={"lower_vol": 0.75, "higher_vol": 0.25},
+    )
+    covariance = returns.cov().to_numpy()
+    contributions = weights.to_numpy() * (covariance @ weights.to_numpy())
+    shares = contributions / contributions.sum()
+    assert shares == pytest.approx([0.75, 0.25], abs=0.01)
+
+    bounded = allocate_weights(
+        returns,
+        "risk_budget",
+        min_observations=60,
+        risk_budgets={"lower_vol": 0.75, "higher_vol": 0.25},
+        asset_groups={"lower_vol": "stable", "higher_vol": "high-volatility"},
+        group_limits={"high-volatility": 0.10},
+    )
+    assert bounded["higher_vol"] <= 0.10 + 1e-8
+    assert bounded.sum() == pytest.approx(1.0)
+
+    with pytest.raises(AllocationError, match="missing assets"):
+        allocate_weights(
+            returns,
+            "risk_budget",
+            min_observations=60,
+            risk_budgets={"lower_vol": 1.0},
+        )
+    with pytest.raises(AllocationError, match="only be used"):
+        allocate_weights(
+            returns,
+            "equal_weight",
+            min_observations=60,
+            risk_budgets={"lower_vol": 0.5, "higher_vol": 0.5},
+        )
+
+
 def test_optimizer_nonconvergence_is_not_silently_accepted(monkeypatch):
     monkeypatch.setattr(
         allocation,
@@ -173,6 +281,29 @@ def test_backtest_weights_are_lagged_and_future_returns_cannot_change_them():
         rebalance="monthly", start=start,
     )
     pd.testing.assert_series_equal(first["weights"].iloc[0], second["weights"].iloc[0])
+
+
+def test_momentum_backtest_is_causal_and_group_caps_survive_rebalancing():
+    returns = synthetic_returns()
+    start = returns.index[100]
+    altered = returns.copy()
+    altered.loc[start:, "steady"] = -0.2
+    kwargs = {
+        "method": "momentum",
+        "lookback": 60,
+        "min_observations": 30,
+        "rebalance": "monthly",
+        "start": start,
+        "asset_groups": {
+            "steady": "growth", "low_vol": "growth", "volatile": "defensive"
+        },
+        "group_limits": {"growth": 0.45},
+    }
+    first = backtest_portfolio(returns, **kwargs)
+    second = backtest_portfolio(altered, **kwargs)
+    pd.testing.assert_series_equal(first["weights"].iloc[0], second["weights"].iloc[0])
+    rebalance_rows = first["rebalances"]
+    assert (rebalance_rows["steady"] + rebalance_rows["low_vol"]).max() <= 0.45 + 1e-8
 
 
 def test_backtest_accounts_for_costs_cash_and_compares_benchmarks():
