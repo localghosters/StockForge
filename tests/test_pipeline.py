@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from backtesting.pipeline import run_pipeline
+from strategies import trend_breakout
 
 
 def synthetic_prices(n=1200, seed=7):
@@ -38,6 +39,25 @@ def test_pipeline_respects_allow_short():
     prices = synthetic_prices()
     long_only = run_pipeline(prices, "2021-01-01", 1000, 0.0, 0.0, False)["result"]
     assert (long_only["position"] >= 0).all()
+
+
+def test_shortable_breakout_logs_short_and_cover_actions():
+    close = [100, 100, 100, 100, 99, 98, 97, 98, 99, 100, 101, 102]
+    index = pd.bdate_range("2024-01-01", periods=len(close))
+    prices = pd.DataFrame({
+        "open": close, "high": close, "low": close, "close": close,
+    }, index=index)
+
+    out = run_pipeline(
+        prices, index[0], 1000, 0.0, allow_short=True, fill="close",
+        strategies=[trend_breakout], gated=False,
+        strategy_params={"trend_breakout": {"entry_window": 3, "exit_window": 2}},
+    )
+
+    assert (out["result"]["position"] < 0).any()
+    actions = set(out["actions"]["action"])
+    assert "SHORT" in actions
+    assert any(action.startswith("COVER") for action in actions)
 
 
 def test_strategy_params_change_results():
