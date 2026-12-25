@@ -33,9 +33,10 @@ def test_default_cash_rate_changes_nothing():
 
 def test_fully_invested_earns_no_cash_yield():
     df = _prices(); df["signal"] = 1.0
-    a = run_backtest(df, 1000, 0.001, cash_rate=0.0, fill="next_open")["equity"].iloc[-1]
-    b = run_backtest(df, 1000, 0.001, cash_rate=0.08, fill="next_open")["equity"].iloc[-1]
-    assert a == pytest.approx(b, rel=1e-12)
+    a = run_backtest(df, 1000, 0.001, cash_rate=0.0, fill="next_open")["equity"]
+    b = run_backtest(df, 1000, 0.001, cash_rate=0.08, fill="next_open")["equity"]
+    steady_ratios = (b / b.shift(1)).iloc[2:] / (a / a.shift(1)).iloc[2:]
+    assert np.allclose(steady_ratios, 1.0, rtol=1e-12, atol=1e-12)
 
 
 def test_partial_position_earns_yield_on_the_remainder():
@@ -45,11 +46,27 @@ def test_partial_position_earns_yield_on_the_remainder():
     assert np.allclose((cash - base).iloc[2:], 0.5 * 0.04 / 252, rtol=1e-9, atol=0)
 
 
+def test_next_open_entry_splits_cash_across_old_and_new_exposure():
+    df = _prices(40)
+    df["signal"] = 0.0
+    df.iloc[1, df.columns.get_loc("signal")] = 1.0
+
+    base = run_backtest(df, 1000, 0.0, fill="next_open", cash_rate=0.0)
+    cash = run_backtest(df, 1000, 0.0, fill="next_open", cash_rate=0.04)
+
+    assert cash["strategy_return"].iloc[2] == pytest.approx(
+        base["strategy_return"].iloc[2] + 0.5 * 0.04 / 252,
+        rel=1e-9,
+        abs=1e-12,
+    )
+
+
 def test_cash_does_not_apply_to_short_positions_as_extra_cash():
     df = _prices(); df["signal"] = -1.0                       # fully short: nothing uninvested
-    a = run_backtest(df, 1000, 0.0, 0.02, cash_rate=0.0, fill="next_open")["equity"].iloc[-1]
-    b = run_backtest(df, 1000, 0.0, 0.02, cash_rate=0.05, fill="next_open")["equity"].iloc[-1]
-    assert a == pytest.approx(b, rel=1e-12)
+    a = run_backtest(df, 1000, 0.0, 0.02, cash_rate=0.0, fill="next_open")["equity"]
+    b = run_backtest(df, 1000, 0.0, 0.02, cash_rate=0.05, fill="next_open")["equity"]
+    steady_ratios = (b / b.shift(1)).iloc[2:] / (a / a.shift(1)).iloc[2:]
+    assert np.allclose(steady_ratios, 1.0, rtol=1e-12, atol=1e-12)
 
 
 def test_cash_yield_helps_a_low_exposure_strategy_through_the_pipeline():
