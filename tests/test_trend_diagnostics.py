@@ -38,11 +38,53 @@ def test_opportunity_cost_parts_add_up(prices):
         parts["net_gap"], abs=1e-10)
 
 
+def test_next_open_diagnostics_charge_spread_and_slippage(prices):
+    signal = pd.Series(1.0, index=prices.index)
+    without_market_costs = td.backtest(
+        prices, signal, "2012-01-01", 0.001, 0.0
+    )
+    with_market_costs = td.backtest(
+        prices, signal, "2012-01-01", 0.001, 0.0,
+        spread_bps=4.0, slippage_bps=2.0,
+    )
+    assert without_market_costs["transaction_cost"].sum() > 0
+    assert with_market_costs["transaction_cost"].sum() > (
+        without_market_costs["transaction_cost"].sum()
+    )
+    assert with_market_costs["execution_audit"].notna().any()
+
+
 def test_component_effects_add_up_to_the_total_gap(prices):
     tables = td.diagnose({"SPY": prices}, 0.001, 0.0, n_random=20)
     table = tables["components"]
     total = table["buy_hold"] + table[list(td.FACTORS)].sum(axis=1)
     np.testing.assert_allclose(total, table["live_rule"], atol=1e-10)
+
+
+def test_diagnostics_include_cash_and_development_exposure_matched_baselines(prices):
+    tables = td.diagnose(
+        {"SPY": prices}, 0.001, 0.02, include_test=True, n_random=10
+    )
+    benchmarks = tables["benchmarks"]
+    assert set(benchmarks["period"]) == {"development", "validation", "test"}
+    assert {
+        "strategy", "buy_hold", "cash", "development_exposure_matched",
+        "past_exposure_only",
+    } == set(benchmarks["benchmark"])
+    assert {
+        "mean_exposure", "mean_cash_balance", "turnover", "transaction_costs",
+        "cost_fraction_of_initial_capital", "cash_return_contribution",
+        "borrow_cost_return_contribution",
+    }.issubset(benchmarks.columns)
+    cash = benchmarks[benchmarks["benchmark"] == "cash"]
+    assert cash["mean_exposure"].eq(0.0).all()
+    assert cash["transaction_costs"].eq(0.0).all()
+    assert (cash["cash_return_contribution"] > 0.0).all()
+    assert cash["strategy_sharpe_minus_this"].isna().all()
+    exposure_matched = benchmarks[
+        benchmarks["benchmark"] == "development_exposure_matched"
+    ]
+    assert exposure_matched["target_exposure"].nunique() == 1
 
 
 def test_test_period_is_not_read_unless_requested(prices):
@@ -53,6 +95,11 @@ def test_test_period_is_not_read_unless_requested(prices):
     for name in first:
         pd.testing.assert_frame_equal(first[name], second[name])
     assert set(first["benchmarks"]["period"]) == {"development", "validation"}
+
+
+def test_exposure_matched_comparison_requires_development_history(prices):
+    with pytest.raises(ValueError, match="development-period observations"):
+        td.diagnose({"SPY": prices.loc["2018-01-01":]}, 0.001, 0.0, n_random=10)
 
 
 def test_opportunity_cost_of_separate_market_states_sums_to_the_whole(prices):

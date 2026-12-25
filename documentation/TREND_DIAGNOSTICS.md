@@ -1,12 +1,20 @@
 # Trend rule: diagnostic report
 
-Measurements of the live rule (100/150/200-day trend vote, 15% volatility target, 0.05 band) on
-the nine live ETFs. **No strategy code or parameter was changed**, and nothing here shows that a
-change would help.
+Historical measurements of the retired rule (100/150/200-day trend vote, 15% volatility target,
+0.05 band) on the nine live ETFs. Those settings were selected after inspecting 2012–2026, so the
+old validation period is not an independent holdout. Current defaults are the fixed, unscaled
+50/100/200 vote. No claim is made that the new default will outperform Buy & Hold.
 
 - Data: the saved prices from the `--save-prices` run, 2004 to 2021, dividend adjusted.
 - Periods: development 2012 to 2017, validation 2018 to 2021. **2022 onwards was not read.**
 - Next-open fills, 0.10% fee per unit traded, cash earns 0%.
+
+The saved tables are legacy output. The current diagnostic code reports Buy & Hold, cash, a
+constant exposure fixed from development data, and past-only exposure comparisons. It also
+records turnover, fees, spread/slippage costs, cash and borrow return contributions. It no
+longer reports constant exposure or volatility scaled to each scored period, because those
+values use future information. New CLI runs default to a 2 bps quoted spread and 2 bps
+slippage per side; pass `--spread-bps 0 --slippage-bps 0` to reproduce the legacy cost model.
 
 Reproduce:
 
@@ -21,7 +29,7 @@ python -m research.trend_investigation --csv-dir results/trend_diagnostics/price
 2. Holding less capital accounts for part of the gap, and the timing term for part, but **poor
    timing is not established**. The 1/N timing term is negative in both periods and its 95% range
    includes zero in both.
-3. Fees cost about 0.9 points a year, mostly from the trend vote switching on and off.
+3. Historical fees cost about 0.9 points a year, mostly from the trend vote switching on and off.
 4. **Lower drawdown is not reliable per asset.** It was shallower than buy & hold in only 3 of 9
    assets in development, against 8 of 9 in validation.
 5. No Sharpe difference favours the rule outside its 95% range, and no random-timing p-value is
@@ -161,7 +169,8 @@ the drawdown guard's peak does not carry over.
 - Equal weighting itself lowers volatility and drawdown compared with single assets. That is
   diversification, not the trend rule, so compare the rule with equal-weight buy & hold.
 
-The simulation charges fees on changes in target weights, not on price drift, as the tracker does.
+The historical simulation charged fees on changes in target weights, not on price drift, as
+the tracker does. New diagnostic runs model commission plus explicit spread and slippage.
 
 ## 6. Audit of benchmarks and statistics
 
@@ -170,8 +179,8 @@ The simulation charges fees on changes in target weights, not on price drift, as
 | Lookahead | None found. Signals on the nine real series are unchanged when later prices are removed |
 | Test period | Cut before any calculation. Tests check this for both tools |
 | Period boundaries | The rule carries positions across periods. The per-period constant benchmarks restart, losing one day and one entry fee. Negligible |
-| `same_exposure` / `same_volatility` | Use the period's own average, so they use the future. Descriptions only |
-| `past_exposure_only` | Causal, matches exposure but not risk |
+| `same_exposure` / `same_volatility` | The old diagnostic used the scored period's own average and volatility, so it used the future. New runs instead anchor constant exposure to development-period exposure and include zero-position cash. |
+| `past_exposure_only` | Causal expanding-average target; distinct from the constant development-exposure benchmark |
 | Sharpe ranges | Paired block bootstrap, not corrected for multiple comparisons. Half-width about 0.5 (development) and 0.7 (validation). Of 72 ranges, none is above zero and 7 are below, all in development |
 | Random-timing p-values | Fill at the close, while the rule fills at the next open. **On real data the two Sharpe ratios differ by more than 0.02 in 13 of 18 cases, up to 0.21** (GLD, validation), more than the 0.02 earlier seen on synthetic data. Comparing like with like moves p by up to 0.28; still none below 0.05 |
 | p-values in general | One-sided, 18 of them per test, assets correlated. Do not read one in isolation |
@@ -179,8 +188,9 @@ The simulation charges fees on changes in target weights, not on price drift, as
 
 ## 7. Limitations
 
-- The 100/150/200 lookbacks were chosen using 2012 to 2026, and both periods have now been seen.
-  **There is no clean out-of-sample test for this rule.** Only forward paper tracking is.
+- The retired 100/150/200 lookbacks and 15% target were chosen using 2012 to 2026. **There is no
+  untouched historical holdout for those choices.** The saved measurements below are historical
+  evidence only; new data after the selection period is needed for a genuine holdout.
 - The nine funds were picked with hindsight.
 - Cash earns 0%. About 37% of the basket is idle, so each 1% of cash yield would add roughly 0.4
   points a year.

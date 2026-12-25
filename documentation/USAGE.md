@@ -121,10 +121,10 @@ Everything lives in `config.py`. These are the settings you're most likely to ch
 | `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on shorts. |
 | `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio (cash). Leave at 0 for the original behaviour. When you set it, Sharpe is reported **in excess of it** so idle cash can't inflate it. Use a short-term rate appropriate for your currency; real rates change over time and this is one flat number. |
 | `LIVE_TICKERS` | `["SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"]` | The basket for `stockforge.py signals`, `track` and the dashboard's Today's signals and Paper tracking. Change it to instruments you can actually trade, and run `research.robustness` on them first. |
-| `LIVE_VOL_TARGET` | `0.15` | Annual volatility target per asset for the live signals. `0` or `None` turns it off (`--vol-target 0` does it for one run). |
+| `LIVE_VOL_TARGET` | `0.0` | No volatility scaling by default. An optional target can only scale exposure down; it has not been selected on a clean holdout. |
 | `LIVE_FEE_RATE` | `0.001` | Cost per unit traded, used by the paper tracker. |
-| `LIVE_BAND` | `0.05` | Rebalance band for the live signals (0 = off): keep last time's logged signal unless the new one moved by more than this. On real data 0.05 cut trade days by about 80% with no measurable cost. |
-| `LIVE_LOOKBACKS` | `(100, 150, 200)` | Moving-average lookbacks of the live trend vote. |
+| `LIVE_BAND` | `0.05` | Rebalance band for the live signals (0 = off). With unscaled one-third vote steps, this default does not alter a signal; it remains available when scaling is enabled. |
+| `LIVE_LOOKBACKS` | `(50, 100, 200)` | Restored fixed baseline; it has appeared in prior studies on the same dates and is not an untouched holdout. |
 | `LIVE_DRAWDOWN_REDUCTION`, `LIVE_DRAWDOWN_REACTIVATION`, `LIVE_DRAWDOWN_REDUCED_EXPOSURE` | `-0.075`, `-0.0375`, `0.5` | After 60 tracked days, halve paper-signal targets at a 7.5% drawdown until recovery above 3.75%. |
 | `ADX_TREND`, `ADX_RANGE`, `VOL_CAP` | `25`, `20`, `0.80` | Regime thresholds for the original strategy. |
 | `SAVE_FILES` | `False` | Write CSVs and the overview chart to `results/`. |
@@ -516,7 +516,7 @@ The earlier studies are in-sample: they use the same history to choose and to ju
 
 How to read it: if walk-forward is not clearly better than the fixed 200-day window, re-tuning adds nothing and the benefit comes from the trend filter itself. If it is worse, tuning to the past is chasing noise. Look at `max_dd` against buy & hold too: that is the part the earlier studies found to be real. `--rolling` uses a fixed-length training window instead of an expanding one. It needs at least `--train-years` (default 8) of history before the first test year.
 
-`--rule vote` re-chooses among 12 trend-vote rules each year (four lookback sets, 30/60/120, 50/100/200, 100/150/200 and 50/100/150/200/250, each with no, a 10% or a 15% volatility target). Its comparison with the 50/100/200 + 10% rule is a historical baseline; current signal defaults are 100/150/200 + 15%.
+`--rule vote` re-chooses among 12 trend-vote rules each year (four lookback sets, 30/60/120, 50/100/200, 100/150/200 and 50/100/150/200/250, each with no, a 10% or a 15% volatility target). Its comparison with the 50/100/200 + 10% rule is historical and used data through 2026; it is not an untouched holdout. Current signal defaults are the unscaled 50/100/200 baseline.
 
 ### Band study
 
@@ -558,7 +558,7 @@ python stockforge.py signals --vol-target 0          # no volatility targeting
 python stockforge.py signals --no-log                # look without appending to the log
 ```
 
-(`python -m live.signals_today ...` is equivalent.) The defaults come from `LIVE_TICKERS` (SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC), `LIVE_LOOKBACKS` (100/150/200), and `LIVE_VOL_TARGET` (0.15) in `config.py`.
+(`python -m live.signals_today ...` is equivalent.) The defaults come from `LIVE_TICKERS` (SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC), `LIVE_LOOKBACKS` (50/100/200), and `LIVE_VOL_TARGET` (0.0, disabled) in `config.py`.
 
 Run it **once a day after the market closes**. Each run:
 

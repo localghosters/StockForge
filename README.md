@@ -101,10 +101,10 @@ python stockforge.py rebalance --capital 1000000   # what to trade for your capi
 python stockforge.py dashboard    # the same things in a web app, plus all the research tools
 ```
 
-- **`signals`** downloads recent prices for the basket in `config.py` (`LIVE_TICKERS`), applies the long-only trend filter (100/150/200-day lookbacks with a 15% volatility target) and prints each asset's target weight. A paper-equity drawdown guard halves targets after a 7.5% drawdown and restores them after recovery above 3.75%; it stays inactive until 60 trading days are logged. It logs every run to `results/signals_log.csv` and places no orders.
+- **`signals`** downloads recent prices for the basket in `config.py` (`LIVE_TICKERS`), applies the fixed long-only 50/100/200-day trend vote without volatility scaling, and prints each asset's target weight. A paper-equity drawdown guard halves targets after a 7.5% drawdown and restores them after recovery above 3.75%; it stays inactive until 60 trading days are logged. It logs every run to `results/signals_log.csv` and places no orders.
 - **`track`** follows that log with realistic timing (weights decided at a close take effect at the next open and every change pays the fee) and compares the result with buy & hold of the same assets. It tells you plainly when there are too few days to judge.
 - **`rebalance`** turns the latest logged targets into amounts and whole-share trades for your capital and holdings, skips trades smaller than 0.5% of capital, and estimates the cost. It reads the signal log (no network) and places no orders.
-- **What to expect**, based on the research below: smaller drawdowns than buy & hold and a similar or lower return. It is insurance with a premium, not a way to beat the market. Paper trade for months before considering real money, and read [documentation/PAPER_TRADING.md](documentation/PAPER_TRADING.md).
+- **What to expect:** historical studies of trend filters found a drawdown/return trade-off, not a reliable absolute-return edge. The 2012–2026 settings were previously selected using that same period; current defaults have no untouched historical holdout. Paper trade for months before considering real money, and read [documentation/PAPER_TRADING.md](documentation/PAPER_TRADING.md).
 
 ---
 
@@ -161,7 +161,7 @@ Invested and cash on the overview are equal-weight averages of separate per-tick
 python stockforge.py signals
 ```
 
-Default basket: SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ and DBC (`LIVE_TICKERS`). The live trend vote uses 100/150/200-day lookbacks and a 15% per-asset volatility target. Each asset gets at most `1/N` of the portfolio, scaled by its trend score; the rest is cash. Once at least 60 trading days are tracked, a 7.5% portfolio drawdown halves target weights until the drawdown recovers above 3.75%. The dashboard and CLI portfolio simulator use the same default drawdown thresholds. This is a paper-signal control, not a broker stop order or guarantee against losses. Each run is appended to `results/signals_log.csv`. **Paper trade for months before considering real money.**
+Default basket: SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ and DBC (`LIVE_TICKERS`). The live trend vote uses fixed 50/100/200-day lookbacks and no volatility target. Each asset gets at most `1/N` of the portfolio, scaled by its trend score; the rest is cash. Once at least 60 trading days are tracked, a 7.5% portfolio drawdown halves target weights until the drawdown recovers above 3.75%. The dashboard and CLI portfolio simulator use the same default drawdown thresholds. This is a paper-signal control, not a broker stop order or guarantee against losses. Each run is appended to `results/signals_log.csv`. **Paper trade for months before considering real money.**
 
 ---
 
@@ -180,13 +180,13 @@ All settings live in `config.py`.
 | `SHORT_BORROW_RATE` | `0.02` | Annual borrow cost on short positions. |
 | `CASH_RATE` | `0.0` | Annual yield on the uninvested part of the portfolio. `0` keeps the original behaviour; set a short-term rate for your currency. When set, Sharpe is reported in excess of it. |
 | `LIVE_TICKERS` | Nine ETFs: SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC | The live basket used by `stockforge.py signals`, `track` and the dashboard's Today's signals and Paper tracking. Verify that each instrument is available to you. |
-| `LIVE_VOL_TARGET` | `0.15` | Annual volatility target per asset for the live signals; `0` or `None` turns it off. |
+| `LIVE_VOL_TARGET` | `0.0` | No volatility scaling by default. An optional target only scales exposure down and has not been selected on a clean holdout. |
 | `LIVE_DRAWDOWN_REDUCTION` | `-0.075` | Paper-signal portfolio drawdown at which target exposure is halved. |
 | `LIVE_DRAWDOWN_REACTIVATION` | `-0.0375` | Drawdown level above which normal target exposure resumes. |
 | `LIVE_DRAWDOWN_REDUCED_EXPOSURE` | `0.5` | Fraction of target exposure retained while the drawdown guard is active. |
 | `LIVE_FEE_RATE` | `0.001` | Cost per unit traded, used by the paper tracker. |
-| `LIVE_BAND` | `0.05` | Rebalance band for the live signals: keep last time's logged signal unless the new one moved by more than this (0 = off). On real data a 0.05 band cut trade days per ticker by about 80% with no measurable cost (see the findings below). |
-| `LIVE_LOOKBACKS` | `(100, 150, 200)` | Moving-average lookbacks of the live trend vote. |
+| `LIVE_BAND` | `0.05` | Rebalance band for live signals. At the unscaled default one-third vote steps it has no effect; the historical 80% trade reduction applied to the retired volatility-scaled rule. |
+| `LIVE_LOOKBACKS` | `(50, 100, 200)` | Restored fixed baseline; it has appeared in prior studies on the same dates and is not an untouched holdout. |
 | `ADX_TREND` / `ADX_RANGE` | `25` / `20` | ADX thresholds for the TREND and RANGE regimes. |
 | `VOL_CAP` | `0.80` | Volatility percentile above which a day is labelled CRISIS (strategies off). |
 | `SHORT_WINDOW` / `LONG_WINDOW` | `20` / `50` | Windows for the SMA crossover (`sma_crossover`, `sma_crossover_filtered`). |
@@ -271,7 +271,7 @@ StockForge/
 
 - `trend_breakout`: enter when the close breaks above the prior 20-day high, exit below the prior 10-day low (mirrored for shorts). Allowed in TREND only.
 - `mean_reversion`: enter when RSI(2) < 10, exit when the close is back above its 5-day average. Allowed in RANGE only.
-- `trend_filter`: position = fraction of the configured moving averages that the close is above. The live default uses 100/150/200 days; optional `target_vol` scales exposure down, never above 1×. Long-only, always on.
+- `trend_filter`: position = fraction of the configured moving averages that the close is above. The fixed live baseline uses 50/100/200 days without volatility scaling; optional `target_vol` scales exposure down, never above 1×. Long-only, always on.
 - `sma_crossover` / `sma_crossover_filtered` (`strategies/sma_crossover.py`): the legacy 20/50 crossover, raw or with entry-only confirmation filters (ADX at least `SMA_ADX_MIN`, averages separated by at least `SMA_MIN_GAP_ATR` ATRs, RSI(14) and MACD on the trade side, volume at or above its 20-day average). Filters never delay an exit. They refuse entries in chop and accept later entries in trends; the lagging nature of moving averages is traded, not cured. No real-data result is claimed yet: grade it with the scorecard against the raw baseline before believing it.
 - `build_signal` zeroes a strategy's signal outside its allowed regimes and averages the active strategies.
 
@@ -371,8 +371,8 @@ What this says:
 8. **Walk-forward (out-of-sample) test:** re-choosing the window every year from past data only gave a Sharpe indistinguishable from both the fixed 200-day window and buy & hold (every paired interval includes 0), with about half of buy & hold's drawdown (about −10% vs −21%) and a lower return (8–10% vs 11.5% a year, 2013–2026). Tuning adds nothing provable; the benefit is the trend filter itself.
 9. **Scorecard baseline.** The original regime-gated long-only strategy on 25 large US stocks (from 2023, equal weight, next-open fills, 10 bps costs) scored a Sharpe of 1.23 and passed 5 of 6 checks, but failed the random timing test (p = 0.70): random dates did as well in 70% of tries. The Sharpe comes from market exposure in a strong bull market, not from timing skill. It returned 5.9% a year against 26.6% for buy & hold, with a worst fall of −7.0% against −18.8%. A high Sharpe alone proves nothing, which is why the scorecard has six checks.
 10. **Rebalance band (real data).** For the live rule (50/100/200 vote, 10% vol target) on SPY, QQQ, EFA, TLT, GLD and ^NSEI at 3% cash, a band of 0.05 cut trade days from about 175 to 185 a year per ticker to about 40 with no measurable cost (2015 to now, 10 bps: Sharpe 0.46 to 0.48, max drawdown −7.8% unchanged). Wider bands trade less and look better at 30 bps costs, but the effect at 10 bps and on drawdown is mixed, so `LIVE_BAND` defaults to 0.05.
-11. **Walk-forward on the earlier live rule (out of sample 2012 to 2026, 3% cash).** Re-choosing among 12 trend-vote rules each year picked the slower 100/150/200 lookbacks in all 15 years (mostly without a vol target) and beat the then-current 50/100/200 rule by +0.14 Sharpe [0.00, 0.27]: the interval just touches zero, so this is directional, not conclusive. Against buy & hold the difference was −0.15 [−0.51, 0.20], indistinguishable, with about half the drawdown (−10.0% vs −21.0%) and a lower return (7.2% vs 11.6% a year). The defaults now use 100/150/200 and a 15% volatility target; the test is evidence for the slower lookbacks, not proof of an edge.
-12. **Scorecard on the live rule (ETF basket, from 2023, 3% cash):** NOT YET, 2 of 6 checks (Sharpe 0.63, random-timing p 0.76, 75 trades). No absolute edge, as expected. Its worst fall was −4.4% against −12.4% for buy & hold at 42% of the return (6.4% vs 15.3% a year): that is what the rule is for, and the scorecard does not grade it.
+11. **Historical walk-forward on the retired live rule (2012–2026, 3% cash).** Re-choosing among 12 trend-vote rules each year picked 100/150/200 in all 15 years (mostly without a vol target). This period informed the old defaults and is therefore not an untouched holdout. The old rule's return was lower than Buy & Hold; these results are not evidence of a live edge. Current defaults revert to the unscaled 50/100/200 baseline.
+12. **Historical scorecard on the retired live rule (ETF basket, from 2023, 3% cash):** NOT YET, 2 of 6 checks (Sharpe 0.63, random-timing p 0.76, 75 trades). No absolute edge was established. Its worst fall was −4.4% against −12.4% for buy & hold at 42% of the return (6.4% vs 15.3% a year). These results are not a holdout for current defaults.
 13. **Cross-asset check for the slower rule (IEF, EEM, VNQ, DBC; 2012–2026, next-open, 10 bps, 3% cash).** The 100/150/200 rule with a 15% volatility target was selected in 8 of 15 annual folds. Walk-forward return was 3.4% a year, Sharpe 0.083 and max drawdown −11.6%, versus 4.7%, 0.201 and −24.9% for buy & hold. This supports a possible drawdown trade-off, not higher returns or proven predictive skill.
 
 ---

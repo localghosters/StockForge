@@ -1,23 +1,31 @@
 # Strategy equity curve investigation
 
+The recovered chart defaults below describe the historical figure configuration. They were
+subsequently retired because the 100/150/200 lookbacks and 15% volatility target had been selected
+using the full 2012–2026 period. Current live and dashboard defaults use the fixed unscaled
+50/100/200 baseline instead.
+
 ## Scope and reproducibility
 
-The baseline is the last explicitly versioned stable release in the repository history:
-StockForge 2.2.0, commit `f0b538419536c5de94e8bf80550bfc80381e32b1` (2026-12-25).
-This work is on local branch `investigation/equity-curves-v2.2`; the release branch and
-remote repository were not changed.
+The baseline is latest `main` before this change, commit `5c326ede22c50fcb464476b4b6319454b50c7746`
+(post-PR #133, 2026-12-25). The dedicated work branch was created from that commit.
 
-The release defaults relevant to the dashboard are:
+The dashboard defaults relevant to Figure 10 are:
 
 | Setting | Value |
 |---|---|
 | Assets | SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC |
-| Price history / scored period | 2004-01-01 onward / from 2012-01-01 |
+| Price history / scored period | 2004-01-01 onward / from 2012-01-01 through the latest downloaded date (`END_DATE=None`) |
 | Initial capital | $100,000 per independently run ticker |
 | Default chart strategy | Trend filter (live defaults), ungated and long-only |
 | Trend vote | 100/150/200 sessions |
 | Volatility target / rebalance band | 15% annualized / 0.05 |
-| Fill / costs / cash yield | Next open / 10 bps commission / 0% |
+| Fill / costs / cash yield | Next open / 10 bps commission / 0 bps spread / 0 bps slippage / 0% |
+| Shorts | Sidebar toggle defaults on, but this trend-filter signal ignores it and remains long-only |
+| Data source | Yahoo Finance through `yfinance`, `auto_adjust=True`; the precise downloaded snapshot is not persisted |
+
+These are repository/widget defaults, not a recovered record of the exact UI state used to
+render Figure 10. User-selected widget values and the historical price snapshot are absent.
 
 The repository checkout contains no cached SQLite price database or raw historical ETF
 prices; the committed market-data fixtures are tiny synthetic examples. `results/` is
@@ -56,11 +64,11 @@ evaluation.
 ## Findings
 
 **No accounting or chart-normalization defect explaining the reported pattern was confirmed.**
-For the default trend-filter chart, positions are fractional long exposures (the trend vote
-is scaled down further by volatility targeting); the rule does not short or leverage. A
-lower terminal value can therefore be a genuine strategy outcome, especially after a
-drawdown, and lower exposure naturally trails a fully invested benchmark in rising markets.
-Negative performance alone is not evidence that signals should be reversed.
+The historical default was a fractional long-only trend vote, scaled down further by
+volatility targeting. It was selected after inspecting the full 2012–2026 period and held
+less than 100% exposure, so low absolute returns and Buy & Hold underperformance are
+consistent with its design. Negative performance alone is not evidence that signals should
+be reversed.
 
 The audited data-to-chart path is:
 
@@ -79,6 +87,12 @@ shorting/leverage in the default rule, a return-compounding error, benchmark dat
 misalignment for the per-asset chart, or a display-only endpoint change. Corporate-action
 history and live Yahoo revisions cannot be independently checked without the missing raw
 dataset and provider provenance.
+
+The separately committed trend-diagnostics snapshot confirms the prior rule's return deficit
+was not solely a comparison against fully invested Buy & Hold: its average exposure-matched
+constant benchmark also had higher mean CAGR in both stored periods. That benchmark was
+computed using each scored period's own average exposure, so it is descriptive and not a
+causal or tradable baseline. New diagnostics instead freeze development-period exposure.
 
 ## Confirmed fix
 

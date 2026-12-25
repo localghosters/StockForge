@@ -6,8 +6,11 @@
 
 Signals use only past closes and fill at the next open. Unless --include-test is given,
 prices after the validation period are dropped before anything is calculated.
-Drawdown episodes, exit outcomes and the two "full-period" benchmarks use hindsight:
-they describe what happened and must not be turned into trading rules as they are.
+Drawdown episodes and exit outcomes use hindsight and describe what happened; they must not
+be turned into trading rules. The old full-period exposure and volatility comparisons used
+future information and have been removed.
+The previously reported 2022+ period informed the retired defaults, so it is not an
+untouched holdout even when included here.
 """
 
 import secretshield
@@ -21,6 +24,7 @@ import pandas as pd
 
 import config
 from backtesting.engine import run_backtest
+from backtesting.execution import ExecutionCostModel
 from portfolio.metrics import sharpe_ratio
 from portfolio.robustness import random_timing_test, sharpe_diff_ci
 from research.capital_utilization import load, market_regime
@@ -54,9 +58,23 @@ def signal_variant(prices, trend=True, vol_target=True, band=True):
     return trend_filter.apply_band(raw, width)
 
 
-def backtest(prices, signal, start, fee_rate, cash_rate):
+def backtest(prices, signal, start, fee_rate, cash_rate, spread_bps=0.0,
+             slippage_bps=0.0):
     frame = prices.assign(signal=signal).loc[start:]
-    result = run_backtest(frame, config.INITIAL_CAPITAL, fee_rate, 0.0, "next_open", cash_rate)
+    if spread_bps or slippage_bps:
+        cost_model = ExecutionCostModel(
+            commission_percent=fee_rate,
+            spread_bps=spread_bps,
+            slippage_bps=slippage_bps,
+        )
+        result = run_backtest(
+            frame, config.INITIAL_CAPITAL, 0.0, 0.0, "next_open", cash_rate,
+            execution_cost=cost_model,
+        )
+    else:
+        result = run_backtest(
+            frame, config.INITIAL_CAPITAL, fee_rate, 0.0, "next_open", cash_rate
+        )
     # Stored per day so that selecting rows later cannot join returns across gaps.
     result["market_return"] = result["buy_hold"].pct_change().fillna(0.0)
     return result
@@ -68,6 +86,8 @@ def metrics(result, cash_rate=0.0):
     peak = np.maximum(wealth.cummax(), 1.0)
     drawdown = float((wealth / peak - 1).min())
     cagr = float(wealth.iloc[-1] ** (252 / len(returns)) - 1)
+    exposure = result["position"].abs()
+    transaction_costs = float(result["transaction_cost"].sum())
     return {
         "total_return": float(wealth.iloc[-1] - 1),
         "cagr": cagr,
@@ -75,7 +95,15 @@ def metrics(result, cash_rate=0.0):
         "sharpe": float(sharpe_ratio(returns, cash_rate)),
         "max_drawdown": drawdown,
         "calmar": cagr / abs(drawdown) if drawdown < 0 else np.nan,
-        "mean_exposure": float(result["position"].mean()),
+        "mean_exposure": float(exposure.mean()),
+        "mean_cash_balance": float(
+            (result["equity"] * (1.0 - exposure).clip(lower=0.0)).mean()
+        ),
+        "turnover": float(result["trade"].fillna(0.0).sum()),
+        "transaction_costs": transaction_costs,
+        "cost_fraction_of_initial_capital": transaction_costs / config.INITIAL_CAPITAL,
+        "cash_return_contribution": float(result["cash"].fillna(0.0).sum()),
+        "borrow_cost_return_contribution": float(result["borrow"].fillna(0.0).sum()),
     }
 
 
@@ -179,7 +207,8 @@ def exits(prices, vote):
     return pd.DataFrame(rows)
 
 
-def diagnose(data, fee_rate, cash_rate, include_test=False, n_random=500):
+def diagnose(data, fee_rate, cash_rate, include_test=False, n_random=500,
+             spread_bps=0.0, slippage_bps=0.0):
     periods = {k: v for k, v in PERIODS.items() if include_test or k != "test"}
     start = PERIODS["development"][0]
     last = None if include_test else PERIODS["validation"][1]
@@ -192,41 +221,88 @@ def diagnose(data, fee_rate, cash_rate, include_test=False, n_random=500):
         for bits in range(8):
             on = frozenset(f for i, f in enumerate(FACTORS) if bits >> i & 1)
             signal = signal_variant(prices, **{f: f in on for f in FACTORS})
-            runs[on] = backtest(prices, signal, start, fee_rate, cash_rate)
+            runs[on] = backtest(
+                prices, signal, start, fee_rate, cash_rate, spread_bps, slippage_bps
+            )
         live, hold = runs[frozenset(FACTORS)], runs[frozenset()]
         live_signal = signal_variant(prices)
         # Exposure known at the time: the average of the rule's own past targets.
         past = live_signal.loc[start:].expanding().mean().reindex(prices.index).fillna(0.0)
-        causal = backtest(prices, past, start, fee_rate, cash_rate)
+        causal = backtest(
+            prices, past, start, fee_rate, cash_rate, spread_bps, slippage_bps
+        )
+        development_start, development_end = PERIODS["development"]
+        development_positions = live.loc[
+            development_start:development_end, "position"
+        ].abs()
+        if len(development_positions) < 120 or not np.isfinite(
+            development_positions.to_numpy(dtype=float)
+        ).all():
+            raise ValueError(
+                f"{ticker}: at least 120 valid development-period observations "
+                "are required for the exposure-matched benchmark"
+            )
+        development_exposure = float(development_positions.mean())
 
         for period, (first, end) in periods.items():
             part = {k: v.loc[first:end] for k, v in runs.items()}
             strategy, market = part[frozenset(FACTORS)], part[frozenset()]
             if len(strategy) < 120:
                 continue
-            key = {**info, "period": period}
-            exposure = float(strategy["position"].mean())
-            ratio = float(strategy["strategy_return"].std() / market["strategy_return"].std())
+            key = {
+                **info,
+                "period": period,
+                "commission_bps": fee_rate * 10000,
+                "spread_bps": spread_bps,
+                "slippage_bps": slippage_bps,
+                "cash_rate": cash_rate,
+                "fill": "next_open",
+            }
             comparisons = {
                 "strategy": strategy,
                 "buy_hold": market,
-                "same_exposure_full_period": backtest(
-                    prices.loc[:end], exposure, first, fee_rate, cash_rate),
-                "same_volatility_full_period": backtest(
-                    prices.loc[:end], min(ratio, 1.0), first, fee_rate, cash_rate),
+                "cash": backtest(
+                    prices.loc[:end], 0.0, first, fee_rate, cash_rate,
+                    spread_bps, slippage_bps,
+                ),
+                "development_exposure_matched": backtest(
+                    prices.loc[:end], development_exposure, first, fee_rate, cash_rate,
+                    spread_bps, slippage_bps,
+                ),
                 "past_exposure_only": causal.loc[first:end],
             }
             for name, result in comparisons.items():
                 row = {**key, "benchmark": name, **metrics(result, cash_rate)}
-                if name != "strategy":
-                    diff, low, high = sharpe_diff_ci(
-                        strategy["strategy_return"] - cash_rate / 252,
-                        result["strategy_return"] - cash_rate / 252, n_boot=1000)
-                    row.update({"strategy_sharpe_minus_this": diff, "ci_low": low, "ci_high": high})
+                if name == "development_exposure_matched":
+                    row["target_exposure"] = development_exposure
+                if name == "cash":
+                    row.update({
+                        "strategy_sharpe_minus_this": np.nan,
+                        "ci_low": np.nan,
+                        "ci_high": np.nan,
+                    })
+                elif name != "strategy":
+                    strategy_excess = strategy["strategy_return"] - cash_rate / 252
+                    benchmark_excess = result["strategy_return"] - cash_rate / 252
+                    if strategy_excess.std() == 0.0 or benchmark_excess.std() == 0.0:
+                        row.update({
+                            "strategy_sharpe_minus_this": np.nan,
+                            "ci_low": np.nan,
+                            "ci_high": np.nan,
+                        })
+                    else:
+                        diff, low, high = sharpe_diff_ci(
+                            strategy_excess, benchmark_excess, n_boot=1000)
+                        row.update({
+                            "strategy_sharpe_minus_this": diff,
+                            "ci_low": low,
+                            "ci_high": high,
+                        })
                 tables["benchmarks"].append(row)
             random = random_timing_test(
                 strategy.assign(equity=(1 + strategy["strategy_return"]).cumprod()),
-                fee_rate, n=n_random, cash_rate=cash_rate)
+                fee_rate + (spread_bps / 2 + slippage_bps) / 10000,
+                n=n_random, cash_rate=cash_rate)
             tables["benchmarks"][-len(comparisons)].update({
                 "timing_p_value": random["p_value"], "drawdown_p_value": random["p_drawdown"]})
 
@@ -269,18 +345,25 @@ def main(argv=None):
     parser.add_argument("tickers", nargs="*", default=list(config.LIVE_TICKERS))
     parser.add_argument("--csv-dir")
     parser.add_argument("--include-test", action="store_true",
-                        help="also score the test period (look once, after decisions are fixed)")
+                        help="also score 2022 onwards; this is not an untouched holdout")
     parser.add_argument("--save-prices", action="store_true",
                         help="also write the prices used, so the run can be reproduced")
     parser.add_argument("--fee-rate", type=float, default=config.FEE_RATE)
     parser.add_argument("--cash-rate", type=float, default=config.CASH_RATE)
+    parser.add_argument("--spread-bps", type=float, default=2.0,
+                        help="quoted spread assumption (charged half per side)")
+    parser.add_argument("--slippage-bps", type=float, default=2.0,
+                        help="adverse slippage per side")
     parser.add_argument("--output", default=str(config.BASE_DIR / "results" / "trend_diagnostics"))
     args = parser.parse_args(argv)
     data = load(args.tickers or config.LIVE_TICKERS, args.csv_dir)
     if not data:
         print("No price data, nothing to report.")
         return 1
-    tables = diagnose(data, args.fee_rate, args.cash_rate, args.include_test)
+    tables = diagnose(
+        data, args.fee_rate, args.cash_rate, args.include_test,
+        spread_bps=args.spread_bps, slippage_bps=args.slippage_bps,
+    )
     tables["exit_summary"] = summarize_exits(tables["exits"])
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)

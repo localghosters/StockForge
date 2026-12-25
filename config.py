@@ -41,15 +41,13 @@ CASH_RATE = 0.0
 SHOW_CHARTS = True
 
 # --- live portfolio (python stockforge.py signals / track, and the dashboard's live tabs) ---
-# The trend-filter basket the research supports: diversified asset classes, long-only.
+# Example diversified, long-only basket; prior in-sample results do not establish an edge.
 # Change these to instruments you can actually trade; re-run research.robustness on them first.
 LIVE_TICKERS = ["SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"]
-LIVE_VOL_TARGET = 0.15      # annual volatility target for each asset; 0 or None turns it off
+LIVE_VOL_TARGET = 0.0       # disabled: the strategy's position size is its trend vote
 LIVE_FEE_RATE = 0.001       # cost per unit traded, used by the paper tracker
 LIVE_DRAWDOWN_REDUCTION = -0.075
 LIVE_DRAWDOWN_REACTIVATION = -0.0375
 LIVE_DRAWDOWN_REDUCED_EXPOSURE = 0.5
-LIVE_BAND = 0.05           # rebalance band for the live signals (0 = off). research.band_study on real data: 0.05 cut trade
-                           # days per ticker from about 175-185 a year to about 40 with no measurable cost; wider bands
-                           # trade less but react later and the evidence for them is mixed
-LIVE_LOOKBACKS = (100, 150, 200)
+LIVE_BAND = 0.05           # retains the live interface; has no effect on 1/3-step unscaled votes
+LIVE_LOOKBACKS = (50, 100, 200)  # restored baseline; do not select parameters for chart returns

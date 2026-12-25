@@ -6,6 +6,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Added
 
+- Added cash and development-period exposure-matched baselines to trend diagnostics, with exposure, cash balance, turnover, transaction-cost and return-contribution metrics.
 - Added provider-neutral point-in-time universe records with inclusive membership intervals, explicit lifecycle statuses, sourced coverage, verification metadata, asset diagnostics, date-specific snapshots and deterministic fingerprints.
 - Added benchmark datasets and registry with price/total-return distinctions, manifest round-trips, provenance and compatibility checks, plus strict and explicit intersection date alignment with coverage diagnostics.
 - Added a shared schema-v1 report envelope, strict JSON normalization, Markdown rendering and loss-preserving migrations for supported canonical, portfolio, forecast, validation, experiment and research report families.
@@ -21,6 +22,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Fixed
 
+- Retired live/dashboard trend settings selected using the full 2012–2026 evaluation period; restored the fixed unscaled 50/100/200 baseline without claiming historical out-of-sample performance.
 - Made the V3 package exports lazy to avoid a `backtesting.engine` import cycle.
 - Portfolio risk summaries now exclude the initial zero-return seed bar and gracefully mark risk attribution unavailable for short/all-cash histories.
 - V3 report fingerprints now include V3 configuration and risk diagnostics.

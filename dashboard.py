@@ -80,7 +80,7 @@ SELL_ACTIONS = {"SELL", "SHORT", "SELL and SHORT"}
 REGIME_COLORS = {"TREND": "rgba(46,160,67,0.10)", "RANGE": "rgba(56,139,253,0.10)",
                  "CRISIS": "rgba(248,81,73,0.15)"}
 STRATEGY_CHOICES = {  # label -> (strategy modules, parameter override, regime gating)
-    "Trend filter (live defaults)": ([trend_filter], {"trend_filter": {
+    "Trend filter (50/100/200 baseline)": ([trend_filter], {"trend_filter": {
         "lookbacks": config.LIVE_LOOKBACKS,
         "target_vol": config.LIVE_VOL_TARGET,
         "band": config.LIVE_BAND,
