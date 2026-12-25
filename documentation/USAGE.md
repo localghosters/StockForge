@@ -265,6 +265,7 @@ Run these from the repository root.
 | **Band study** | `python stockforge.py bandstudy [TICKERS...] [--cash-rate R]` | Internet | Runs the live rule (50/100/200 vote, 10% vol target) with rebalance bands from 0 to 0.30 at 10 and 30 bps, to see how much trading a band removes and what it costs. |
 | **Strategy scorecard** | `python stockforge.py scorecard [--strategy NAME] [--universe U] [--cash-rate R]` | Internet (first run) | Grades a registered strategy on a stock list with six pass or fail checks. |
 | **Portfolio research** | `python stockforge.py portfolio [TICKERS...] [--method M] [--lookback N] [--rebalance F] [--start DATE]` | Internet (first run) | Rolling allocation backtest with costs, cash, historical risk metrics, equal-weight and buy-and-hold benchmarks. |
+| **Per-ticker strategy selection** | `python stockforge.py select [TICKERS...] [--train-years N] [--rolling]` | Internet | Selects independently for each ticker each year, ranking strategies by prior Sharpe only when prior max drawdown is no worse than buy-and-hold. Reports stitched out-of-sample results beside every fixed strategy and buy-and-hold. |
 | **Walk-forward test** | `python -m research.walk_forward [TICKERS...] [--cash-rate R] [--train-years N] [--rolling]` | Internet | Re-chooses the moving-average window every year using only earlier data, then scores it on the following year, next to fixed windows and buy & hold. |
 | **Lookback sensitivity** | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Internet | Sweeps the moving-average window of the "close above the N-day average" filter (50 to 300 days) to see whether 200 is a lucky choice. |
 | Compare variants | `python -m research.compare_variants` | Database (run `main.py` first) | Original strategy variants (trend / reversion, with and without regime filter) against buy & hold. |
@@ -295,6 +296,13 @@ periods (2006–2014 and 2015–now). Nothing is tuned. It prints five tables:
 **Good signs:** results hold in both periods, survive 30 bps, beat random timing, and the
 diversified portfolio improves risk-adjusted return or drawdown.
 **Bad signs:** it only works with one fill assumption, in one period, or on one or two tickers.
+
+The per-ticker selection report uses an expanding (or optional rolling) training history, chooses
+one registered strategy per ticker annually, and scores the next year out of sample. The drawdown
+guardrail compares each candidate's training-period drawdown with that ticker's buy-and-hold
+drawdown; buy-and-hold is always an eligible fallback. The guardrail is not a promise about future
+risk, and trying many strategies still creates multiple-testing risk. This report compares existing
+rules; it does not claim that adding indicators improves them.
 
 For the full evaluation protocol see [METHODOLOGY.md](METHODOLOGY.md).
 
