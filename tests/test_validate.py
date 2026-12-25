@@ -28,26 +28,30 @@ def test_clean_data_is_unchanged_and_reports_nothing():
     assert issues == [] and out.equals(df)
 
 
-def test_zero_open_is_repaired_and_no_longer_breaks_next_open_fills():
+@pytest.mark.parametrize("invalid_open", [0.0, np.nan, np.inf])
+def test_invalid_open_is_dropped_instead_of_using_the_future_close_as_a_fill(invalid_open):
     df = _prices(400)
     df["signal"] = 0.0
     df.iloc[299:, df.columns.get_loc("signal")] = 1.0          # position changes on bar 300
-    df.iloc[300, df.columns.get_loc("open")] = 0.0             # zero open on the entry day
+    invalid_date = df.index[300]
+    df.iloc[300, df.columns.get_loc("open")] = invalid_open
     with pytest.raises(ValueError, match="open prices must be finite and positive"):
         run_backtest(df, 1000, 0.001, fill="next_open")
     clean, issues = validate_prices(df.drop(columns="signal"))
     clean["signal"] = df["signal"]
-    assert any("zero opens" in m for m in issues)
+    assert invalid_date not in clean.index
+    assert any("dropped 1 rows" in m and "non-positive open" in m for m in issues)
     assert np.isfinite(run_backtest(clean, 1000, 0.001, fill="next_open")["equity"]).all()
 
 
-def test_one_day_spike_that_reverts_is_dropped():
+def test_one_day_spike_that_reverts_is_reported_but_retained():
     df = _prices()
     df.iloc[300, :4] = df.iloc[300, :4] * 0.01                  # bad print: 1% of the price for a day
     assert max_drawdown((1 + df["close"].pct_change().fillna(0)).cumprod()) < -0.9
     clean, issues = validate_prices(df)
-    assert len(clean) == len(df) - 1 and any("spike" in m for m in issues)
-    assert max_drawdown((1 + clean["close"].pct_change().fillna(0)).cumprod()) > -0.5
+    assert clean.equals(df)
+    assert any("spike candidate" in m and "retained all rows" in m for m in issues)
+    assert max_drawdown((1 + clean["close"].pct_change().fillna(0)).cumprod()) < -0.9
 
 
 def test_persistent_big_move_is_kept_but_reported():
@@ -90,13 +94,13 @@ def test_download_prices_applies_validation_and_prints_messages():
             sys.modules["yfinance"] = saved
 
 
-def test_multi_day_bad_window_is_dropped():
+def test_multi_day_reverted_window_is_reported_but_retained():
     df = _prices()
     df.iloc[300:302, :4] = df.iloc[300:302, :4] * 0.01          # two bad days, like a data-vendor glitch
     clean, issues = validate_prices(df)
-    assert len(clean) == len(df) - 2
-    assert any("spike" in m for m in issues)
-    assert max_drawdown((1 + clean["close"].pct_change().fillna(0)).cumprod()) > -0.5
+    assert clean.equals(df)
+    assert any("spike candidate" in m and "retained all rows" in m for m in issues)
+    assert max_drawdown((1 + clean["close"].pct_change().fillna(0)).cumprod()) < -0.9
 
 
 def test_window_longer_than_the_limit_is_not_treated_as_a_glitch():
@@ -113,5 +117,5 @@ def test_several_separate_windows_are_all_found():
     for start in (100, 250, 400):
         df.iloc[start:start + 3, :4] = df.iloc[start:start + 3, :4] * 5.0   # +400% bad prints
     clean, issues = validate_prices(df)
-    assert len(clean) == len(df) - 9
-    assert any("3 price spike" in m for m in issues)
+    assert clean.equals(df)
+    assert any("3 price spike candidate(s)" in m and "retained all rows" in m for m in issues)

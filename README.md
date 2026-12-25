@@ -206,7 +206,7 @@ StockForge/
 ├── requirements-dev.txt         # + pytest
 │
 ├── data/fetch.py                # yfinance download (adjusted OHLCV)
-├── data/validate.py             # repairs/flags bad rows (zero opens, short price spikes)
+├── data/validate.py             # drops invalid price rows and flags suspicious moves
 ├── data/universe.py             # stock lists and the ETF basket for the scorecard (us_small, us_large, etf_assets)
 ├── database/db.py               # SQLite cache: create_tables, save_prices, load_prices
 │
@@ -376,7 +376,7 @@ What this says:
 - **Cash yield is a flat assumption.** `CASH_RATE` defaults to 0, which understates strategies that sit in cash a lot. Set it to a realistic short-term rate (the robustness script takes `--cash-rate`); real rates vary by country and over time, and a time-varying rate isn't modelled yet. Whenever a cash yield is set, Sharpe is measured in excess of it, otherwise idle cash would inflate it.
 - **Costs are a flat per-turnover fee.** No bid/ask spread, market impact, taxes, or brokerage specifics.
 - **Portfolio execution is return-only.** The portfolio simulator uses close-to-close returns with a one-period lag, not separate next-open and intraday fills. Missing dates for any selected asset are excluded from the common simulation window. Covariance and mean-return estimates can be unstable and historical optimization is not evidence of future superiority.
-- **Data quality:** prices come from Yahoo Finance, which sometimes returns zero opens or short runs of bad prices. `data/validate.py` repairs the unambiguous cases and reports the rest (`[data] ...` lines), but it can't catch everything, for example an unadjusted split. Sanity-check the buy & hold numbers for any new ticker.
+- **Data quality:** prices come from Yahoo Finance, which can contain invalid opens or suspicious moves. `data/validate.py` drops invalid OHLC rows and reports possible reverted spikes without rewriting history using future prices (`[data] ...` lines). It cannot catch everything, for example an unadjusted split; sanity-check the buy & hold numbers for any new ticker.
 - **The paper tracker is a simulation:** it assumes you trade exactly at the quoted next open and rebalance daily to the logged weights. Real fills, spreads, minimum order sizes and days you skip will differ.
 - **The rebalance plan is arithmetic, not advice:** it uses the last logged close, whole shares and one currency, and ignores taxes, lot sizes and broker minimums.
 - **Daily bars only;** fills assume your order executes at the open (or close) price.

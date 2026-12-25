@@ -25,9 +25,8 @@ results independently reproduced here. No profitability conclusion is warranted.
 
 1. `data.fetch.download_prices` downloads Yahoo Finance daily OHLCV with adjusted prices,
    normalizes the column names and calls `data.validate.validate_prices`. The validator
-   removes duplicate dates, repairs missing/non-positive opens and removes short-lived
-   price spikes that revert; persistent large moves are reported, not automatically
-   repaired. The resulting history can be cached in SQLite.
+   removes duplicate dates and invalid OHLC rows, and reports suspicious price moves without
+   rewriting history based on later observations. The resulting history can be cached in SQLite.
 2. `strategies.registry` is the authoritative registry. It exposes regime-gated long and
    long/short strategies, the 50/100/200-day trend vote (including volatility-targeted and
    live-rule variants), raw and filtered SMA crossovers, a 200-day SMA rule, buy-and-hold,
@@ -136,8 +135,8 @@ results independently reproduced here. No profitability conclusion is warranted.
 - **Survivorship and hindsight:** configured tickers and current large-company lists are
   not point-in-time universes. Historical tests using them omit delisted names and can
   overstate results. This is acknowledged in the README but not eliminated in code.
-- **Data quality and reproducibility:** Yahoo data can be revised and the spike-reversion
-  heuristic can misclassify unusual market events. Experiments store fingerprints and
+- **Data quality and reproducibility:** Yahoo data can be revised; reverted-spike warnings
+  are retrospective and require independent review, but do not change backtest inputs. Experiments store fingerprints and
   metadata, not immutable source prices; a fingerprint identifies changed inputs but
   cannot restore an old dataset. The new fingerprint covers all supplied columns.
 - **Execution realism:** next-close avoids same-close leakage but cannot represent next-open

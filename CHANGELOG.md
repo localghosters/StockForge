@@ -2,6 +2,12 @@
 
 All notable changes to StockForge are documented here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Data validation no longer replaces an unavailable open with the same day's close or deletes historical price rows based on a later reversion. Invalid opens are reported and dropped; suspected reverted spikes are reported and retained to avoid look-ahead in fills and price history.
+
 ## [2.2.0] - 2026-12-25
 
 ### Added
