@@ -2,6 +2,28 @@ import pytest
 from pathlib import Path
 
 
+def test_collect_backtest_results_keeps_valid_assets_and_excludes_failures():
+    pytest.importorskip("streamlit")
+    import pandas as pd
+    from dashboard import collect_backtest_results
+
+    valid_frame = pd.DataFrame({"equity": [100.0, 101.0]})
+    valid_frame.attrs["integrity"] = {"status": "verified"}
+    valid = {"result": valid_frame}
+
+    def runner(ticker):
+        if ticker == "GOOD":
+            return valid
+        if ticker == "NONE":
+            return None
+        raise ValueError("equity reconciliation failed")
+
+    out, failed = collect_backtest_results(["GOOD", "NONE", "BAD"], runner)
+    assert set(out) == {"GOOD"}
+    assert failed["NONE"] == "no data found"
+    assert "equity reconciliation failed" in failed["BAD"]
+
+
 def test_dashboard_app_starts_with_streamlit_apptest():
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
