@@ -11,8 +11,10 @@ old validation period is not an independent holdout. Current defaults are the fi
 
 The saved tables are legacy output. The current diagnostic code reports Buy & Hold, cash, a
 constant exposure fixed from development data, and past-only exposure comparisons. It also
-records turnover, fees, cash yield and borrow cost. It no longer reports constant exposure or
-volatility scaled to each scored period, because those values use future information.
+records turnover, fees, spread/slippage costs, cash and borrow return contributions. It no
+longer reports constant exposure or volatility scaled to each scored period, because those
+values use future information. New CLI runs default to a 2 bps quoted spread and 2 bps
+slippage per side; pass `--spread-bps 0 --slippage-bps 0` to reproduce the legacy cost model.
 
 Reproduce:
 
@@ -27,7 +29,7 @@ python -m research.trend_investigation --csv-dir results/trend_diagnostics/price
 2. Holding less capital accounts for part of the gap, and the timing term for part, but **poor
    timing is not established**. The 1/N timing term is negative in both periods and its 95% range
    includes zero in both.
-3. Fees cost about 0.9 points a year, mostly from the trend vote switching on and off.
+3. Historical fees cost about 0.9 points a year, mostly from the trend vote switching on and off.
 4. **Lower drawdown is not reliable per asset.** It was shallower than buy & hold in only 3 of 9
    assets in development, against 8 of 9 in validation.
 5. No Sharpe difference favours the rule outside its 95% range, and no random-timing p-value is
@@ -167,7 +169,8 @@ the drawdown guard's peak does not carry over.
 - Equal weighting itself lowers volatility and drawdown compared with single assets. That is
   diversification, not the trend rule, so compare the rule with equal-weight buy & hold.
 
-The simulation charges fees on changes in target weights, not on price drift, as the tracker does.
+The historical simulation charged fees on changes in target weights, not on price drift, as
+the tracker does. New diagnostic runs model commission plus explicit spread and slippage.
 
 ## 6. Audit of benchmarks and statistics
 

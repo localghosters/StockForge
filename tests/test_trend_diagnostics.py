@@ -38,6 +38,22 @@ def test_opportunity_cost_parts_add_up(prices):
         parts["net_gap"], abs=1e-10)
 
 
+def test_next_open_diagnostics_charge_spread_and_slippage(prices):
+    signal = pd.Series(1.0, index=prices.index)
+    without_market_costs = td.backtest(
+        prices, signal, "2012-01-01", 0.001, 0.0
+    )
+    with_market_costs = td.backtest(
+        prices, signal, "2012-01-01", 0.001, 0.0,
+        spread_bps=4.0, slippage_bps=2.0,
+    )
+    assert without_market_costs["transaction_cost"].sum() > 0
+    assert with_market_costs["transaction_cost"].sum() > (
+        without_market_costs["transaction_cost"].sum()
+    )
+    assert with_market_costs["execution_audit"].notna().any()
+
+
 def test_component_effects_add_up_to_the_total_gap(prices):
     tables = td.diagnose({"SPY": prices}, 0.001, 0.0, n_random=20)
     table = tables["components"]
