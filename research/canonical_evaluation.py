@@ -420,11 +420,6 @@ def evaluate_strategy(
             "start": benchmark_result.index[0].isoformat(),
             "end": benchmark_result.index[-1].isoformat(),
             "metrics": benchmark_metrics,
-            "integrity": dict(benchmark_result.attrs.get("integrity", {
-                "status": "unavailable",
-                "checks": {},
-                "maximum_errors": {},
-            })),
             "assumption": "matched sessions; same fill and configured cost assumptions",
             "alignment": alignment_report,
             "portfolio_comparison_metrics": comparison_metrics,
@@ -452,11 +447,6 @@ def evaluate_strategy(
         "currency": profile.currency,
         "asset": asset,
         "strategy": strategy or "caller_supplied_signal",
-        "integrity": dict(result.attrs.get("integrity", {
-            "status": "unavailable",
-            "checks": {},
-            "maximum_errors": {},
-        })),
         "strategy_parameters": dict(strategy_params or {}),
         "evaluation_period": {
             "start": result.index[0].isoformat(),

@@ -76,24 +76,6 @@ def validate_prices(df, name=""):
         )
         out = out.loc[~bad_open]
 
-    # 3. Drop rows whose intraday range is internally inconsistent.
-    if {"open", "high", "low", "close"} <= set(out.columns):
-        intraday = out[["open", "high", "low", "close"]].apply(
-            pd.to_numeric, errors="coerce"
-        ).astype(float)
-        bad_ohlc = (
-            ~np.isfinite(intraday.to_numpy()).all(axis=1)
-            | (intraday["high"] < intraday[["open", "close"]].max(axis=1)).to_numpy()
-            | (intraday["low"] > intraday[["open", "close"]].min(axis=1)).to_numpy()
-            | (intraday["high"] < intraday["low"]).to_numpy()
-        )
-        if bad_ohlc.any():
-            issues.append(
-                f"dropped {int(bad_ohlc.sum())} rows with internally inconsistent OHLC "
-                f"({_fmt(out.index[bad_ohlc])})"
-            )
-            out = out.loc[~bad_ohlc]
-
     # 3. Flag possible reverted price spikes, but never delete rows based on future prices.
     spike = pd.Series(_reverted_windows(out["close"]), index=out.index)
     if spike.any():
