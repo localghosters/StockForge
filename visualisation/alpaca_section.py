@@ -37,7 +37,7 @@ def credential_dialog():
     branding()
     if not submitted:
         return
-    key, secret = key.strip(), secret.strip()
+    key, secret = key.strip(), secret.strip() #secretshield: ignore
     try:
         with st.spinner("Checking keys with Alpaca..."):
             check_credentials(key, secret)
