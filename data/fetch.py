@@ -1,8 +1,8 @@
 import secretshield
 
 import pandas as pd
-import yfinance as yf
 
+from data import anomalies
 from data.validate import validate_prices
 from data.providers import (
     MarketDataProvider,
@@ -22,33 +22,25 @@ def download_prices(ticker, start, end=None, provider=None):
     try:
         response = provider.fetch_daily(ticker, start=start, end=end)
         df = response.frame
-        for msg in response.metadata.get("validation_issues", []):
-            print(f"[data] {ticker}: {msg}")
         required = {"open", "high", "low", "close", "volume"}
+        if isinstance(df, pd.DataFrame) and isinstance(df.columns, pd.MultiIndex):
+            df = df.set_axis(df.columns.get_level_values(0), axis=1)
+        if isinstance(df, pd.DataFrame):
+            df = df.rename(columns=str.lower)
         if not isinstance(df, pd.DataFrame) or not required.issubset(df.columns):
+            missing = required.difference(df.columns if isinstance(df, pd.DataFrame) else ())
             raise DataProviderError(
-                f"{ticker}: incomplete response; missing "
-                f"{', '.join(sorted(required.difference(df.columns if isinstance(df, pd.DataFrame) else set())))}"
-            )
-        df, issues = validate_prices(
-            df.loc[:, ["open", "high", "low", "close", "volume"]].copy(),
-            ticker,
-        )
-        for msg in issues:
-            print(f"[data] {ticker}: {msg}")
+                f"{ticker}: incomplete response; missing {', '.join(sorted(missing))}")
+        # providers may or may not validate themselves; validating again is harmless
+        df, issues = validate_prices(df.loc[:, ["open", "high", "low", "close", "volume"]].copy(),
+                                     ticker, provider=response.provider)
+        for msg in dict.fromkeys([*response.metadata.get("validation_issues", []), *issues]):
+            if anomalies.first_time(ticker, msg):
+                print(f"[data] {ticker}: {msg}")
     except DataProviderError as exc:
         print(f"[data] {ticker}: download failed: {exc}")
         return pd.DataFrame()
     except Exception as exc:
         print(f"[data] {ticker}: download failed: {exc}")
         return pd.DataFrame()
-    if df.empty:
-        return df
-    if isinstance(df.columns, pd.MultiIndex):
-        df.columns = df.columns.get_level_values(0)
-    df = df.rename(columns=str.lower)
-    df = df[["open", "high", "low", "close", "volume"]]
-    df, issues = validate_prices(df, ticker)
-    for msg in issues:
-        print(f"[data] {ticker}: {msg}")
     return df

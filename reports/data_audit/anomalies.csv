@@ -1,0 +1,2 @@
+ticker,date,provider,category,status,reason,open,high,low,close,volume
+QQQ,2011-03-23 00:00:00,csv,extreme_close_move,retained,"close moved more than 35% from the previous row; kept, not verified",49.8651132,50.461326510000006,49.52183887,50.33485702,54175787.0

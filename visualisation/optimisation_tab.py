@@ -111,12 +111,12 @@ def _render_result(result) -> None:
         st.markdown("**Validation metrics (used for selection — not out-of-sample evidence)**")
         st.dataframe(pd.DataFrame([
             _metric_row("Validation", result.validation_metrics)
-        ]), hide_index=True, use_container_width=True)
+        ]), hide_index=True, width="stretch")
     with right:
         st.markdown("**Final test metrics (held out; not used to select parameters)**")
         st.dataframe(pd.DataFrame([
             _metric_row("Final test", result.test_metrics)
-        ]), hide_index=True, use_container_width=True)
+        ]), hide_index=True, width="stretch")
     st.caption(
         "Validation metrics include parameter-selection bias. The final test period was evaluated once "
         "after selection. Historical results do not guarantee future returns."
@@ -138,23 +138,23 @@ def _render_result(result) -> None:
             }
             for trial in trials
         ])
-        st.dataframe(trial_frame, hide_index=True, use_container_width=True)
+        st.dataframe(trial_frame, hide_index=True, width="stretch")
 
     figure = _pareto_figure(result)
     if figure is not None:
-        st.plotly_chart(figure, use_container_width=True, key="optimisation_pareto")
+        st.plotly_chart(figure, width="stretch", key="optimisation_pareto")
 
     if result.robustness:
         st.markdown("**Robustness and sensitivity**")
         sensitivity = result.robustness.get("parameter_sensitivity") or {}
         if sensitivity.get("rows"):
             st.markdown("Parameter sensitivity (adjacent values, validation folds):")
-            st.dataframe(pd.DataFrame(sensitivity["rows"]), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(sensitivity["rows"]), hide_index=True, width="stretch")
         cost_rows = result.robustness.get("cost_sensitivity")
         if isinstance(cost_rows, list) and cost_rows:
             st.markdown("Transaction-cost sensitivity (final test period):")
             frame = pd.DataFrame(cost_rows)
-            st.dataframe(frame, hide_index=True, use_container_width=True)
+            st.dataframe(frame, hide_index=True, width="stretch")
             completed = frame[frame["status"] == "completed"]
             if len(completed):
                 fig = go.Figure(go.Scatter(
@@ -162,11 +162,11 @@ def _render_result(result) -> None:
                     mode="lines+markers", name="Sharpe",
                 ))
                 fig.update_layout(height=300, title="Cost sensitivity", xaxis_title="Fee rate", yaxis_title="Sharpe")
-                st.plotly_chart(fig, use_container_width=True, key="optimisation_cost")
+                st.plotly_chart(fig, width="stretch", key="optimisation_cost")
         slippage_rows = result.robustness.get("slippage_sensitivity")
         if isinstance(slippage_rows, list) and slippage_rows:
             st.markdown("Slippage sensitivity (final test period):")
-            st.dataframe(pd.DataFrame(slippage_rows), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(slippage_rows), hide_index=True, width="stretch")
         period_rows = result.robustness.get("period_comparison")
         if isinstance(period_rows, list) and period_rows:
             st.markdown("Market-period comparison (final test period segments):")
@@ -174,13 +174,13 @@ def _render_result(result) -> None:
                 {"period": row["period"], "start": row["start"], "end": row["end"],
                  **{k: row["metrics"].get(k) for k in ("sharpe", "total_return", "max_drawdown")}}
                 for row in period_rows
-            ]), hide_index=True, use_container_width=True)
+            ]), hide_index=True, width="stretch")
         degradation = result.robustness.get("out_of_sample_degradation") or {}
         if degradation.get("metrics"):
             st.markdown("Validation-to-test degradation (descriptive):")
             st.dataframe(pd.DataFrame([
                 {"metric": name, **values} for name, values in degradation["metrics"].items()
-            ]), hide_index=True, use_container_width=True)
+            ]), hide_index=True, width="stretch")
         portfolio = result.robustness.get("portfolio_context") or {}
         if portfolio.get("available"):
             st.markdown("Portfolio context (equal-weight across experiment assets, final test period):")
@@ -188,7 +188,7 @@ def _render_result(result) -> None:
                 {"Metric": key, "Value": value}
                 for key, value in portfolio.get("metrics", {}).items()
                 if isinstance(value, (int, float))
-            ]), hide_index=True, use_container_width=True)
+            ]), hide_index=True, width="stretch")
 
     if result.nested_walk_forward:
         st.markdown("**Nested walk-forward folds (research period only)**")
@@ -201,7 +201,7 @@ def _render_result(result) -> None:
                 "test_sharpe": (fold.get("test_metrics") or {}).get("sharpe"),
             }
             for fold in result.nested_walk_forward
-        ]), hide_index=True, use_container_width=True)
+        ]), hide_index=True, width="stretch")
 
     st.download_button(
         "Download experiment JSON",
@@ -360,5 +360,5 @@ def render_optimisation_tab(tickers, eval_start, capital, fee, borrow, short, ca
                 "final_test_sharpe": (row.get("test_metrics") or {}).get("sharpe"),
             }
             for row in ranked
-        ]), hide_index=True, use_container_width=True)
+        ]), hide_index=True, width="stretch")
         st.caption("Validation and final-test columns are shown separately and are not mixed.")

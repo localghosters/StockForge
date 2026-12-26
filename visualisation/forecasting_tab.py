@@ -159,7 +159,7 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
         figure.add_trace(go.Scatter(x=frame.index, y=frame["actual"], mode="lines", name="Actual"))
         figure.add_trace(go.Scatter(x=frame.index, y=frame["predicted"], mode="lines", name="Predicted"))
         figure.update_layout(height=350, title="Prediction versus actual (out-of-sample folds)")
-        st.plotly_chart(figure, use_container_width=True, key="forecast_oos_plot")
+        st.plotly_chart(figure, width="stretch", key="forecast_oos_plot")
         if details.get("calibration"):
             curve = details["calibration"]["validation_curve"]
             calibration_fig = go.Figure()
@@ -175,7 +175,7 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
             calibration_fig.update_layout(height=320, title="Validation calibration curve",
                                           xaxis_title="Mean predicted probability",
                                           yaxis_title="Observed frequency")
-            st.plotly_chart(calibration_fig, use_container_width=True, key="forecast_calibration_plot")
+            st.plotly_chart(calibration_fig, width="stretch", key="forecast_calibration_plot")
         for item in details.get("limitations", []):
             st.caption(f"- {item}")
 
@@ -224,7 +224,7 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
                 )
             )
         rows.append(ensemble_row)
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
         st.caption(f"Ranking metric: {comparison['ranking_metric']} (lower is better). "
                    f"Ensemble method: {ensemble['ensemble_method']}; weights use inner validation only. "
                    f"Mean disagreement std: {ensemble['disagreement']['mean_fold_std']:.6f}.")
@@ -406,9 +406,9 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
             f"{study_report['market']} | {study_report['asset']} | "
             f"dataset SHA-256 {study_report['dataset']['fingerprint_sha256']}"
         )
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
         with st.expander("Walk-forward fold boundaries and sample counts"):
-            st.dataframe(pd.DataFrame(fold_rows), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(fold_rows), hide_index=True, width="stretch")
         st.download_button(
             "Export reproducible JSON report",
             data=json.dumps(study_report, indent=2, sort_keys=True, default=str),
@@ -438,7 +438,7 @@ def render_forecasting_tab(load_ticker, default_asset, start_date) -> None:
                 "status": record["status"],
             }
             for record in history
-        ]), hide_index=True, use_container_width=True)
+        ]), hide_index=True, width="stretch")
         if st.button("Evaluate pending predictions for the selected asset", key="forecast_evaluate"):
             try:
                 prices = load_ticker(asset, start_date, None)

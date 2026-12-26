@@ -34,7 +34,7 @@ from portfolio.risk_controls import (
     VolatilityTargetControl,
 )
 from data.fetch import download_prices
-from database.db import create_tables, save_prices, load_prices
+from database.db import create_tables, save_prices, load_prices, load_current
 from live.rebalance import parse_holdings, plan_rebalance
 from live.signals_today import (
     LOG as SIGNAL_LOG,
@@ -59,6 +59,7 @@ from research.predictive import (
     walk_forward_evaluate,
 )
 from visualisation.alpaca_section import render_alpaca
+from visualisation.data_quality import render_data_quality
 from visualisation.help_ui import field, heading, inject_css, inline, metric, note
 from visualisation.overview import capital_allocation, per_asset_table
 from visualisation.scorecard_tab import render_scorecard_tab
@@ -149,7 +150,7 @@ def load_ticker(ticker, start, end):
     if raw.empty:
         return None
     save_prices(ticker, raw)
-    return load_prices(ticker)
+    return load_current(ticker, raw)
 
 
 @st.cache_data(show_spinner=False)
@@ -384,11 +385,11 @@ with tab_today:
         metric("Invested", f"{res['weight'].sum():.1%}", "m_invested", container=m1)
         metric("Cash", f"{1 - res['weight'].sum():.1%}", "m_cash", container=m2)
         heading("Target weights", "signals_table", level="bold")
-        st.dataframe(shown.round(4), use_container_width=True, hide_index=True)
+        st.dataframe(shown.round(4), width="stretch", hide_index=True)
         heading("Weight by asset", "weights_chart", level="bold")
         fig = go.Figure(go.Bar(x=res["ticker"], y=res["weight"]))
         fig.update_layout(height=300, yaxis_tickformat=".0%", yaxis_title="target weight", margin=dict(t=20))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
         heading("Position sizing (optional; no orders are placed)", "sizing", level="bold")
         z1, z2 = st.columns(2)
         sizing_capital = z1.number_input("Portfolio value", 0.0, value=0.0, step=10000.0, key="live_capital")
@@ -397,7 +398,7 @@ with tab_today:
         if sizing_capital > 0 or holdings:
             try:
                 plan = plan_rebalance(res, sizing_capital or None, holdings, fee_rate=config.LIVE_FEE_RATE)
-                st.dataframe(plan["table"].round(4), use_container_width=True, hide_index=True)
+                st.dataframe(plan["table"].round(4), width="stretch", hide_index=True)
                 ps = plan["summary"]
                 st.caption(f"Portfolio value {ps['capital']:,.0f} | invested after plan {ps['invested_after']:,.0f} | "
                            f"cash after {ps['cash_after']:,.0f} | {ps['n_trades']} trade(s), estimated cost {ps['est_cost']:,.0f}. "
@@ -447,12 +448,12 @@ with tab_paper:
                                      fill="tozeroy", showlegend=False, opacity=0.5), row=2, col=1)
         fig.update_layout(height=520, hovermode="x unified", margin=dict(t=40))
         fig.update_yaxes(tickformat=".0%", row=2, col=1)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
         note(f"{s_['days']} trading days ({s_['start']} to {s_['end']}), {tr['signal_dates']} logged signal dates, "
              f"average invested {s_['avg_invested']:.0%}, turnover {s_['turnover_per_year']:.1f} per year.",
              "paper_line")
         heading("Current target weights", "paper_weights", level="bold")
-        st.dataframe(tr["weights"].round(4), use_container_width=True)
+        st.dataframe(tr["weights"].round(4), width="stretch")
 
 with tab_portfolio:
     heading("Portfolio construction and risk", "portfolio_research_tab")
@@ -684,7 +685,7 @@ with tab_portfolio:
             st.warning(warning)
         if not pr["risk_events"].empty:
             heading("Protective risk-control events", "portfolio_risk_events", level="bold")
-            st.dataframe(pr["risk_events"].tail(250), use_container_width=True, hide_index=True)
+            st.dataframe(pr["risk_events"].tail(250), width="stretch", hide_index=True)
         psummary = pd.DataFrame(pr["metrics"]).T
         comparison_columns = [
             "total_return", "annual_return", "annualized_volatility", "sharpe",
@@ -693,7 +694,7 @@ with tab_portfolio:
             "concentration_hhi", "effective_number_of_assets", "largest_weight",
         ]
         heading("Portfolio vs benchmarks", "portfolio_comparison", level="bold")
-        st.dataframe(psummary[comparison_columns].round(4), use_container_width=True)
+        st.dataframe(psummary[comparison_columns].round(4), width="stretch")
         relative_risk = {
             key: pr["risk"].get(key)
             for key in (
@@ -721,7 +722,7 @@ with tab_portfolio:
             heading("Benchmark-relative and drawdown risk", "portfolio_relative_risk", level="bold")
             st.dataframe(
                 pd.DataFrame([relative_risk], index=["Selected portfolio"]).round(4),
-                use_container_width=True,
+                width="stretch",
             )
 
         left, right = st.columns(2)
@@ -730,11 +731,11 @@ with tab_portfolio:
         left.plotly_chart(
             go.Figure(go.Bar(x=latest_weights.index, y=latest_weights.values))
             .update_layout(height=320, yaxis_tickformat=".0%", yaxis_title="weight", margin=dict(t=20)),
-            use_container_width=True,
+            width="stretch",
         )
         heading("Latest asset risk contributions", "portfolio_risk_contributions",
                 level="bold", container=left)
-        left.dataframe(pr["risk_contributions"].round(4), use_container_width=True)
+        left.dataframe(pr["risk_contributions"].round(4), width="stretch")
 
         heading("Historical correlation", "portfolio_correlations", level="bold", container=right)
         corr = pr["correlation"]
@@ -742,7 +743,7 @@ with tab_portfolio:
             go.Figure(go.Heatmap(z=corr.values, x=list(corr.columns), y=list(corr.index),
                                  zmin=-1, zmax=1, colorscale="RdBu", colorbar=dict(title="corr")))
             .update_layout(height=360, margin=dict(t=20)),
-            use_container_width=True,
+            width="stretch",
         )
         pfig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.7, 0.3],
                              vertical_spacing=0.05, subplot_titles=("Equity (start = 1)", "Drawdown"))
@@ -764,7 +765,7 @@ with tab_portfolio:
         pfig.update_layout(height=620, hovermode="x unified", margin=dict(t=40))
         pfig.update_yaxes(tickformat=".0%", row=2, col=1)
         heading("Equity and drawdown", "portfolio_equity", level="bold")
-        st.plotly_chart(pfig, use_container_width=True)
+        st.plotly_chart(pfig, width="stretch")
         rolling_risk = pr["rolling_risk"].dropna(how="all")
         if not rolling_risk.empty:
             rfig = make_subplots(
@@ -799,14 +800,14 @@ with tab_portfolio:
             rfig.update_yaxes(tickformat=".1%", row=2, col=1)
             rfig.update_layout(height=520, hovermode="x unified", margin=dict(t=40))
             heading("Rolling historical risk estimates", "portfolio_rolling_risk", level="bold")
-            st.plotly_chart(rfig, use_container_width=True)
+            st.plotly_chart(rfig, width="stretch")
             note(
                 "Rolling estimates use only trailing observations. Historical VaR and expected shortfall "
                 "are one-session loss estimates, not forecasts or guarantees.",
                 "portfolio_rolling_risk_note",
             )
         heading("Rebalancing history", "portfolio_rebalances", level="bold")
-        st.dataframe(pr["rebalances"].round(4), use_container_width=True)
+        st.dataframe(pr["rebalances"].round(4), width="stretch")
         note(
             f"Historical estimate only: {pr['assumptions']['lookback']} complete observations, "
             f"{pr['assumptions']['rebalance']} rebalancing, "
@@ -864,7 +865,7 @@ with tab_predict:
         result = st.session_state["predictive_research"]
         heading("Walk-forward aggregate metrics", "prediction_metrics", level="bold")
         st.dataframe(pd.Series(result["aggregate"], name="metric").to_frame().round(6),
-                     use_container_width=True)
+                     width="stretch")
         heading("Walk-forward folds", "prediction_folds", level="bold")
         fold_rows = [
             {
@@ -874,7 +875,7 @@ with tab_predict:
             }
             for fold in result["folds"]
         ]
-        st.dataframe(pd.DataFrame(fold_rows), use_container_width=True)
+        st.dataframe(pd.DataFrame(fold_rows), width="stretch")
 
     st.divider()
     heading("Profit-activated trailing stop", "trailing_stop")
@@ -935,13 +936,13 @@ with tab_predict:
             line=dict(color="#f85149", dash="dash"),
         ))
         stop_fig.update_layout(height=360, hovermode="x unified")
-        st.plotly_chart(stop_fig, use_container_width=True)
+        st.plotly_chart(stop_fig, width="stretch")
         stop_events = stop_result.loc[
             (stop_result["stop_event"] != "") | stop_result["stop_ambiguous"],
             ["stop_event", "stop_level", "stop_exit_price", "stop_ambiguous"],
         ]
         heading("Stop events and ambiguous bars", "stop_results", level="bold")
-        st.dataframe(stop_events, use_container_width=True)
+        st.dataframe(stop_events, width="stretch")
         st.caption(
             "The close mode uses close-based triggers; OHLC mode uses next-open entries, "
             "gap-open fills and explicit ambiguous-bar warnings. Costs are charged on entry and exit turnover."
@@ -949,6 +950,7 @@ with tab_predict:
 
 with tab_market:
     render_alpaca()
+    render_data_quality()
     st.subheader("Market data quality and provenance")
     quality_ticker = field("Data ticker", "quality_ticker", st.selectbox, tickers or ["SPY"], key="quality_ticker")
     if inline("data_quality_check", st.button, "Inspect data quality", key="quality_check"):
@@ -987,7 +989,7 @@ with tab_validation:
                 "sharpe": result["summary"]["sharpe"],
                 "max_drawdown": result["summary"]["max_drawdown"],
             })
-        st.dataframe(pd.DataFrame(validation_rows), use_container_width=True)
+        st.dataframe(pd.DataFrame(validation_rows), width="stretch")
         st.caption("These are historical backtest summaries, not out-of-sample validation folds.")
         if inline("export_research_report", st.button, "Export research report", key="export_research"):
             report = make_research_report(
@@ -1035,7 +1037,7 @@ with tab_monitoring:
                 timestamp=str(frame.index[-1]),
             ))
         if all_alerts:
-            st.dataframe(pd.DataFrame(all_alerts), use_container_width=True)
+            st.dataframe(pd.DataFrame(all_alerts), width="stretch")
         else:
             st.success("No configured risk alerts are active.")
 
@@ -1044,7 +1046,7 @@ with tab_monitoring:
         accounts = paper_store.list_accounts()
         if accounts:
             st.subheader("Persistent paper accounts")
-            st.dataframe(pd.DataFrame(accounts), use_container_width=True)
+            st.dataframe(pd.DataFrame(accounts), width="stretch")
         else:
             st.caption("No persistent paper accounts exist. Create one with `python stockforge.py paper create ...`.")
     except Exception as exc:
@@ -1082,9 +1084,9 @@ with tab_over:
 
         if out:
             heading("Strategy equity", "overview_equity", level="bold")
-            st.plotly_chart(overview_figure(out), use_container_width=True)
+            st.plotly_chart(overview_figure(out), width="stretch")
             heading("Strategy vs buy & hold", "overview_compare", level="bold")
-            st.plotly_chart(compare_figure(out), use_container_width=True)
+            st.plotly_chart(compare_figure(out), width="stretch")
 
 with tab_metrics:
     heading("All metrics", "overview_summary")
@@ -1098,7 +1100,7 @@ with tab_metrics:
             }
             for ticker, result in out.items()
         }).T
-        st.dataframe(summary_table, use_container_width=True)
+        st.dataframe(summary_table, width="stretch")
 
 with tab_detail:
     heading("Ticker detail", "detail_tab")
@@ -1122,20 +1124,20 @@ with tab_detail:
                    metric_help.get(k, f"m_{k}"), container=row[i % 4], suffix=f"_{k}")
         show_regimes = inline("shade_regimes", st.checkbox, "Shade regimes (green trend, blue range, red crisis)", True)
         heading("Price, equity and drawdown", "detail_chart", level="bold")
-        st.plotly_chart(detail_figure(o["result"], o["actions"], show_regimes), use_container_width=True)
+        st.plotly_chart(detail_figure(o["result"], o["actions"], show_regimes), width="stretch")
 
         left, right = st.columns(2)
         with left:
             heading("Strategy return before fees", "contrib", level="bold")
             contrib = pd.Series(o["contrib"])
             st.plotly_chart(go.Figure(go.Bar(x=contrib.index, y=contrib.values))
-                            .update_layout(height=280, yaxis_tickformat=".0%"), use_container_width=True)
+                            .update_layout(height=280, yaxis_tickformat=".0%"), width="stretch")
             heading("Trade statistics", "trade_stats", level="bold")
             currency = o["summary"]["canonical_report"]["currency"]
             st.dataframe(pd.Series({
                 name: format_metric(name, value, currency)
                 for name, value in o["stats"].items()
-            }).rename("value"), use_container_width=True)
+            }).rename("value"), width="stretch")
         with right:
             heading("Regime table (stock = what the stock did on those days)", "regime_table", level="bold")
             st.dataframe(format_metric_frame(
@@ -1145,12 +1147,12 @@ with tab_detail:
                     "stock": "total_return",
                     "fees": "fees_drag",
                 }, currency,
-            ), use_container_width=True)
+            ), width="stretch")
             heading("Year by year", "yearly", level="bold")
             st.dataframe(format_metric_frame(
                 o["yearly"], {"strategy": "total_return", "buy_hold": "total_return"},
                 currency,
-            ), use_container_width=True)
+            ), width="stretch")
 
 with tab_trades:
     heading("Trades & export", "trades_tab")
@@ -1172,14 +1174,14 @@ with tab_trades:
                     "best": "total_return",
                     "worst": "total_return",
                 }, currency,
-            ), use_container_width=True)
+            ), width="stretch")
         heading("Trade log", "trade_log", level="bold")
         st.dataframe(
             format_metric_frame(trades, {"return": "total_return"}),
-            use_container_width=True, hide_index=True,
+            width="stretch", hide_index=True,
         )
         heading("Action log", "action_log", level="bold")
-        st.dataframe(o["actions"], use_container_width=True, hide_index=True)
+        st.dataframe(o["actions"], width="stretch", hide_index=True)
         d1, d2 = st.columns(2)
         inline("dl_trades", st.download_button, "Download trades CSV", trades.to_csv(index=False),
                f"{t}_trades.csv", "text/csv", container=d1)
@@ -1245,7 +1247,7 @@ with tab_sweep:
                 colorbar=dict(title=st_metric)))
             fig.update_layout(height=450, title=f"{st_t}: {st_metric}",
                               xaxis_title=grid.columns.name, yaxis_title=grid.index.name)
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
 with tab_card:
     render_scorecard_tab(eval_start, fee, borrow, adx_trend, adx_range, vol_cap, cash_rate)

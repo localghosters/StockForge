@@ -98,12 +98,12 @@ def render_portfolio_intelligence_tab(load_ticker, default_tickers, start_date) 
     cols[2].metric("Effective assets",
                    f"{decomposition['portfolio']['concentration']['effective_number_of_assets']:.2f}")
     table = pd.DataFrame(decomposition["risk_contributions"])
-    st.dataframe(table, hide_index=True, use_container_width=True)
+    st.dataframe(table, hide_index=True, width="stretch")
     figure = go.Figure(go.Bar(
         x=table["asset"], y=table["component_risk_pct"], name="Component risk share",
     ))
     figure.update_layout(height=300, title="Risk contributions share", yaxis_tickformat=".1%")
-    st.plotly_chart(figure, use_container_width=True, key="pintel_risk_plot")
+    st.plotly_chart(figure, width="stretch", key="pintel_risk_plot")
     st.markdown("**Stress scenarios**")
     stress_rows = []
     for scenario in result["stress"]["scenarios"]:
@@ -122,7 +122,7 @@ def render_portfolio_intelligence_tab(load_ticker, default_tickers, start_date) 
             })
         else:
             stress_rows.append({"scenario": scenario["name"], "error": scenario.get("error")})
-    st.dataframe(pd.DataFrame(stress_rows), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(stress_rows), hide_index=True, width="stretch")
     worst = result["stress"]["worst_historical_window"]
     st.caption(f"Worst historical {worst['window']}-day window: {worst['start'][:10]} to "
                f"{worst['end'][:10]}, return {worst['portfolio_return']:.2%}")

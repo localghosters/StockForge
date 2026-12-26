@@ -77,13 +77,13 @@ def render_market_intelligence_tab(load_ticker, default_tickers, start_date) -> 
         for _, chunk in regimes[regimes["regime"] == regime].groupby(runs):
             figure.add_vrect(x0=chunk.index[0], x1=chunk.index[-1], fillcolor=colour, line_width=0)
     figure.update_layout(height=360, title=f"{asset}: price with historical regime shading")
-    st.plotly_chart(figure, use_container_width=True, key="intel_regime_chart")
+    st.plotly_chart(figure, width="stretch", key="intel_regime_chart")
     vol_figure = go.Figure()
     vol_figure.add_trace(go.Scatter(
         x=regimes.index, y=regimes["rolling_volatility"], mode="lines", name="Rolling annualized volatility",
     ))
     vol_figure.update_layout(height=280, title="Rolling volatility")
-    st.plotly_chart(vol_figure, use_container_width=True, key="intel_vol_chart")
+    st.plotly_chart(vol_figure, width="stretch", key="intel_vol_chart")
     st.markdown("**Regime summary**")
     st.json(summary["regime"])
     st.markdown("**Recent returns, trend and volatility**")
@@ -105,7 +105,7 @@ def render_market_intelligence_tab(load_ticker, default_tickers, start_date) -> 
             st.markdown("**Aligned correlation matrix**")
             heat = px.imshow(matrix.round(3), text_auto=True, zmin=-1, zmax=1,
                              color_continuous_scale="RdBu_r", title="Return correlation")
-            st.plotly_chart(heat, use_container_width=True, key="intel_corr_chart")
+            st.plotly_chart(heat, width="stretch", key="intel_corr_chart")
             if summary.get("benchmark_comparison") is not None:
                 st.caption(f"Aligned observations: {summary['correlation_context'].get('aligned_observations')}")
         except ValueError as exc:

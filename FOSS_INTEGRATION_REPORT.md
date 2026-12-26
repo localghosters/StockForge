@@ -28,3 +28,29 @@ Agreement: Sharpe and drawdown match to rounding; min-variance weights match on 
 | alpaca-py | 0.45.0 | Apache-2.0 | One read-only endpoint is covered by the standard library |
 
 The last three columns are a judgement from the library's purpose; these were not installed or benchmarked.
+
+## OpenAlgo (source inspected at commit 1c8cb66, 25 December 2026)
+
+A broker-connected trading platform, **AGPL-3.0** (`License.md`). Only selected files were read:
+`services/indicator_service.py`, `services/agent/indicators/compute.py`, `portfolio/data.py`,
+`portfolio/analytics.py`, the header of `services/agent/backtest/runner.py`, and `historify_db.py`
+function and table definitions.
+
+| Area | What it has | StockForge today | Recommendation |
+|---|---|---|---|
+| Caching | Short-TTL history cache; only successful results; one in-flight request per key | Streamlit TTL cache + SQLite | The single-flight idea is worth writing independently if rate limits bite |
+| Data store | DuckDB, key (symbol, exchange, interval, timestamp), upsert | SQLite, daily key (ticker, date) | Adding interval to the key is the useful idea, for intraday caching |
+| Split detection | Reports moves above 35%, does not adjust | Same behaviour already | Nothing to gain |
+| Indicators | Dispatcher over the `openalgo` package's `ta` functions | Small own set | Not needed now |
+| Portfolio analytics | Correlation with minimum overlap, concentration, diversification and capture ratios; calls `openstatz` | No diversification or capture ratio found | Implement from textbook definitions if wanted |
+| Backtesting | Portfolio engine with rebalancing; strategy runs in a sandboxed child process | Own engines | Reject: duplicates, and tied to OpenAlgo services |
+| Testing | Fakes for connectors and clients | Mocks and synthetic data | Comparable approach |
+| Broker, orders, live trading | Core of the product | Out of scope | Reject |
+
+**Licence.** Copying or adapting AGPL code into StockForge would generally require distributing the
+combined work under AGPL, including offering source to network users. No OpenAlgo code was copied,
+vendored or linked. This is not legal advice; get review before any reuse.
+
+**Separately licensed packages it uses** (PyPI metadata): `openalgo` SDK 2.4.1 is MIT (Python >=3.12);
+`openstatz` 0.5.0 is Apache-2.0. Each could be assessed on its own; neither was added. Architectural
+ideas can be reimplemented without their code.

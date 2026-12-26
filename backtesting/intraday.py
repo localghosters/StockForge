@@ -1,6 +1,7 @@
 """Long/cash or long/short breakout backtest on candles from any supported timeframe."""
 
 from backtesting.pipeline import run_pipeline
+from data.validate import validate_prices
 from portfolio.annualization import PERIODS_PER_YEAR
 from strategies import trend_breakout
 
@@ -18,6 +19,10 @@ def backtest_candles(candles, timeframe, asset, capital=100000.0, fee_rate=0.001
     if len(candles) < WARMUP + 10:
         raise ValueError(f"need at least {WARMUP + 10} complete candles, got {len(candles)}")
     frame = candles[["open", "high", "low", "close", "volume"]].copy()
+    checked, issues = validate_prices(frame, asset, provider="candles")
+    if len(checked) != len(frame):
+        raise ValueError(f"candles failed validation: {'; '.join(issues)}")
+    frame = checked
     if frame.index.tz is not None:
         frame.index = frame.index.tz_convert("UTC").tz_localize(None)
     out = run_pipeline(

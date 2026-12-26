@@ -81,7 +81,7 @@ class YahooFinanceProvider(MarketDataProvider):
                         f"{symbol}: incomplete response; missing {', '.join(sorted(missing))}"
                     )
                 frame = frame.loc[:, ["open", "high", "low", "close", "volume"]].copy()
-                frame, issues = validate_prices(frame, symbol)
+                frame, issues = validate_prices(frame, symbol, provider=self.name)
                 retrieved = pd.Timestamp.now(tz="UTC").isoformat()
                 return ProviderResponse(
                     ticker=symbol,

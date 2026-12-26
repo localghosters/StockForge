@@ -482,3 +482,7 @@ owner-only file in `~/.config/stockforge`. Alpaca candles can be backtested ther
 `python -m research.candles_cli SPY --timeframe 1h --start 2026-01-01`; other features use daily Yahoo data.
 Optional cross-check libraries: `pip install -r requirements-optional.txt`, then
 `python main.py --verify-metrics`.
+
+## Development setup and data audit
+Use a virtual environment, `python -m pip install -r requirements-dev.txt`, then `python -m pytest`.
+To inspect rejected or unusual price rows: `python -m research.data_audit` (downloads from Yahoo).

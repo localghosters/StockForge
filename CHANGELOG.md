@@ -4,6 +4,9 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## Unreleased
 
+- Rounding-level OHLC differences are corrected and logged instead of dropping the row.
+- Data-quality log; warnings printed once; cached loads limited to current dates.
+- `use_container_width` replaced; CI covers Python 3.12-3.14.
 - Intraday breakout backtests (15m/1h/4h/1d) in the Advanced dashboard and `research.candles_cli`.
 - Optional empyrical-reloaded and PyPortfolioOpt cross-checks.
 - Fixed uncounted missing candles and invalid `secretshield.toml`.

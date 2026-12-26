@@ -1,6 +1,6 @@
 """Sanity checks for downloaded price data.
 
-Invalid price rows are dropped and suspicious moves are reported, not corrected from future
+Invalid price rows are quarantined (logged in data.anomalies) and suspicious moves are reported, not corrected from future
 observations. This keeps historical next-open prices observable at the simulated fill time.
 """
 
@@ -9,9 +9,41 @@ import secretshield
 import numpy as np
 import pandas as pd
 
+from data import anomalies
+
 MAX_MOVE = 0.35      # a one-day close-to-close move bigger than this is suspicious
 REVERT_TOL = 0.05    # ...and a bad tick if the price is back to within 5% of its old level...
 MAX_BAD_DAYS = 5     # ...within this many trading days
+# Relative error treated as arithmetic noise. Dividend adjustment multiplies each
+# field separately, so a high equal to the close can come out a few ulps below it.
+# 1e-6 is about $0.0001 on a $100 price, far below one tick.
+ROUNDING_TOL = 1e-6
+
+
+def _log(frame, mask, ticker, provider, category, status, reason):
+    columns = ("open", "high", "low", "close", "volume")
+    anomalies.record([
+        {"ticker": ticker, "date": str(stamp), "provider": provider, "category": category,
+         "status": status, "reason": reason,
+         **{c: row.get(c) for c in columns}}
+        for stamp, row in zip(frame.index[mask], frame[mask].to_dict("records"))])
+
+
+def _snap_rounding(out, ticker, provider, tolerance):
+    """Fix high/low that miss open/close only by rounding. Returns the count."""
+    values = out[["open", "high", "low", "close"]].apply(pd.to_numeric, errors="coerce")
+    top = values[["open", "high", "close"]].max(axis=1)
+    bottom = values[["open", "low", "close"]].min(axis=1)
+    usable = np.isfinite(values).all(axis=1) & (values > 0).all(axis=1)
+    high = usable & (top > values["high"]) & (top - values["high"] <= tolerance * top)
+    low = usable & (values["low"] > bottom) & (values["low"] - bottom <= tolerance * bottom)
+    changed = (high | low).to_numpy()
+    if changed.any():
+        _log(out, changed, ticker, provider, "rounding", "corrected",
+             "high/low differed from open/close only by rounding; original values shown")
+        out.loc[high, "high"] = top[high]
+        out.loc[low, "low"] = bottom[low]
+    return int(changed.sum())
 
 
 def _fmt(dates, limit=5):
@@ -41,13 +73,15 @@ def _reverted_windows(close):
     return reverted
 
 
-def validate_prices(df, name=""):
+def validate_prices(df, name="", provider="unknown", tolerance=ROUNDING_TOL):
     """Return (clean_df, issues). `issues` is a list of human-readable messages."""
     issues = []
     out = df.copy()
 
     if out.index.has_duplicates:
         n = int(out.index.duplicated(keep="last").sum())
+        _log(out, out.index.duplicated(keep="last"), name, provider, "duplicate_date",
+             "rejected", "an earlier row for a date that appears again; the last row is kept")
         out = out[~out.index.duplicated(keep="last")]
         issues.append(f"dropped {n} duplicate dates")
     out = out.sort_index()
@@ -64,6 +98,8 @@ def validate_prices(df, name=""):
         issues.append(f"dropped {int(bad.sum())} rows with missing, non-finite or non-positive "
                       f"high/low/close "
                       f"({_fmt(out.index[bad])})")
+        _log(out, bad, name, provider, "invalid_value", "quarantined",
+             "missing, non-finite or non-positive high/low/close")
         out = out[~bad]
 
     # Do not substitute the same day's close for an unknown next-open execution price.
@@ -74,10 +110,15 @@ def validate_prices(df, name=""):
             f"dropped {int(bad_open.sum())} rows with missing, non-finite or non-positive open "
             f"({_fmt(out.index[bad_open])})"
         )
+        _log(out, bad_open, name, provider, "invalid_value", "quarantined",
+             "missing, non-finite or non-positive open")
         out = out.loc[~bad_open]
 
     # 3. Drop rows whose intraday range is internally inconsistent.
     if {"open", "high", "low", "close"} <= set(out.columns):
+        snapped = _snap_rounding(out, name, provider, tolerance) if tolerance else 0
+        if snapped:
+            issues.append(f"corrected rounding-level high/low differences on {snapped} rows")
         intraday = out[["open", "high", "low", "close"]].apply(
             pd.to_numeric, errors="coerce"
         ).astype(float)
@@ -92,6 +133,8 @@ def validate_prices(df, name=""):
                 f"dropped {int(bad_ohlc.sum())} rows with internally inconsistent OHLC "
                 f"({_fmt(out.index[bad_ohlc])})"
             )
+            _log(out, bad_ohlc, name, provider, "ohlc_inconsistent", "quarantined",
+                 "open or close lies outside high/low by more than rounding")
             out = out.loc[~bad_ohlc]
 
     # 3. Flag possible reverted price spikes, but never delete rows based on future prices.
@@ -110,11 +153,16 @@ def validate_prices(df, name=""):
     if big.any():
         issues.append(f"{int(big.sum())} daily moves larger than {MAX_MOVE:.0%} remain "
                       f"({_fmt(out.index[big])}); kept. Check for unadjusted splits or bad data")
-    odd = ((out["close"] > out["high"] * 1.01) | (out["close"] < out["low"] * 0.99)
-           | (out["high"] / out["close"] > 1 + MAX_MOVE) | (out["low"] / out["close"] < 1 - MAX_MOVE))
-    if odd.any():
-        issues.append(f"{int(odd.sum())} rows have a close outside the day's range or an intraday "
-                      f"range wider than {MAX_MOVE:.0%} ({_fmt(out.index[odd])}); kept")
+    if big.any():
+        _log(out, big.to_numpy(), name, provider, "extreme_close_move", "retained",
+             f"close moved more than {MAX_MOVE:.0%} from the previous row; kept, not verified")
+    wide = ((out["high"] / out["close"] > 1 + MAX_MOVE)
+            | (out["low"] / out["close"] < 1 - MAX_MOVE))
+    if wide.any():
+        issues.append(f"{int(wide.sum())} rows have an intraday range wider than {MAX_MOVE:.0%} "
+                      f"of the close ({_fmt(out.index[wide])}); OHLC is consistent; kept")
+        _log(out, wide.to_numpy(), name, provider, "wide_intraday_range", "retained",
+             "high or low is far from the close; OHLC is consistent")
     return out, issues
 
 

@@ -31,3 +31,7 @@ Added `data/credentials.py` and `tests/*` to `.secretshieldignore`, and inline i
 - Exchange holidays and whole missing days are not detected; unscheduled closures are not modelled.
 - Intraday saved reports are not labelled with their timeframe.
 - No browser test. No live Alpaca or real OS keyring test. Lint covered new/changed modules only.
+
+## Reliability follow-up (26 December 2026)
+Data validation, anomaly log, warning de-duplication, SQLite read-back fix, Streamlit `width=`,
+`research.data_audit`, CI for 3.12-3.14, OpenAlgo research. See the four new reports.

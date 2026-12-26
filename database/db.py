@@ -99,6 +99,10 @@ def save_prices(ticker, df, provenance=None):
         rows.append((ticker, row.Index.strftime("%Y-%m-%d"),
                      row.open, row.high, row.low, row.close, volume))
     with get_connection() as conn:
+        if rows:
+            # drop cached dates inside this range that the new download no longer has
+            conn.execute("DELETE FROM prices WHERE ticker = ? AND date BETWEEN ? AND ?",
+                         (ticker, min(r[1] for r in rows), max(r[1] for r in rows)))
         conn.executemany(
             "INSERT OR REPLACE INTO prices VALUES (?, ?, ?, ?, ?, ?, ?)",
             rows,
@@ -285,3 +289,12 @@ def load_data_provenance(ticker=None, limit=50):
     params.append(limit)
     with get_connection() as conn:
         return pd.read_sql_query(query, conn, params=params)
+
+def load_current(ticker, downloaded):
+    """Cached rows for exactly the dates of a validated download.
+
+    Older cached rows may use a different adjustment basis or have since been
+    rejected, so they must not be mixed back in.
+    """
+    frame = load_prices(ticker)
+    return frame[frame.index.isin(downloaded.index.normalize())]

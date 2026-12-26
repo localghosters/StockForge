@@ -1403,4 +1403,12 @@ HELP = {
         "average exposure (no fees), on the same candles.",
         note="A short sample says little. Annual figures assume a regular US session.",
     ),
+    "data_quality": Help(
+        "Data quality",
+        "Lists every price row corrected, quarantined, rejected or kept with a warning since the "
+        "app started, with its original values.",
+        "Check this after loading data.",
+        "Quarantined rows never reach backtests. Rows are not filled in, so rolling windows count "
+        "the remaining rows. Retained warnings have not been independently verified.",
+    ),
 }

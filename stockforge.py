@@ -82,7 +82,8 @@ Add --help after a command for its options, e.g. `python stockforge.py signals -
 Not financial advice.
 """
 
-REQUIRED = ["pandas", "numpy", "yfinance", "matplotlib", "streamlit", "plotly"]
+REQUIRED = ["pandas", "numpy", "scipy", "yfinance", "matplotlib", "streamlit", "plotly",
+            "secretshield"]
 OPTIONAL = ["pytest"]
 
 

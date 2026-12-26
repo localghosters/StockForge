@@ -7,9 +7,10 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 import config
+from data import anomalies
 from data.fetch import download_prices
 from data.validate import validate_prices
-from database.db import create_tables, save_prices, load_prices
+from database.db import create_tables, save_prices, load_current
 from backtesting.pipeline import run_pipeline
 from portfolio.metric_formatting import format_metric, format_metric_frame
 from research.crosscheck import OptionalDependencyError, check_metrics
@@ -38,12 +39,12 @@ def load_ticker(ticker, data_dir):
         if raw.empty:
             return raw
         save_prices(ticker, raw)
-        return load_prices(ticker)
+        return load_current(ticker, raw)
     path = data_dir / f"{ticker}.csv"
     if not path.exists():
         return pd.DataFrame()
     frame = pd.read_csv(path, parse_dates=["date"], index_col="date")
-    frame, issues = validate_prices(frame, ticker)
+    frame, issues = validate_prices(frame, ticker, provider="csv")
     for message in issues:
         print(f"[data] {ticker}: {message}")
     return frame.loc[config.START_DATE:config.END_DATE]
@@ -168,6 +169,11 @@ def main(argv=()):
              "buy_hold_end": round(frame["buy_hold"].iloc[-1], 2)}
             for name, frame in results.items()
         ]).to_csv(args.save_charts / "summary.csv", index=False)
+
+    print(f"\n{anomalies.summary()}")
+    if args.save_charts:
+        args.save_charts.mkdir(parents=True, exist_ok=True)
+        anomalies.to_frame().to_csv(args.save_charts / "data_anomalies.csv", index=False)
 
     print("\nDone")
 

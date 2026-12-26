@@ -86,7 +86,7 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash
     if results:
         heading("Comparison", "card_comparison", level="bold")
         st.dataframe(pd.DataFrame([_summary_row(n, r) for n, r in results.items()]),
-                     use_container_width=True, hide_index=True)
+                     width="stretch", hide_index=True)
         for name, r in results.items():
             ok = r["passed"] == r["total"]
             title = f"{name}: {'QUALIFIES' if ok else 'NOT YET'} ({r['passed']} of {r['total']} checks)"
@@ -96,11 +96,11 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash
                 else:
                     st.warning(f"Passed {r['passed']} of {r['total']} checks.")
                 heading("The six checks", "card_checks", level="bold", suffix=f"_{name}")
-                st.dataframe(_checks_frame(r), use_container_width=True, hide_index=True)
+                st.dataframe(_checks_frame(r), width="stretch", hide_index=True)
                 heading("Compared with buy and hold (information only, not graded)", "card_info",
                         level="bold", suffix=f"_{name}")
                 st.dataframe(pd.DataFrame(r["info"], columns=["Measure", "Value"]),
-                             use_container_width=True, hide_index=True)
+                             width="stretch", hide_index=True)
 
     with st.expander("How to read this"):
         st.markdown(
@@ -122,4 +122,4 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash
     if history.empty:
         st.info("No saved runs yet.")
     else:
-        st.dataframe(history.round(3), use_container_width=True, hide_index=True)
+        st.dataframe(history.round(3), width="stretch", hide_index=True)

@@ -16,3 +16,19 @@
 - It replaced the file names in Python tracebacks with `********` during development (false positive
   that makes debugging harder).
 - Supported ignore syntax: `# secretshield:ignore` on the line where the finding starts.
+
+## Reliability follow-up (supersedes the counts above)
+| Python | Test files | Passed | Failed | Skipped | Timeouts |
+|---|---|---|---|---|---|
+| 3.12.3 | 51 | 543 | 0 | 0 | 0 |
+| 3.13.14 | 51 | 543 | 0 | 0 | 0 |
+| 3.14.6 | 51 | 543 | 0 | 0 | 0 |
+
+Files were run one at a time (not as one `pytest` collection). `compileall` passed; `secretshield scan .`
+found nothing; `python stockforge.py doctor` passed on 3.12 without `--online`. Lint was not rerun after
+this round's edits. Dashboard checks are Streamlit AppTest only, not a browser.
+
+## SecretShield 0.13.2 custom rules
+`.secretshield-rules.toml` affects `secretshield scan` only. Runtime `redact()`, output protection and
+`secretshield run` use built-in detectors and entropy only. A patch for SecretShield is provided
+separately; StockForge does not depend on it.
