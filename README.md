@@ -469,3 +469,13 @@ MIT, see [LICENSE](LICENSE).
 ## Disclaimer
 
 StockForge is for research and education. It is **not financial advice**, and nothing here is a recommendation to buy or sell any security. Backtests are hypothetical, rely on assumptions that differ from real trading, and do not guarantee future results. You can lose money. Do your own research and consider speaking to a qualified financial and tax professional.
+
+## Offline run and Alpaca setup
+
+`python main.py` downloads Yahoo data and is long/cash by default (`--short` restores shorting).
+To run on local files: `python scripts/fetch_sample_data.py sample_data` then
+`python main.py --data-dir sample_data --save-charts reports/my_run`.
+
+For Alpaca, open the dashboard's Advanced "Market data" tab and choose **Alpaca**. You supply your
+own keys. They are checked with Alpaca, then saved in the OS keyring (`pip install keyring`) or an
+owner-only file in `~/.config/stockforge`. Alpaca candles are for viewing only; backtests use Yahoo.

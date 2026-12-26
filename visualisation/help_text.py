@@ -1323,7 +1323,7 @@ HELP = {
         "Downloads US stock and ETF candles from Alpaca for inspection. It does not feed the "
         "backtests, which remain daily.",
         "Check what intraday coverage your account returns.",
-        "Needs APCA_API_KEY_ID and APCA_API_SECRET_KEY. No orders are placed.",
+        "Needs your own Alpaca keys. No orders are placed.",
     ),
     "alpaca_timeframe": Help(
         "Candle interval",
@@ -1346,4 +1346,35 @@ HELP = {
     ),
     "alpaca_symbol": Help("Symbol", "A US stock or ETF symbol, such as SPY."),
     "alpaca_start": Help("Start date", "First date requested. Long intraday ranges take many pages."),
+    "data_provider": Help(
+        "Market data provider",
+        "Yahoo Finance supplies the backtests and needs no keys. Choosing Alpaca opens its "
+        "connection settings and candle viewer.",
+        "Pick Alpaca to view 15m, 1h, 4h or daily candles.",
+        note="Backtest results still use daily Yahoo data whichever option is selected.",
+    ),
+    "alpaca_connection": Help(
+        "Alpaca connection",
+        "Shows where saved keys were found: environment variables, the OS keyring or a local file.",
+        note="Found does not mean still valid. Use Test connection to check.",
+    ),
+    "alpaca_setup": Help("Set up or replace keys", "Opens the form for your own API keys."),
+    "alpaca_key": Help("API Key", "The key ID from your Alpaca dashboard. Hidden by default."),
+    "alpaca_secret": Help(
+        "Secret Key",
+        "The matching secret. Use the eye icon to show or hide it.",
+        note="Without a working OS keyring it is saved as plain text in ~/.config/stockforge, "
+        "owner-only on macOS and Linux.",
+    ),
+    "alpaca_connect": Help(
+        "Connect",
+        "Sends the keys to Alpaca to check them and saves them only if accepted. Pressing Enter "
+        "in a field also submits.",
+    ),
+    "alpaca_test": Help("Test connection", "Asks Alpaca whether the saved keys still work."),
+    "alpaca_disconnect": Help(
+        "Disconnect",
+        "Deletes the keys saved by StockForge. It does not revoke them at Alpaca, and does not "
+        "remove environment variables.",
+    ),
 }

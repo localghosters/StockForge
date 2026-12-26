@@ -4,6 +4,9 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## Unreleased
 
+- `ALLOW_SHORT` now defaults to `False`, matching the documentation; `main.py --short` restores it.
+- `main.py --data-dir` and `--save-charts`.
+- Alpaca key setup popup with local credential storage.
 - Optional Alpaca stock bar provider (mock-tested only) and candle viewer in the Advanced Market data tab.
 - Session-aware 15m/1h/4h candle construction. Backtests remain daily.
 

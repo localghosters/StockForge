@@ -108,7 +108,7 @@ results independently reproduced here. No profitability conclusion is warranted.
   breakout levels in the `TREND` regime and RSI(2)/rolling-mean mean reversion in the
   `RANGE` regime. Regime labels use ADX strength and a rolling volatility rank, not
   trend direction; consequently, a breakout short can occur during a broader rising
-  market. The CLI currently enables shorting (`ALLOW_SHORT=True`) and configures a 2%
+  market. The CLI currently enables shorting (historically `ALLOW_SHORT=True`; now `False`, see UPGRADE_REPORT.md) and configures a 2%
   annual borrow rate; the API pipeline defaults to long-only unless requested otherwise.
   An opposing entry condition can reverse a position directly, which correctly creates
   two units of turnover and can incur both sides' execution costs. Those are strategy

@@ -1,0 +1,276 @@
+StockForge started
+Tickers: ['SPY', 'QQQ', 'EFA', 'TLT', 'GLD', 'IEF', 'EEM', 'VNQ', 'DBC']
+Settings
+  data from 2004-01-01, scored from 2012-01-01
+  ADX trend 25, ADX range 20, volatility cap 0.8
+  fee rate 0.001, starting capital 100000
+  shorting False, borrow rate 0.02
+  cash yield 0.0
+
+=== SPY ===
+
+Regime table (stock = what the stock did on those days)
+             days in_market strategy   stock   fees
+prev_regime                                        
+CRISIS        383    16.97%   11.14%   2.44%  0.90%
+NEUTRAL       416    66.35%    4.15%  45.16%  1.30%
+RANGE        1000    64.10%   49.72%  84.66%  4.50%
+TREND         526    76.43%    7.85%  35.80%  1.60%
+
+Return of each strategy before fees
+  trend_breakout: 103.09%
+
+Trade statistics
+trades                            42
+completed_trades                  41
+open_trades                        1
+time_in_market                59.50%
+fees_drag                      8.30%
+borrow_drag                    0.00%
+profit_factor                  3.09x
+win_rate                      51.22%
+avg_win                    0.0472746
+avg_loss                  -0.0160616
+avg_days_held             34.46 days
+average_holding_period    34.46 days
+
+Results by side (return is per trade)
+      trades    avg    best   worst
+side                               
+LONG      42  1.60%  22.07%  -3.04%
+
+Last 8 actions
+      date action  from  to  price  regime
+2020-09-09   SELL   1.0 0.0 333.65   TREND
+2020-10-09    BUY   0.0 1.0 342.94   RANGE
+2020-10-27   SELL   1.0 0.0 337.19   RANGE
+2020-11-10    BUY   0.0 1.0 350.87   RANGE
+2021-02-01   SELL   1.0 0.0 372.62   TREND
+2021-02-05    BUY   0.0 1.0 387.00 NEUTRAL
+2021-03-05   SELL   1.0 0.0 379.17   RANGE
+2021-03-16    BUY   0.0 1.0 395.76   RANGE
+
+Year by year
+     strategy buy_hold
+date                  
+2012    9.74%   14.27%
+2013   10.16%   32.21%
+2014   -4.23%   13.46%
+2015   -2.01%    1.28%
+2016    6.72%   11.99%
+2017   11.91%   21.71%
+2018    0.75%   -4.56%
+2019   12.47%   31.22%
+2020   24.58%   18.33%
+2021   -2.29%    6.35%
+
+Summary
+  total_return: 86.91%
+  annual_return: 7.01%
+  sharpe: 0.82
+  max_drawdown: -7.78%
+  buy_hold_return: 273.84%
+  buy_hold_drawdown: -33.72%
+  cagr: 7.01%
+  annualized_volatility: 8.70%
+  sharpe_ratio: 0.82
+  sortino_ratio: 1.15
+  calmar_ratio: 0.90
+  win_rate: 51.22%
+  profit_factor: 3.09x
+  turnover: 83.00x
+  average_exposure: 59.50%
+  transaction_costs: USD 10,748.90
+  borrow_costs: USD 0.00
+  gross_total_return: 103.09%
+  net_total_return: 86.91%
+  completed_trade_count: 41
+  open_trade_count: 1
+  average_holding_period: 34.46 days
+  benchmark_relative_performance: N/A
+
+=== QQQ ===
+[data] QQQ: 1 daily moves larger than 35% remain (2011-03-23); kept. Check for unadjusted splits or bad data
+
+Regime table (stock = what the stock did on those days)
+             days in_market strategy    stock   fees
+prev_regime                                         
+CRISIS        413    18.40%    5.05%   11.06%  1.50%
+NEUTRAL       387    58.14%    7.18%   41.75%  1.30%
+RANGE         935    63.74%   60.70%  159.10%  4.70%
+TREND         590    76.61%   14.74%   51.15%  1.10%
+
+Return of each strategy before fees
+  trend_breakout: 126.24%
+
+Trade statistics
+trades                            43
+completed_trades                  43
+open_trades                        0
+time_in_market                58.00%
+fees_drag                      8.60%
+borrow_drag                    0.00%
+profit_factor                  2.61x
+win_rate                      48.84%
+avg_win                    0.0638171
+avg_loss                  -0.0233755
+avg_days_held             32.37 days
+average_holding_period    32.37 days
+
+Results by side (return is per trade)
+      trades    avg    best   worst
+side                               
+LONG      43  1.92%  32.22%  -6.66%
+
+Last 8 actions
+      date action  from  to  price regime
+2019-10-28    BUY   0.0 1.0 194.46  RANGE
+2020-02-25   SELL   1.0 0.0 221.35 CRISIS
+2020-04-15    BUY   0.0 1.0 207.12 CRISIS
+2020-09-09   SELL   1.0 0.0 274.39 CRISIS
+2020-10-12    BUY   0.0 1.0 289.66  RANGE
+2020-10-27   SELL   1.0 0.0 280.64  RANGE
+2020-12-02    BUY   0.0 1.0 301.32  RANGE
+2021-02-23   SELL   1.0 0.0 316.44  RANGE
+
+Year by year
+     strategy buy_hold
+date                  
+2012   19.50%   15.86%
+2013    9.29%   36.68%
+2014    4.98%   19.18%
+2015   -9.42%    9.44%
+2016   -0.88%    7.10%
+2017    7.39%   32.66%
+2018   -5.07%   -0.13%
+2019   17.71%   38.96%
+2020   39.32%   48.64%
+2021    0.89%    1.85%
+
+Summary
+  total_return: 107.61%
+  annual_return: 8.24%
+  sharpe: 0.81
+  max_drawdown: -15.68%
+  buy_hold_return: 517.49%
+  buy_hold_drawdown: -28.56%
+  cagr: 8.24%
+  annualized_volatility: 10.47%
+  sharpe_ratio: 0.81
+  sortino_ratio: 1.13
+  calmar_ratio: 0.53
+  win_rate: 48.84%
+  profit_factor: 2.61x
+  turnover: 86.00x
+  average_exposure: 58.00%
+  transaction_costs: USD 11,394.49
+  borrow_costs: USD 0.00
+  gross_total_return: 126.24%
+  net_total_return: 107.61%
+  completed_trade_count: 43
+  open_trade_count: 0
+  average_holding_period: 32.37 days
+  benchmark_relative_performance: N/A
+
+=== EFA ===
+No data found, skipping.
+
+=== TLT ===
+No data found, skipping.
+
+=== GLD ===
+No data found, skipping.
+
+=== IEF ===
+No data found, skipping.
+
+=== EEM ===
+[data] EEM: 1 daily moves larger than 35% remain (2003-04-11); kept. Check for unadjusted splits or bad data
+
+Regime table (stock = what the stock did on those days)
+             days in_market strategy   stock   fees
+prev_regime                                        
+CRISIS        464    25.86%   21.84%  60.00%  1.51%
+NEUTRAL       428    59.11%   11.93%   3.00%  1.10%
+RANGE         983    42.42%   29.90%   5.30%  4.60%
+TREND         450    56.67%  -20.90%  -6.27%  1.00%
+
+Return of each strategy before fees
+  trend_breakout: 52.10%
+
+Trade statistics
+trades                            41
+completed_trades                  41
+open_trades                        0
+time_in_market                44.93%
+fees_drag                      8.21%
+borrow_drag                    0.00%
+profit_factor                  1.66x
+win_rate                      39.02%
+avg_win                    0.0633377
+avg_loss                  -0.0244533
+avg_days_held             26.49 days
+average_holding_period    26.49 days
+
+Results by side (return is per trade)
+      trades    avg    best   worst
+side                               
+LONG      41  0.98%  24.87%  -5.97%
+
+Last 8 actions
+      date action  from  to  price regime
+2020-04-15    BUY   0.0 1.0  34.81 CRISIS
+2020-09-09   SELL   1.0 0.0  43.55  RANGE
+2020-10-09    BUY   0.0 1.0  45.16  RANGE
+2020-10-29   SELL   1.0 0.0  44.47  RANGE
+2020-11-05    BUY   0.0 1.0  47.24  RANGE
+2021-02-01   SELL   1.0 0.0  54.42  TREND
+2021-02-10    BUY   0.0 1.0  57.46  TREND
+2021-02-26   SELL   1.0 0.0  54.14  TREND
+
+Year by year
+     strategy buy_hold
+date                  
+2012   13.80%   15.43%
+2013   -6.21%   -3.69%
+2014   -1.83%   -3.80%
+2015   -1.57%  -16.13%
+2016    0.10%   10.89%
+2017    2.60%   37.27%
+2018   -3.38%  -15.31%
+2019    7.26%   16.45%
+2020   29.02%   17.02%
+2021   -1.06%    3.23%
+
+Summary
+  total_return: 40.13%
+  annual_return: 3.72%
+  sharpe: 0.37
+  max_drawdown: -14.86%
+  buy_hold_return: 64.39%
+  buy_hold_drawdown: -39.13%
+  cagr: 3.72%
+  annualized_volatility: 11.58%
+  sharpe_ratio: 0.37
+  sortino_ratio: 0.53
+  calmar_ratio: 0.25
+  win_rate: 39.02%
+  profit_factor: 1.66x
+  turnover: 82.00x
+  average_exposure: 44.93%
+  transaction_costs: USD 9,034.33
+  borrow_costs: USD 0.00
+  gross_total_return: 52.10%
+  net_total_return: 40.13%
+  completed_trade_count: 41
+  open_trade_count: 0
+  average_holding_period: 26.49 days
+  benchmark_relative_performance: N/A
+
+=== VNQ ===
+No data found, skipping.
+
+=== DBC ===
+No data found, skipping.
+
+Done

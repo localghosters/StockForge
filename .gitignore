@@ -38,3 +38,7 @@ results/
 *_equity.png
 
 export.txt
+# local credentials and sample data
+.env
+alpaca.json
+sample_data/

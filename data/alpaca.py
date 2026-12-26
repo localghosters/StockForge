@@ -1,7 +1,6 @@
 """Optional Alpaca historical stock bars (market data only; no order endpoints)."""
 
 import json
-import os
 import time
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
@@ -10,6 +9,7 @@ from urllib.request import Request, urlopen
 
 import pandas as pd
 
+from data import credentials
 from data.providers import (DataProviderError, MarketDataProvider, ProviderMissingDataError,
                             ProviderNetworkError, ProviderRateLimitError, ProviderResponse)
 from data.timeframes import NY, OHLCV, TIMEFRAMES, resample_session
@@ -35,10 +35,11 @@ class AlpacaProvider(MarketDataProvider):
                  sleep=time.sleep):
         if feed not in FEEDS:
             raise ValueError(f"feed must be one of {FEEDS}")
-        key = key or os.environ.get("APCA_API_KEY_ID")
-        secret = secret or os.environ.get("APCA_API_SECRET_KEY")
-        if not key or not secret:
-            raise DataProviderError("Alpaca needs APCA_API_KEY_ID and APCA_API_SECRET_KEY")
+        if not (key and secret):
+            stored = credentials.load()
+            if stored is None:
+                raise DataProviderError("Alpaca needs your own API key and secret key")
+            key, secret, _ = stored
         self._headers = {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}
         self.feed, self.retries = feed, retries
         self._transport, self._sleep = transport, sleep
@@ -123,3 +124,23 @@ class AlpacaProvider(MarketDataProvider):
 
     def fetch_daily(self, ticker, start, end=None) -> ProviderResponse:
         return self.fetch_bars(ticker, "1d", start, end)
+
+
+def check_credentials(key, secret, transport=_http_get):
+    """Ask Alpaca whether the pair is accepted. Raises DataProviderError if not confirmed."""
+    if not key or not secret:
+        raise DataProviderError("Enter both the API key and the secret key.")
+    if not (key + secret).isascii() or any(c.isspace() for c in key + secret):
+        raise DataProviderError("Keys cannot contain spaces or non-ASCII characters.")
+    try:
+        status, _, _ = transport(f"{BASE_URL}/bars/latest?symbols=SPY&feed=iex",
+                                 {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret})
+    except ProviderNetworkError:
+        raise
+    except Exception:
+        # never let a library error carry header values outward
+        raise DataProviderError("Could not check the keys. Nothing was saved.") from None
+    if status in (401, 403):
+        raise DataProviderError("Alpaca rejected these keys. Nothing was saved.")
+    if status != 200:
+        raise DataProviderError(f"Could not verify the keys (HTTP {status}). Nothing was saved.")

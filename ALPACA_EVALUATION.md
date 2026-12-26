@@ -27,3 +27,8 @@ Credentials come from `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY`. There is no f
 provider. Incomplete or unfinished candles are dropped and counted. Early closes follow regular NYSE
 rules; unscheduled closures are not modelled, and an IEX interval with no trades drops its candle.
 `alpaca-py` was not added: one read-only endpoint is covered with the standard library.
+
+## Update: in-app credentials
+Each user enters their own keys in the dashboard. They are validated against the latest-bars
+endpoint and stored in the OS keyring, or an owner-only plain-text file in `~/.config/stockforge`.
+Environment variables still work and take priority.

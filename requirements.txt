@@ -9,3 +9,4 @@ streamlit>=1.55  # web dashboard (dashboard.py); 1.55+ for the spacing used by t
 plotly        # interactive charts in the dashboard
 secretshield  # prevent accidental secret/API-key output at runtime
 whyfail>=3.0.0 # debugging help
+# optional: keyring  (stores Alpaca keys in the OS credential store)

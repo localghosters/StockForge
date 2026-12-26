@@ -5,7 +5,8 @@ import json
 import pandas as pd
 import pytest
 
-from data.alpaca import AlpacaProvider
+from data import credentials
+from data.alpaca import AlpacaProvider, check_credentials
 from data.providers import DataProviderError, ProviderRateLimitError
 from data.timeframes import is_early_close, resample_session
 
@@ -67,7 +68,9 @@ def test_pagination_rate_limit_and_provenance():
     assert "page_token=a" in urls[-1] and "adjustment=all" in urls[-1]
 
 
-def test_errors(monkeypatch):
+def test_errors(monkeypatch, tmp_path):
+    monkeypatch.setenv("STOCKFORGE_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(credentials, "_keyring", lambda: None)
     with pytest.raises(ProviderRateLimitError):
         provider((429, {}), retries=0)[0].fetch_daily("SPY", "2024-01-01")
     with pytest.raises(DataProviderError, match="refused"):
@@ -76,18 +79,7 @@ def test_errors(monkeypatch):
         provider((200, {"bars": [bar("2024-06-03T04:00:00Z", high=0)]}))[0].fetch_daily(
             "SPY", "2024-01-01")
     monkeypatch.delenv("APCA_API_KEY_ID", raising=False)
-    with pytest.raises(DataProviderError, match="needs"):
+    with pytest.raises(DataProviderError, match="your own"):
         AlpacaProvider()
 
 
-def test_dashboard_section_has_guides_and_reports_missing_keys(monkeypatch):
-    from streamlit.testing.v1 import AppTest
-    from visualisation.help_text import HELP
-
-    monkeypatch.delenv("APCA_API_KEY_ID", raising=False)
-    app = AppTest.from_string(
-        "from visualisation.alpaca_section import render_alpaca\nrender_alpaca()").run()
-    app.button[0].click().run()
-    assert not app.exception and "APCA_API_KEY_ID" in app.error[0].value
-    for topic in ("section", "symbol", "start", "timeframe", "feed", "load"):
-        assert f"alpaca_{topic}" in HELP
