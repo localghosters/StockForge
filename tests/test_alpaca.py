@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from data import credentials
-from data.alpaca import AlpacaProvider, check_credentials
+from data.alpaca import AlpacaProvider
 from data.providers import DataProviderError, ProviderRateLimitError
 from data.timeframes import is_early_close, resample_session
 

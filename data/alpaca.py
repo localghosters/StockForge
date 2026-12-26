@@ -71,7 +71,7 @@ class AlpacaProvider(MarketDataProvider):
         rows, seen = [], set()
         while True:
             payload = self._get(f"{BASE_URL}/{quote(symbol)}/bars?{urlencode(params)}") #secretshield: ignore
-            rows += payload.get("bars") or [] #secretshield: ingore
+            rows += payload.get("bars") or []
             token = payload.get("next_page_token") #secretshield: ignore
             if not token:
                 break

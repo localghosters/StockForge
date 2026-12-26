@@ -50,7 +50,7 @@ def save(key: str, secret: str) -> str:
 
 def load():
     """Return (key, secret, source) or None. Environment variables take priority."""
-    key, secret = os.environ.get("APCA_API_KEY_ID"), os.environ.get("APCA_API_SECRET_KEY")
+    key, secret = os.environ.get("APCA_API_KEY_ID"), os.environ.get("APCA_API_SECRET_KEY")  # secretshield:ignore  (false positive: no real credential)
     if key and secret:
         return key, secret, "environment variables"
     candidates = []

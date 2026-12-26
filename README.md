@@ -478,4 +478,7 @@ To run on local files: `python scripts/fetch_sample_data.py sample_data` then
 
 For Alpaca, open the dashboard's Advanced "Market data" tab and choose **Alpaca**. You supply your
 own keys. They are checked with Alpaca, then saved in the OS keyring (`pip install keyring`) or an
-owner-only file in `~/.config/stockforge`. Alpaca candles are for viewing only; backtests use Yahoo.
+owner-only file in `~/.config/stockforge`. Alpaca candles can be backtested there or with
+`python -m research.candles_cli SPY --timeframe 1h --start 2026-01-01`; other features use daily Yahoo data.
+Optional cross-check libraries: `pip install -r requirements-optional.txt`, then
+`python main.py --verify-metrics`.

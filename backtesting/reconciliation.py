@@ -7,6 +7,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from portfolio.annualization import periods_per_year
+
 
 class BacktestIntegrityError(ValueError):
     """Raised when a backtest result violates a portfolio invariant."""
@@ -131,12 +133,12 @@ def reconcile_backtest_accounting(
         reconstructed_gross = session_return.fillna(0.0)
         exposure = previous_position if fill == "close" else previous_position
         reconstructed_cash = (
-            (1.0 - exposure.abs()).clip(lower=0.0) * cash_rate / 252
+            (1.0 - exposure.abs()).clip(lower=0.0) * cash_rate / periods_per_year()
         ).fillna(0.0)
         reconstructed_cash.iloc[0] = 0.0
         reconstructed_gross = reconstructed_gross + reconstructed_cash
         reconstructed_borrow = (
-            (-exposure).clip(lower=0.0) * borrow_rate / 252
+            (-exposure).clip(lower=0.0) * borrow_rate / periods_per_year()
         ).fillna(0.0)
     else:
         opens = pd.to_numeric(result["open"], errors="coerce")
@@ -155,11 +157,11 @@ def reconcile_backtest_accounting(
             )
             reconstructed_cash.iloc[i] = (
                 (max(0.0, 1.0 - abs(held)) + max(0.0, 1.0 - abs(current)))
-                * 0.5 * cash_rate / 252
+                * 0.5 * cash_rate / periods_per_year()
             )
             reconstructed_gross.iloc[i] += reconstructed_cash.iloc[i]
             reconstructed_borrow.iloc[i] = (
-                max(0.0, -float(current)) * borrow_rate / 252
+                max(0.0, -float(current)) * borrow_rate / periods_per_year()
             )
 
     gross_pnl_error = float(np.max(np.abs(

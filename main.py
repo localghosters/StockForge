@@ -12,6 +12,7 @@ from data.validate import validate_prices
 from database.db import create_tables, save_prices, load_prices
 from backtesting.pipeline import run_pipeline
 from portfolio.metric_formatting import format_metric, format_metric_frame
+from research.crosscheck import OptionalDependencyError, check_metrics
 from visualisation.plots import plot_overview, plot_detail
 from strategies import trend_breakout
 
@@ -26,6 +27,8 @@ def parse_args(argv):
     parser.add_argument("--save-charts", type=Path,
                         help="write overview.png and summary.csv to this folder, open no windows")
     parser.add_argument("--short", action="store_true", help="allow short positions")
+    parser.add_argument("--verify-metrics", action="store_true",
+                        help="cross-check Sharpe and drawdown with empyrical-reloaded")
     return parser.parse_args(argv)
 
 
@@ -88,6 +91,11 @@ def main(argv=()):
                            cash_rate=config.CASH_RATE, asset=ticker)
         result, trades, actions = out["result"], out["trades"], out["actions"]
         results[ticker] = result
+        if args.verify_metrics:
+            try:
+                print(check_metrics(result["equity"]).to_string())
+            except OptionalDependencyError as exc:
+                print(exc)
 
         print("\nRegime table (stock = what the stock did on those days)")
         currency = out["summary"]["canonical_report"]["currency"]

@@ -26,8 +26,9 @@ def resample_session(bars: pd.DataFrame, timeframe: str, now=None):
     """Build 15m/1h/4h candles from 15-minute bars, anchored at the 09:30 open.
 
     `bars` is indexed by tz-aware bar *start* times. Returns (candles, dropped), where
-    dropped counts candles removed because a source bar is missing or the candle has
-    not finished. The last candle of a session may be shorter than the timeframe.
+    dropped counts candles left out of a session with data because source bars are
+    missing (some or all) or the candle has not finished. Days with no bars at all are
+    not counted. The last candle of a session may be shorter than the timeframe.
     Each row's `end` is the earliest time its values were knowable.
     """
     if timeframe not in ("15m", "1h", "4h"):
@@ -51,7 +52,7 @@ def resample_session(bars: pd.DataFrame, timeframe: str, now=None):
             end = min(start + pd.Timedelta(minutes=minutes), close)
             chunk = session[(session.index >= start) & (session.index < end)]
             expected = pd.date_range(start, end, freq="15min", inclusive="left")
-            if len(chunk):
+            if len(session[(session.index >= opening) & (session.index < close)]):
                 if end <= now and chunk.index.equals(expected):
                     rows.append((start, chunk["open"].iloc[0], chunk["high"].max(),
                                  chunk["low"].min(), chunk["close"].iloc[-1],

@@ -2,12 +2,17 @@
 
 import datetime as dt
 
+import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
+from backtesting.intraday import backtest_candles
 from data import credentials
 from data.alpaca import FEEDS, AlpacaProvider, check_credentials
 from data.providers import DataProviderError
 from data.timeframes import TIMEFRAMES
+from portfolio.annualization import PERIODS_PER_YEAR, annualization
+from research.crosscheck import OptionalDependencyError, check_metrics
 from visualisation.help_ui import field, heading, inline
 
 ALPACA_URL = "https://app.alpaca.markets/"
@@ -99,14 +104,71 @@ def render_alpaca():
     timeframe = field("Candle interval", "alpaca_timeframe", st.selectbox,
                       list(TIMEFRAMES), key="alpaca_timeframe")
     feed = field("Data feed", "alpaca_feed", st.selectbox, list(FEEDS), key="alpaca_feed")
+    run = field("Backtest these candles", "candle_backtest", st.toggle, key="candle_backtest")
+    settings = {}
+    if run:
+        settings["capital"] = field("Starting capital", "candle_capital", st.number_input,
+                                    min_value=1000.0, value=100000.0, key="candle_capital")
+        settings["fee_rate"] = field("Fee rate per trade", "candle_fee", st.number_input,
+                                     min_value=0.0, max_value=0.05, value=0.001,
+                                     step=0.0005, format="%.4f", key="candle_fee")
+        settings["allow_short"] = field("Allow short positions", "candle_short", st.toggle,
+                                        key="candle_short")
+        allow_gaps = field("Allow gaps", "candle_gaps", st.toggle, key="candle_gaps")
+        verify = field("Cross-check metrics", "candle_verify", st.toggle, key="candle_verify")
     if not inline("alpaca_load", st.button, "Load candles", key="alpaca_load"):
         return
     try:
-        response = AlpacaProvider(feed=feed).fetch_bars(symbol, timeframe, start)
+        with st.spinner("Loading candles..."):
+            response = AlpacaProvider(feed=feed).fetch_bars(symbol, timeframe, start)
     except (DataProviderError, ValueError) as exc:
         st.error(str(exc))
         return
     meta = response.metadata
     st.caption(f"Alpaca {meta['feed']}, {meta['timeframe']}: {meta['rows']} candles, "
                f"{meta['first']} to {meta['last']}. Dropped incomplete: {meta['dropped_candles']}.")
-    st.line_chart(response.frame["close"])
+    frame = response.frame
+    st.plotly_chart(go.Figure(go.Candlestick(
+        x=frame.index, open=frame["open"], high=frame["high"], low=frame["low"],
+        close=frame["close"])))
+    if not run:
+        return
+    if meta["dropped_candles"] and not allow_gaps:
+        st.error(f"Backtest not run: {meta['dropped_candles']} candles were dropped. "
+                 "Turn on Allow gaps to run on the remaining candles.")
+        return
+    _backtest(frame, timeframe, meta["symbol"] if "symbol" in meta else symbol, verify, settings)
+
+
+def _backtest(frame, timeframe, symbol, verify, settings):
+    try:
+        with st.spinner("Running backtest..."):
+            result, summary, matched = backtest_candles(frame, timeframe, symbol, **settings)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    heading("Candle backtest results", "candle_results")
+    equity = {"Strategy": result["equity"], "Buy & Hold": result["buy_hold"],
+              "Exposure-matched": matched}
+    rows = {}
+    for name, values in equity.items():
+        returns = values.pct_change().dropna()
+        years = len(values) / PERIODS_PER_YEAR[timeframe]
+        growth = values.iloc[-1] / values.iloc[0]
+        rows[name] = {"Total return %": (growth - 1) * 100,
+                      "Max drawdown %": (values / values.cummax() - 1).min() * 100,
+                      "Volatility % (annual)":
+                          returns.std() * PERIODS_PER_YEAR[timeframe] ** 0.5 * 100,
+                      "CAGR %": (growth ** (1 / years) - 1) * 100 if years >= 1 else None}
+    st.dataframe(pd.DataFrame(rows).round(2))
+    st.caption(f"Strategy Sharpe {summary['sharpe_ratio']}, average exposure "
+               f"{summary['average_exposure']}, completed trades "
+               f"{summary['completed_trade_count']}, win rate {summary['win_rate']}. "
+               "CAGR is shown only for a year or more of data.")
+    st.line_chart(pd.DataFrame(equity))
+    if verify:
+        try:
+            with annualization(PERIODS_PER_YEAR[timeframe]):
+                st.dataframe(check_metrics(result["equity"]))
+        except OptionalDependencyError as exc:
+            st.warning(str(exc))

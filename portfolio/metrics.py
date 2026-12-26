@@ -2,6 +2,8 @@ import secretshield
 
 import numpy as np
 
+from portfolio.annualization import periods_per_year
+
 
 def total_return(equity):
     if equity is None or len(equity) == 0:
@@ -12,7 +14,7 @@ def total_return(equity):
 def annual_return(equity):
     if equity is None or len(equity) < 2:
         return 0.0
-    years = len(equity) / 252
+    years = len(equity) / periods_per_year()
     if years <= 0:
         return 0.0
     return (equity.iloc[-1] / equity.iloc[0]) ** (1 / years) - 1
@@ -27,7 +29,7 @@ def sharpe_ratio(returns, rf=0.0):
     std = r.std()
     if std == 0:
         return 0.0
-    return (r.mean() - rf / 252) / std * np.sqrt(252)
+    return (r.mean() - rf / periods_per_year()) / std * np.sqrt(periods_per_year())
 
 
 def max_drawdown(equity):

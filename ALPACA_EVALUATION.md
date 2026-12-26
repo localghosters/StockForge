@@ -32,3 +32,7 @@ rules; unscheduled closures are not modelled, and an IEX interval with no trades
 Each user enters their own keys in the dashboard. They are validated against the latest-bars
 endpoint and stored in the OS keyring, or an owner-only plain-text file in `~/.config/stockforge`.
 Environment variables still work and take priority.
+
+## Update 26 December 2026
+Candles can now be backtested (see UPGRADE_REPORT.md). Fills are capped by bar volume, so the thin
+IEX volume can limit positions. Still mock-tested only; real credentials are needed to verify.

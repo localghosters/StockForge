@@ -4,6 +4,9 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## Unreleased
 
+- Intraday breakout backtests (15m/1h/4h/1d) in the Advanced dashboard and `research.candles_cli`.
+- Optional empyrical-reloaded and PyPortfolioOpt cross-checks.
+- Fixed uncounted missing candles and invalid `secretshield.toml`.
 - `ALLOW_SHORT` now defaults to `False`, matching the documentation; `main.py --short` restores it.
 - `main.py --data-dir` and `--save-charts`.
 - Alpaca key setup popup with local credential storage.

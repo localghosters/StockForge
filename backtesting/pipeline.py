@@ -9,6 +9,7 @@ import secretshield
 import pandas as pd
 
 import config
+from portfolio.annualization import annualization, periods_per_year as bars_per_year
 from data.evaluation import evaluation_profile
 from data.markets import infer_market
 from portfolio.metrics import max_drawdown, sharpe_ratio, summary, total_return
@@ -20,7 +21,13 @@ from strategies.selector import build_signal
 from research.canonical_evaluation import EvaluationConfig, evaluate_strategy
 
 
-def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
+def run_pipeline(*args, periods_per_year=252, **kwargs):
+    """Run the pipeline; `periods_per_year` is the number of bars in a year."""
+    with annualization(periods_per_year):
+        return _run_pipeline(*args, **kwargs)
+
+
+def _run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
                  allow_short=False, strategy_params=None, fill="next_open",
                  strategies=None, cash_rate=0.0, gated=True, profit_stop=None,
                  execution_cost=None, liquidity=None, market=None, asset="asset",
@@ -46,6 +53,7 @@ def run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
             risk_free_rate=cash_rate,
             borrow_rate=borrow,
             allow_short=allow_short,
+            periods_per_year=bars_per_year(),
         ),
         costs=execution_cost,
         liquidity=liquidity,

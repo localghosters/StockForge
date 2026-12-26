@@ -1320,8 +1320,8 @@ HELP = {
     ),
     "alpaca_section": Help(
         "Alpaca bars",
-        "Downloads US stock and ETF candles from Alpaca for inspection. It does not feed the "
-        "backtests, which remain daily.",
+        "Downloads US stock and ETF candles from Alpaca for inspection. The candles can be backtested here; "
+        "the other tabs stay daily.",
         "Check what intraday coverage your account returns.",
         "Needs your own Alpaca keys. No orders are placed.",
     ),
@@ -1351,7 +1351,7 @@ HELP = {
         "Yahoo Finance supplies the backtests and needs no keys. Choosing Alpaca opens its "
         "connection settings and candle viewer.",
         "Pick Alpaca to view 15m, 1h, 4h or daily candles.",
-        note="Backtest results still use daily Yahoo data whichever option is selected.",
+        note="The candle backtest uses Alpaca; every other tab uses daily Yahoo data.",
     ),
     "alpaca_connection": Help(
         "Alpaca connection",
@@ -1376,5 +1376,31 @@ HELP = {
         "Disconnect",
         "Deletes the keys saved by StockForge. It does not revoke them at Alpaca, and does not "
         "remove environment variables.",
+    ),
+    "candle_backtest": Help(
+        "Candle backtest",
+        "Runs the 20-bar entry, 10-bar exit breakout on the loaded candles. Signals use a finished "
+        "candle and fill at the next open. Windows count candles, not days.",
+        note="Fills are limited by bar volume, which is small on the iex feed.",
+    ),
+    "candle_capital": Help("Starting capital", "Simulated money at the start."),
+    "candle_fee": Help("Fee rate", "Cost as a fraction of traded value. 0.001 is 0.1%."),
+    "candle_short": Help("Short positions", "Off means long or cash. Shorting pays 2% a year borrow."),
+    "candle_gaps": Help(
+        "Allow gaps",
+        "Runs even when candles were dropped as incomplete. By default the backtest refuses.",
+        note="Days with no data at all are not detected.",
+    ),
+    "candle_verify": Help(
+        "Cross-check metrics",
+        "Recomputes Sharpe ratio and maximum drawdown with empyrical-reloaded and shows the "
+        "difference.",
+        note="Needs requirements-optional.txt. Agreement checks the arithmetic, not the strategy.",
+    ),
+    "candle_results": Help(
+        "Candle backtest results",
+        "Compares the strategy with Buy & Hold and with Buy & Hold scaled to the strategy's "
+        "average exposure (no fees), on the same candles.",
+        note="A short sample says little. Annual figures assume a regular US session.",
     ),
 }

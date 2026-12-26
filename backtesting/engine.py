@@ -4,6 +4,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from portfolio.annualization import periods_per_year
+
 from backtesting.execution import ExecutionCostModel, LiquidityConstraints, simulate_order
 from backtesting.reconciliation import reconcile_backtest_accounting
 from portfolio.stops import (
@@ -251,7 +253,7 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
                 held, end_position, cash_rate
             )
         else:
-            cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / 252
+            cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / periods_per_year()
         cash_returns.append(cash_return)
         positions.append(end_position)
         turnovers.append(traded)
@@ -330,7 +332,7 @@ def _split_session_exposure_cash(old_exposure, new_exposure, cash_rate):
     """Approximate the separate overnight and intraday exposure for daily cash yield."""
     cash_fraction_old = max(0.0, 1.0 - abs(float(old_exposure)))
     cash_fraction_new = max(0.0, 1.0 - abs(float(new_exposure)))
-    return (cash_fraction_old + cash_fraction_new) * 0.5 * cash_rate / 252
+    return (cash_fraction_old + cash_fraction_new) * 0.5 * cash_rate / periods_per_year()
 
 
 def _run_backtest_without_stop(
@@ -366,8 +368,8 @@ def _run_backtest_without_stop(
             if fill == "next_open" and i else
             held * close_to_close if fill == "close" else 0.0
         )
-        cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / 252
-        borrow_cost = max(0.0, -exposure) * borrow_rate / 252
+        cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / periods_per_year()
+        borrow_cost = max(0.0, -exposure) * borrow_rate / periods_per_year()
         marked_equity = (
             equity * (1 + gross + cash_return - borrow_cost)
             if fill == "close" else equity
@@ -441,11 +443,11 @@ def _run_backtest_without_stop(
             cash_return = _split_session_exposure_cash(
                 held, actual_position, cash_rate
             )
-            borrow_cost = max(0.0, -exposure) * borrow_rate / 252
+            borrow_cost = max(0.0, -exposure) * borrow_rate / periods_per_year()
         elif fill == "close":
             exposure = held
-            cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / 252
-            borrow_cost = max(0.0, -exposure) * borrow_rate / 252
+            cash_return = max(0.0, 1.0 - abs(exposure)) * cash_rate / periods_per_year()
+            borrow_cost = max(0.0, -exposure) * borrow_rate / periods_per_year()
         if i == 0:
             cash_return = 0.0
             borrow_cost = 0.0

@@ -11,7 +11,7 @@ from visualisation import alpaca_section
 from data import credentials
 from data.providers import DataProviderError
 
-KEY, SECRET = "PKFAKEFAKEFAKE000001", "fakeSecretValue0000000000000000000000001"
+KEY, SECRET = "PKFAKEFAKEFAKE000001", "fakeSecretValue0000000000000000000000001"  # secretshield:ignore  (false positive: no real credential)
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +50,7 @@ def test_library_errors_do_not_leak():
     assert SECRET not in str(caught.value) and caught.value.__suppress_context__
 
 
-def app():
+def app():  # noqa
     at = AppTest.from_string(
         "from visualisation.alpaca_section import render_alpaca\nrender_alpaca()").run()
     assert not at.text_input  # works unconfigured, no popup on the default provider

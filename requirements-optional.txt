@@ -1,0 +1,5 @@
+# Optional cross-check libraries (research/crosscheck.py) and OS keyring storage.
+-r requirements.txt
+empyrical-reloaded>=0.7.3
+PyPortfolioOpt>=1.6
+keyring>=25

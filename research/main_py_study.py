@@ -1,6 +1,15 @@
 """Compare breakout long/short, long/cash and trend vote by period: python -m research.main_py_study sample_data"""
 import sys, numpy as np, pandas as pd, config
 DATA=sys.argv[1] if len(sys.argv)>1 else "sample_data"
+ALL=['SPY','QQQ','EFA','TLT','GLD','IEF','EEM','VNQ','DBC']
+def load(t):
+    if DATA=='--yahoo':
+        from data.fetch import download_prices
+        frame=download_prices(t,'2004-01-01')
+        if frame.empty: raise SystemExit(f"no data for {t}; refusing to report a partial universe")
+        return frame
+    return pd.read_csv(f'{DATA}/{t}.csv',parse_dates=['date'],index_col='date').loc['2004-01-01':]
+TICKERS=ALL if DATA=='--yahoo' else [t for t in ALL if __import__('os').path.exists(f'{DATA}/{t}.csv')]
 from backtesting.pipeline import run_pipeline
 from strategies import trend_breakout, trend_filter
 V={'breakout_ls':(trend_breakout,True),'breakout_long':(trend_breakout,False),'trend_vote':(trend_filter,False)}
@@ -10,8 +19,8 @@ def stats(eq, pos=None):
     return dict(ret=eq.iloc[-1]/eq.iloc[0]-1, cagr=(eq.iloc[-1]/eq.iloc[0])**(1/y)-1, vol=r.std()*252**.5,
                 sharpe=r.mean()/r.std()*252**.5 if r.std() else 0, mdd=(eq/eq.cummax()-1).min())
 rows=[]
-for t in ['SPY','QQQ','EEM']:
-    px=pd.read_csv(f'{DATA}/{t}.csv',parse_dates=['date'],index_col='date').loc['2004-01-01':]
+for t in TICKERS:
+    px=load(t)
     for p,(a,b) in P.items():
         for n,(s,short) in V.items():
             params={'trend_breakout':{'entry_window':20,'exit_window':10},'trend_filter':{'lookbacks':(50,100,200)}}
@@ -24,7 +33,7 @@ for t in ['SPY','QQQ','EEM']:
             same=stats(100000*(1+e*br).cumprod())
             rows.append(dict(t=t,period=p,v=n,end=res['equity'].iloc[-1],bh_end=bh.iloc[-1],**x,
                 sortino=m['sortino_ratio'],calmar=m['calmar_ratio'],exposure=e,turnover=m['turnover'],
-                costs=m['transaction_costs'],borrow=m['borrow_costs'],gross=m['gross_total_return'],
+                trades=m['completed_trade_count'],win_rate=m['win_rate'],costs=m['transaction_costs'],borrow=m['borrow_costs'],gross=m['gross_total_return'],
                 bh_ret=stats(bh)['ret'],bh_sharpe=stats(bh)['sharpe'],bh_mdd=stats(bh)['mdd'],same_ret=same['ret'],same_sharpe=same['sharpe']))
 d=pd.DataFrame(rows); d.to_csv('reports/main_py/study.csv',index=False)
 pd.set_option('display.width',250)
