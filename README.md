@@ -1,7 +1,7 @@
 # StockForge 📈   &nbsp;   [![SecretShield](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/secretshield.yml)    [![Update Contributors](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml/badge.svg)](https://github.com/localghosters/StockForge/actions/workflows/update-contributors.yml)
 
 An open-source Python **backtesting and research framework** for stock and ETF strategies:
-daily data from Yahoo Finance, a small and readable backtest engine, honest-testing tools
+daily data from Alpaca, a small and readable backtest engine, honest-testing tools
 (next-open fills, cost stress, luck tests), a strategy scorecard, an interactive web dashboard, and a daily
 paper-trading signal generator.
 
