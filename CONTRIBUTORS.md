@@ -15,3 +15,4 @@ Thank you to everyone who has contributed to this project!
 - [@flaviomartil](https://github.com/flaviomartil)
 - [@iamgod0001](https://github.com/iamgod0001)
 - [@publishgit](https://github.com/publishgit)
+- [@rushilb357738](https://github.com/rushilb357738)
