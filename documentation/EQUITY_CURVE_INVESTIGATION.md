@@ -34,8 +34,9 @@ ignored. A Yahoo Finance download was attempted through the release's own provid
 reported current-period charts cannot be reproduced from the available raw inputs here.
 No historical endpoint, trade statistic, or before/after asset result is invented.
 
-The repository does contain `diagnostics.txt`, produced by the trend-diagnostics work at
-commit `4e15b79`. It summarizes separate 2012–2017 development and 2018–2021 validation
+The repository does contain [`diagnostics.txt`](../reports/trend_diagnostics/diagnostics.txt),
+produced by the trend-diagnostics work at commit `4e15b79`. It summarizes separate
+2012–2017 development and 2018–2021 validation
 windows using the live trend rule, but does not include the price files or trade/cost logs.
 It is useful as prior evidence, not as a replay of the full dashboard period or a
 reproduction of the reported 8-of-9 chart pattern. With $100,000 start equity, its recorded

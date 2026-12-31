@@ -32,7 +32,7 @@ VOL_CAP = 0.80
 SAVE_FILES = False
 
 # Long/cash by default. On 2012-2016 SPY, QQQ and EEM sample data the long/short breakout
-# lost money while long/cash did not (see UPGRADE_REPORT.md). Use `python main.py --short`
+# lost money while long/cash did not (see documentation/reports/UPGRADE_REPORT.md). Use `python main.py --short`
 # to reproduce the old behaviour. This is loss reduction, not evidence of an edge.
 ALLOW_SHORT = False
 SHORT_BORROW_RATE = 0.02
