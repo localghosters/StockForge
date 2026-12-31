@@ -9,7 +9,7 @@ paper-trading signal generator.
 > [What the research found so far](#what-the-research-found-so-far) before drawing any
 > conclusions, and the [disclaimer](#disclaimer) before risking any capital.
 
-![TradingView](images/SDGW.png)
+![TradingView](images/Anand Rathi Wealth.png)
 
 > Go to the `images/` folder for full preview details.
 
