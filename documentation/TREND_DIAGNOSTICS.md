@@ -214,7 +214,7 @@ Ranked by strength of evidence that the mechanism matters, not by expected benef
 **No pass/fail criteria have been approved, so no test that depends on them was run.** Two sets
 of proposals exist and they differ. Both are left as written:
 
-- [TREND_AUDIT.md](../TREND_AUDIT.md) section 8: a numeric screen on the equal-weight portfolio
+- [TREND_AUDIT.md](reports/TREND_AUDIT.md) section 8: a numeric screen on the equal-weight portfolio
   (Sharpe +0.10, bootstrap lower bound above -0.10, drawdown within 2 points, breadth 6 of 9,
   doubled fees, neighbouring settings, turnover at most 1.5 times).
 - The earlier version of this file: Sharpe better in both periods in at least three of five
