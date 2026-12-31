@@ -547,13 +547,16 @@ HELP = {
     ),
     "update_tracker": Help(
         "Update tracker",
-        "Reads your signal log, downloads prices since the first logged signal and runs the paper simulation.",
+        "Reconstructs daily targets from the configured live trend rule before your first logged signal, "
+        "then follows your logged signals and runs the paper simulation.",
         "",
-        "It needs a signal log, so run Compute today's signals with logging on first.",
+        "The reconstructed period is hypothetical, not actual paper-trading performance. Historical drawdown-guard "
+        "adjustments cannot be recovered from the log. A signal log is still required, so run Compute today's "
+        "signals with logging on first.",
     ),
     "m_paper_total": _metric(
         "Paper total return",
-        "How much the paper portfolio gained or lost since the first logged signal, after fees. "
+        "How much the paper portfolio gained or lost over the displayed period, after fees. "
         "The small number underneath is the difference from buy & hold, in percentage points.",
         "Positive means a gain. Compare it with buy & hold, but only over a long enough period.",
     ),

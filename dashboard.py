@@ -410,9 +410,10 @@ with tab_today:
 
 with tab_paper:
     heading("Paper portfolio vs buy & hold", "paper_tab")
-    st.caption("Follows your logged signals with realistic timing (weights decided at a close take effect at the next open, "
-               "and every change pays the fee) and compares the result with equal-weight buy & hold of the same assets. "
-               "Judge over months, not days.")
+    st.caption("Before your first logged signal, reconstructs daily targets from the configured live trend rule; "
+               "after that, follows your logged signals. The reconstructed history is hypothetical, not actual "
+               "paper-trading performance. Weights decided at a close take effect at the next open, every change "
+               "pays the fee, and results are compared with equal-weight buy & hold. Judge over months, not days.")
     st.caption("To log signals, open Advanced Dashboard below, then Today's signals.")
     p1, p2 = st.columns(2)
     p_fee = field("Fee rate", "p_fee", st.number_input, 0.0, 0.05, float(config.LIVE_FEE_RATE), step=0.0005,
@@ -422,7 +423,9 @@ with tab_paper:
     if inline("update_tracker", st.button, "Update tracker", type="primary", key="btn_track"):
         try:
             with st.spinner("Simulating..."):
-                st.session_state["track"] = run_tracker(fee_rate=p_fee, cash_rate=p_cash, loader=live_loader)
+                st.session_state["track"] = run_tracker(
+                    fee_rate=p_fee, cash_rate=p_cash, loader=live_loader, reconstruct_history=True
+                )
         except (FileNotFoundError, ValueError) as e:
             st.session_state.pop("track", None)
             st.info(str(e))

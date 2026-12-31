@@ -22,6 +22,7 @@ import pandas as pd
 
 import config
 from live.log import read_log
+from strategies import trend_filter
 
 LOG = config.BASE_DIR / "results" / "signals_log.csv"
 MIN_DAYS_TO_JUDGE = 60
@@ -102,8 +103,34 @@ def summarize(sim):
     }
 
 
-def run_tracker(log_path=None, fee_rate=None, cash_rate=0.0, loader=None):
-    """Read the log, fetch prices, simulate. Returns a dict (sim, summary, weights, warnings)."""
+def _reconstruct_targets(prices):
+    """Build daily historical targets from the configured live trend rule."""
+    if not prices:
+        return pd.DataFrame()
+    max_lookback = max(config.LIVE_LOOKBACKS)
+    signals = {}
+    for ticker, frame in prices.items():
+        signal = trend_filter.signal(
+            frame,
+            lookbacks=config.LIVE_LOOKBACKS,
+            target_vol=config.LIVE_VOL_TARGET or None,
+            band=config.LIVE_BAND,
+        )
+        warmed_up = frame["close"].rolling(max_lookback, min_periods=max_lookback).count()
+        signals[ticker] = signal.where(warmed_up >= max_lookback)
+    targets = pd.concat(signals, axis=1).sort_index()
+    targets = targets.loc[targets.notna().any(axis=1)].ffill().fillna(0.0)
+    return targets / len(signals)
+
+
+def run_tracker(log_path=None, fee_rate=None, cash_rate=0.0, loader=None,
+                reconstruct_history=False):
+    """Read the log, fetch prices, simulate. Returns a dict (sim, summary, weights, warnings).
+
+    When requested by the dashboard, reconstruct daily live-rule targets for three years of
+    prices before the first logged signal. The reconstructed segment is hypothetical, not a
+    record of signals actually issued.
+    """
     log_path = log_path or LOG
     fee_rate = config.LIVE_FEE_RATE if fee_rate is None else fee_rate
     if not log_path.exists():
@@ -112,24 +139,47 @@ def run_tracker(log_path=None, fee_rate=None, cash_rate=0.0, loader=None):
     if log_df.empty:
         raise ValueError("the signal log has no usable rows yet")
     targets = target_schedule(log_df)
-    start = (targets.index[0] - timedelta(days=10)).date().isoformat()
+    start = (
+        (targets.index[0] - timedelta(days=3 * 365)).date().isoformat()
+        if reconstruct_history else
+        (targets.index[0] - timedelta(days=10)).date().isoformat()
+    )
     if loader is None:                      # imported late so a missing log is reported before anything else
         from data.fetch import download_prices as loader
 
     prices, warnings = {}, []
     for t in targets.columns:
         df = loader(t, start, None)
+        if reconstruct_history and df is not None:
+            df = df.loc[df.index >= pd.Timestamp(start)]
         if len(df) < 2:
             warnings.append(f"{t}: no price data, left out of the simulation")
         else:
             prices[t] = df
+    reconstructed_dates = 0
+    if reconstruct_history:
+        historical = _reconstruct_targets(prices)
+        if not historical.empty:
+            historical = historical.loc[historical.index < targets.index[0]]
+        reconstructed_dates = len(historical)
+        if reconstructed_dates:
+            targets = pd.concat([historical, targets]).sort_index()
+            warnings.append(
+                "Before the first logged signal, results reconstruct daily targets from the configured "
+                "live trend rule; this historical segment is hypothetical, not actual paper-trading "
+                "performance. Historical drawdown-guard adjustments cannot be recovered from the log."
+            )
+        else:
+            warnings.append("No historical signals could be reconstructed before the first logged signal.")
     sim = simulate(targets, prices, fee_rate, cash_rate)
     if not summarize(sim)["enough_data"]:
         warnings.append(f"only {len(sim)} trading days so far; results below are far too early to judge "
                         f"(wait for at least {MIN_DAYS_TO_JUDGE}, ideally several months)")
     weights = targets.iloc[-1].rename("target_weight").to_frame()
     return {"sim": sim, "summary": summarize(sim), "weights": weights,
-            "signal_dates": len(targets), "warnings": warnings}
+            "signal_dates": len(target_schedule(log_df)),
+            "reconstructed_signal_dates": reconstructed_dates,
+            "warnings": warnings}
 
 
 def main(argv=None):

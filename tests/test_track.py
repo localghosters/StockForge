@@ -114,6 +114,27 @@ def test_run_tracker_end_to_end_flags_short_history_and_not_long_history():
     assert set(long_["summary"]) >= {"paper_total", "bh_total", "paper_max_dd", "bh_max_dd", "turnover_per_year"}
 
 
+def test_dashboard_tracker_reconstructs_history_before_first_logged_signal():
+    prices = _gappy_prices(900, "2023-01-02")
+    prices.index = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=len(prices))
+    first_log_date = prices.index[-3].date()
+    p = _tmp() / "log.csv"
+    p.write_text(HEADER + f"AAA,{first_log_date},100,0.01,1.0,0.25,{first_log_date}\n")
+    requested_starts = []
+
+    def loader(ticker, start, end=None):
+        requested_starts.append(start)
+        return prices
+
+    result = run_tracker(p, fee_rate=0.001, loader=loader, reconstruct_history=True)
+
+    assert requested_starts and requested_starts[0] < str(first_log_date)
+    assert result["reconstructed_signal_dates"] > 300
+    assert result["signal_dates"] == 1
+    assert result["summary"]["days"] > MIN_DAYS_TO_JUDGE
+    assert any("hypothetical" in warning for warning in result["warnings"])
+
+
 def test_missing_or_future_log_gives_clear_errors():
     missing = _tmp() / "nope.csv"
     try:
