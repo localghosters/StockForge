@@ -29,8 +29,6 @@ ASSET_ETFS = ["SPY", "QQQ", "^NSEI", "EFA", "TLT", "GLD"]  # diversified asset c
 DEFAULT_UNIVERSE = ASSET_ETFS + config.TICKERS
 
 VARIANTS = {   # labels used in the output -> the shared strategy definitions in strategies/registry.py
-    "gated long-only": STRATEGIES["regime_long"],
-    "gated long+short": STRATEGIES["regime_long_short"],
     "close > 200d SMA": STRATEGIES["sma200"],
     "trend 50/100/200": STRATEGIES["trend_filter"],
     "trend 50/100/200 + 10% vol": STRATEGIES["trend_filter_vol10"],
@@ -137,7 +135,7 @@ def main(tickers, cash_rate=0.0):
 
     print("\nLUCK TESTS PER TICKER (next-open, 10bps, full history), summarised per variant")
     summ = []
-    for vname in ("gated long-only", "close > 200d SMA", "trend 50/100/200", "trend 50/100/200 + 10% vol"):
+    for vname in ("close > 200d SMA", "trend 50/100/200", "trend 50/100/200 + 10% vol"):
         got = []
         for t, prices in data.items():
             res = run(prices, VARIANTS[vname], PERIODS["2006-2014"][0], None, 0.001, "next_open", cash_rate)

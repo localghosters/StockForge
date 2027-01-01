@@ -4,6 +4,8 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ## Unreleased
 
+- The scorecard now uses only the default nine ETFs plus optional added tickers; removed the hindsight-picked US stock lists. Historical monitoring now shows dated metrics and alert events, and its tab is in Advanced Dashboard. Retired regime-based trading and regime gating while retaining descriptive labels.
+- Added chronological out-of-sample evaluation of RSI(2) and Donchian parameter candidates; current defaults remain unless candidates meet the scorecard's performance and luck/consistency checks.
 - Rounding-level OHLC differences are corrected and logged instead of dropping the row.
 - Data-quality log; warnings printed once; cached loads limited to current dates.
 - `use_container_width` replaced; CI covers Python 3.12-3.14.

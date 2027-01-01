@@ -88,7 +88,7 @@ def main(argv=()):
                                "entry_window": 20,
                                "exit_window": 10,
                            }},
-                           fill="next_open", strategies=[trend_breakout], gated=False,
+                           fill="next_open", strategies=[trend_breakout],
                            cash_rate=config.CASH_RATE, asset=ticker)
         result, trades, actions = out["result"], out["trades"], out["actions"]
         results[ticker] = result

@@ -1,12 +1,16 @@
 # StockForge strategy research report
 
+Historical audit snapshot. The regime-based strategies described below have
+since been removed from the active registry; their reported results are retained
+as research history, not as supported strategy choices.
+
 ## Scope and evidence status
 
 This report audits the strategy and evaluation research already in StockForge and records the one implemented correction. It is an exploratory and reliability review, not a claim that any strategy is profitable. No final holdout, live result or future return is claimed.
 
 ## Existing strategy families
 
-- `regime_long` and `regime_long_short`: ADX/regime-gated trend-breakout and RSI(2)/rolling-mean mean-reversion components.
+- `regime_long` and `regime_long_short`: retired ADX/regime-gated trend-breakout and RSI(2)/rolling-mean mean-reversion components.
 - `trend_filter`: configurable lookback vote with optional volatility targeting and rebalance band.
 - `live_rule`: the live-signal basket's (100, 150, 200) lookback vote, volatility target and band.
 - `sma_crossover` and `sma_crossover_filtered`: raw and filter-assisted SMA crossover baselines.

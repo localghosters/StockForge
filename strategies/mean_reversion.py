@@ -4,7 +4,6 @@ import pandas as pd
 from strategies.indicators import rsi, hold_state
 
 NAME = "mean_reversion"
-REGIMES = ["RANGE"]
 
 
 def signal(df, rsi_entry=10, exit_window=5, allow_short=False):

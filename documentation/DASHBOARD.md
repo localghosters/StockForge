@@ -11,8 +11,11 @@ place broker orders.
 The basic dashboard keeps the existing single-asset backtest controls and
 results: market/strategy inputs, scored date, capital and cost assumptions,
 equity/risk summaries and per-asset diagnostics. Basic tabs include Backtest
-Overview, Paper tracking, Monitoring and Scorecard. Existing strategy selection
-and paper tracker behavior are unchanged by the research-infrastructure update.
+Overview, Paper tracking and Scorecard. Monitoring is in Advanced Dashboard.
+
+The Scorecard always includes the default nine ETFs; any symbols entered in the
+sidebar's **Extra tickers** field are appended. The selectable backtest ticker
+list does not replace the Scorecard base basket.
 
 ## Performance and overfitting ratios
 
@@ -40,6 +43,10 @@ signal one bar late and ignore costs, because only the ranking of candidates
 matters for those two ratios. Undefined values show as N/A.
 
 ## Advanced portfolio research
+
+The Monitoring tab shows dated historical metric snapshots and alert-start
+events for each backtested ticker across the scored period, plus persistent
+paper-account status.
 
 The Portfolio research view includes asset selection, allocator, lookback,
 rebalance schedule, start date, cash, position bounds, explicit user-supplied

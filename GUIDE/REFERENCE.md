@@ -186,10 +186,9 @@ side, recent actions, yearly returns and summary metrics. If `SHOW_CHARTS` is tr
 opens charts; if `SAVE_FILES` is true it writes per-ticker trades and daily results plus
 an overview image in `results/`.
 
-The original strategy combines a trend breakout and mean reversion, gated by market
-regime. The pipeline also contains long-only trend filters and raw/filtered SMA crossover
-strategies, but `main.py` does not expose a CLI switch to select them; use the dashboard,
-Python API, scorecard, or another research command where supported.
+`main.py` runs the Donchian breakout. The dashboard also exposes long-only trend filters,
+RSI(2) mean reversion, momentum and raw/filtered SMA crossover strategies. No strategy is
+gated by market-regime labels; those remain descriptive analytics.
 
 The engine applies a signal only after the signal bar has completed. The compatible
 `close` setting executes at the next available close; `next_open` executes at the next
@@ -206,8 +205,8 @@ python stockforge.py dashboard
 The command starts Streamlit. The research workspace runs when you press the relevant
 button; data downloading may take time. The dashboard includes:
 
-The default tabs are **Backtest Overview**, **Paper tracking**, **Monitoring** and
-**Scorecard**. The other views below are in the **Advanced Dashboard** section.
+The default tabs are **Backtest Overview**, **Paper tracking** and **Scorecard**.
+Monitoring and the other research views are in the **Advanced Dashboard** section.
 
 - **Today's signals:** compute live-basket target weights, optional log append and band,
   plus non-executing position sizing/rebalance planning.
@@ -221,9 +220,9 @@ The default tabs are **Backtest Overview**, **Paper tracking**, **Monitoring** a
 - **Trades & export:** trade/action logs and CSV downloads.
 - **Portfolio research:** allocation methods, historical risk contributions, correlations,
   performance benchmarks and rebalance history.
-- **Parameter sweep:** two-parameter heatmap for the original strategy; maximum 150
+- **Parameter sweep:** two-parameter heatmap for Donchian and RSI settings; maximum 150
   cells. Choosing the best point on the scored period is overfitting.
-- **Scorecard:** compare registered strategies and inspect saved scorecard runs.
+- **Scorecard:** compare registered strategies on the fixed nine-ETF basket plus any sidebar Extra tickers, and inspect saved runs.
 - **Predictive and risk research:** chronological model evaluation and stop assumptions.
 - **Strategy research & optimisation:** configure experiments, search algorithms,
   chronology, objectives and inspect trial/robustness output.
@@ -269,11 +268,12 @@ python stockforge.py scorecard --strategy live_rule --universe etf_assets --cash
 python stockforge.py scorecard --strategy buy_and_hold --universe etf_assets
 ```
 
-Registered strategies include `regime_long`, `regime_long_short`, `trend_filter`,
-`trend_filter_vol10`, `live_rule`, `sma_crossover`, `sma_crossover_filtered`, `sma200`,
-`buy_and_hold`, and the dashboard baselines `donchian_breakout`,
+Registered strategies include `trend_filter`, `trend_filter_vol10`, `live_rule`,
+`sma_crossover`, `sma_crossover_filtered`, `sma200`, `buy_and_hold`,
+`donchian_breakout`,
 `rsi2_mean_reversion`, `momentum_12_1`. The scorecard's available strategies and
-universes are validated by its parser; inspect `python stockforge.py scorecard --help`.
+universe (the default nine-ETF basket plus repeatable `--ticker` extras) are validated
+by its parser; inspect `python stockforge.py scorecard --help`.
 Its six checks cover Sharpe, bootstrap Sharpe lower estimate, trade count, random timing,
 positive years and doubled costs. Uses equal weighting and next-open fills. Stock lists
 can have survivorship/look-ahead bias; a passing heuristic score is not proof of an edge.
@@ -506,8 +506,9 @@ Edit `config.py` to change global defaults. The most-used settings are:
 | `LIVE_DRAWDOWN_REDUCTION`, `LIVE_DRAWDOWN_REACTIVATION`, `LIVE_DRAWDOWN_REDUCED_EXPOSURE` | `-0.075`, `-0.0375`, `0.5` | After 60 tracked days, halve paper-signal targets at a 7.5% drawdown until recovery above 3.75%. |
 | `SHOW_CHARTS`, `SAVE_FILES`, `DETAIL_TICKERS` | `True`, `False`, `["SPY"]` | CLI chart and output behavior. |
 
-The original backtest also uses the regime thresholds `ADX_TREND`, `ADX_RANGE`,
-`VOL_CAP`, and the crossover periods `SHORT_WINDOW`, `LONG_WINDOW`. Read `config.py` for
+Regime thresholds `ADX_TREND`, `ADX_RANGE`, and `VOL_CAP` control only descriptive
+regime labels; strategies are not gated by those labels. Crossover periods are
+`SHORT_WINDOW` and `LONG_WINDOW`. Read `config.py` for
 the exact current values and comments.
 
 Common generated files and databases:
@@ -569,8 +570,8 @@ library examples, dashboard explanations and troubleshooting. Use
   describe future market behavior.
 - Project research reports the diversified trend filter primarily as a drawdown-control
   approach with lower or similar returns to buy & hold, not a demonstrated return
-  advantage. The original regime-gated strategy has not demonstrated an edge in the
-  project's reported tests.
+  advantage. The retired regime-gated strategy showed no edge in the project's
+  historical tests.
 - Paper-trading signals and simulated orders do not execute, guarantee fills or replace
   independent review of tradability, fees, regulations and taxes.
 

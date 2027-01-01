@@ -25,6 +25,7 @@ FEE_RATE = 0.001
 
 EVAL_START = "2012-01-01"
 
+# Descriptive market-regime labels only; they do not gate strategy signals.
 ADX_TREND = 25
 ADX_RANGE = 20
 VOL_CAP = 0.80

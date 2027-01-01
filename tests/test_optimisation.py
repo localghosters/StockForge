@@ -707,6 +707,24 @@ def test_backtesting_integration_preserves_costs_slippage_liquidity_and_fill():
     assert close_eval["metrics"]["total_return"] != pytest.approx(metrics["total_return"])
 
 
+def test_donchian_and_rsi_baselines_accept_optimizer_parameters():
+    from strategies import mean_reversion, trend_breakout
+
+    prices = synthetic_prices()
+    donchian_params = {"entry_window": 30, "exit_window": 10}
+    rsi_params = {"rsi_entry": 15, "exit_window": 7}
+    pd.testing.assert_series_equal(
+        build_signal_series("donchian_breakout", prices, donchian_params),
+        trend_breakout.signal(prices, **donchian_params),
+        check_dtype=False,
+    )
+    pd.testing.assert_series_equal(
+        build_signal_series("rsi2_mean_reversion", prices, rsi_params),
+        mean_reversion.signal(prices, **rsi_params),
+        check_dtype=False,
+    )
+
+
 def test_parameter_and_slippage_helpers_handle_multi_asset_and_constraints():
     prices = synthetic_prices(n=480)
     space = SearchSpace((

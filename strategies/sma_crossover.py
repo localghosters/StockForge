@@ -40,7 +40,6 @@ import pandas as pd
 from strategies.indicators import adx, atr, hold_state, macd, rsi
 
 NAME = "sma_crossover"
-REGIMES = ["TREND", "RANGE", "NEUTRAL", "CRISIS", "WARMUP"]  # always on; filtering is inside signal()
 
 
 def _entry_conditions(df, short_window, long_window, adx_min, min_gap_atr,

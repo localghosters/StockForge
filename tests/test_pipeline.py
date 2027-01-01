@@ -50,7 +50,7 @@ def test_shortable_breakout_logs_short_and_cover_actions():
 
     out = run_pipeline(
         prices, index[0], 1000, 0.0, allow_short=True, fill="close",
-        strategies=[trend_breakout], gated=False,
+        strategies=[trend_breakout],
         strategy_params={"trend_breakout": {"entry_window": 3, "exit_window": 2}},
     )
 
@@ -68,20 +68,15 @@ def test_strategy_params_change_results():
     assert a != b
 
 
-def test_pipeline_can_disable_regime_gating_for_standalone_strategies():
+def test_pipeline_runs_strategies_without_regime_gating():
     prices = synthetic_prices()
     always_on = SimpleNamespace(
         NAME="test_always_on",
-        REGIMES=[],
         signal=lambda frame, allow_short=False: pd.Series(1.0, index=frame.index),
     )
-    gated = run_pipeline(prices, "2021-01-01", 1000, 0.0, strategies=[always_on])
-    standalone = run_pipeline(prices, "2021-01-01", 1000, 0.0,
-                              strategies=[always_on], gated=False)
-    assert gated["result"]["signal"].eq(0.0).all()
-    assert standalone["result"]["signal"].eq(1.0).all()
-    assert gated["summary"]["sharpe"] is None
-    assert gated["summary"]["sharpe"] == gated["summary"]["sharpe_ratio"]
+    result = run_pipeline(prices, "2021-01-01", 1000, 0.0, strategies=[always_on])
+    assert result["result"]["signal"].eq(1.0).all()
+    assert result["summary"]["sharpe"] == result["summary"]["sharpe_ratio"]
 
 
 def test_sweep_grid_shape_and_config_restored():
@@ -90,7 +85,7 @@ def test_sweep_grid_shape_and_config_restored():
     before = config.ADX_TREND
     grid = sweep_grid(synthetic_prices(), "2021-01-01", 1000, 0.001, 0.0, False,
                       "Breakout entry window", [10, 20, 40],
-                      "ADX trend threshold", [20, 25], "Sharpe")
+                      "Mean-reversion RSI entry", [5, 10], "Sharpe")
     assert grid.shape == (2, 3)
     assert grid.notna().all().all()
     assert config.ADX_TREND == before

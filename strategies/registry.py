@@ -5,14 +5,6 @@ from strategies import sma_crossover, trend_filter, trend_breakout, mean_reversi
 from strategies.selector import build_signal
 
 
-def regime_long(prices):
-    return build_signal(prices, allow_short=False)
-
-
-def regime_long_short(prices):
-    return build_signal(prices, allow_short=True)
-
-
 def trend_filter_basic(prices):
     return build_signal(prices, strategies=[trend_filter])
 
@@ -54,33 +46,27 @@ def buy_and_hold(prices):
 
 def donchian_breakout(prices):
     """Direct long-only Donchian breakout, useful as a transparent baseline."""
-    return build_signal(prices, strategies=[trend_breakout],
-                        gated=False, allow_short=False)
+    return build_signal(prices, strategies=[trend_breakout], allow_short=False)
 
 
 def donchian_breakout_short(prices):
     """Direct Donchian breakout that can open both long and short positions."""
-    return build_signal(prices, strategies=[trend_breakout],
-                        gated=False, allow_short=True)
+    return build_signal(prices, strategies=[trend_breakout], allow_short=True)
 
 
 def rsi2_mean_reversion(prices):
     """Direct RSI(2) mean-reversion strategy."""
-    return build_signal(prices, strategies=[mean_reversion],
-                        gated=False, allow_short=False)
+    return build_signal(prices, strategies=[mean_reversion], allow_short=False)
 
 
 def momentum_12_1(prices):
     """12-month momentum with a 1-month skip, long only."""
-    return build_signal(prices, strategies=[momentum],
-                        gated=False, allow_short=False)
+    return build_signal(prices, strategies=[momentum], allow_short=False)
 
 
 # To add a strategy: write a function that takes prices and returns a table
 # with a "signal" column, then add it to both dictionaries below.
 STRATEGIES = {
-    "regime_long": regime_long,
-    "regime_long_short": regime_long_short,
     "trend_filter": trend_filter_basic,
     "trend_filter_vol10": trend_filter_vol10,
     "live_rule": live_rule,
@@ -95,8 +81,6 @@ STRATEGIES = {
 }
 
 DESCRIPTIONS = {
-    "regime_long": "original regime gated strategies, long only",
-    "regime_long_short": "original regime gated strategies, with shorts",
     "trend_filter": "long only 50/100/200 day trend vote",
     "trend_filter_vol10": "trend vote with a 10% volatility target",
     "live_rule": "the rule `signals` uses (vote + LIVE_VOL_TARGET + LIVE_BAND from config.py)",

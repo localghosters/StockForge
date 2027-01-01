@@ -35,7 +35,8 @@ MODULES = {
     "walkforward": ("research.walk_forward", "re-choose the window each year from past data only, score it on the next year"),
     "select": ("research.strategy_selection", "choose a strategy per ticker using walk-forward risk and drawdown checks"),
     "bandstudy": ("research.band_study", "does a rebalance band help the live rule (fewer trades, same results)?"),
-    "scorecard": ("research.scorecard", "grade a strategy on a US stock list with six pass or fail checks"),
+    "scorecard": ("research.scorecard", "grade a strategy on the default nine-ETF basket plus optional tickers"),
+    "tune-strategies": ("research.strategy_tuning", "select and test Donchian/RSI parameters chronologically"),
     "portfolio": ("research.portfolio", "construct and backtest multi-asset portfolios with costs and benchmarks"),
     "predict": ("research.predictive_cli", "chronological predictive-model training and walk-forward evaluation"),
     "risk": ("research.risk", "profit-activated stop and advanced risk research"),
@@ -54,13 +55,14 @@ daily use
   signals      {MODULES['signals'][1]}
   track        {MODULES['track'][1]}
   rebalance    {MODULES['rebalance'][1]}
-  dashboard    the web app (backtest overview, paper tracking, monitoring, scorecard, advanced dashboard)
+  dashboard    the web app (backtest overview, paper tracking, scorecard, advanced dashboard with monitoring)
 
 research
   backtest     {MODULES['backtest'][1]}
   robustness   {MODULES['robustness'][1]}
   lookback     {MODULES['lookback'][1]}
   scorecard    {MODULES['scorecard'][1]}
+  tune-strategies {MODULES['tune-strategies'][1]}
   walkforward  {MODULES['walkforward'][1]}
   select       {MODULES['select'][1]}
   bandstudy    {MODULES['bandstudy'][1]}

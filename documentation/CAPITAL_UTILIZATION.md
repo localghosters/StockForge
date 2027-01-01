@@ -67,7 +67,6 @@ Without the guard, exposure and return are the same before and after (100%, 50.2
 | `live_rule` | Mostly the trend vote being off; the 15% volatility target adds 1 to 6 points | 25% to 73% |
 | `trend_filter` | Trend vote | 33% to 74% |
 | `sma_crossover` | Long or flat | 39% to 69% |
-| `regime_long` | NEUTRAL and CRISIS days are flat (35% to 39% of days); elsewhere it waits for a trigger | 15% to 30% |
 
 - `live_rule` is above 74% invested when the asset is above its 200-day average and below 8%
   when under it. That is a trend filter working as written.
@@ -106,8 +105,6 @@ Smaller points, measured or noted and **not changed**:
 2. **The drawdown guard can stay on for a long time**: recovery from half exposure is slow,
    and with a multiplier of 0 it can never release.
 3. The guard decides from the close-to-close simulation, not from the traded next-open equity.
-4. `regime_long` masks a strategy's state outside its regime without resetting it (already
-   recorded in `ALGORITHM_AUDIT.md`).
 
 ## Suggested research (not implemented)
 

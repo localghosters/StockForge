@@ -28,7 +28,7 @@ from portfolio.risk_controls import DrawdownControl
 from strategies import trend_filter
 from strategies.registry import STRATEGIES
 
-DEFAULT_STRATEGIES = ["live_rule", "trend_filter", "regime_long", "sma_crossover"]
+DEFAULT_STRATEGIES = ["live_rule", "trend_filter", "sma_crossover"]
 
 
 def utilization(result, cash_rate=0.0):
@@ -81,17 +81,10 @@ def live_rule_idle_split(prices, start):
     }
 
 
-def regime_long_activity(prices, start):
-    """Share of days in each ADX/volatility regime; NEUTRAL, CRISIS and WARMUP hold cash."""
-    regime = STRATEGIES["regime_long"](prices)["regime"].shift(1).loc[start:]
-    return regime.value_counts(normalize=True).to_dict()
-
-
 def analyse(data, start, strategies, fee_rate, cash_rate):
-    rows, yearly, regimes, splits, activity = [], [], [], [], []
+    rows, yearly, regimes, splits = [], [], [], []
     for ticker, prices in data.items():
         splits.append({"asset": ticker, **live_rule_idle_split(prices, start)})
-        activity.append({"asset": ticker, **regime_long_activity(prices, start)})
         labels = market_regime(prices["close"])
         for name in strategies:
             frame = STRATEGIES[name](prices).loc[start:]
@@ -114,7 +107,6 @@ def analyse(data, start, strategies, fee_rate, cash_rate):
         "exposure_by_year": pd.DataFrame(yearly),
         "by_regime": pd.DataFrame(regimes),
         "live_rule_idle_split": pd.DataFrame(splits),
-        "regime_long_days": pd.DataFrame(activity).fillna(0.0),
     }
 
 
@@ -182,7 +174,7 @@ def main(argv=None):
     for name, table in tables.items():
         table.to_csv(output / f"{name}.csv", index=name == "portfolio_exposure_daily")
     pd.set_option("display.width", 250)
-    for name in ("per_asset", "live_rule_idle_split", "regime_long_days", "portfolio"):
+    for name in ("per_asset", "live_rule_idle_split", "portfolio"):
         print(f"\n{name}\n{tables[name].round(3).to_string(index=False)}")
     print(f"\nTables written to {output}")
     return 0

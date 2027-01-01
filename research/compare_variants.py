@@ -9,25 +9,23 @@ from portfolio.metrics import total_return, sharpe_ratio, max_drawdown
 from portfolio.diagnostics import trade_log
 
 VARIANTS = [
-    ("trend, regime filter", ["trend_breakout"], True),
-    ("trend, always on", ["trend_breakout"], False),
-    ("reversion, regime filter", ["mean_reversion"], True),
-    ("reversion, always on", ["mean_reversion"], False),
-    ("both, regime filter", ["trend_breakout", "mean_reversion"], True),
+    ("trend breakout", ["trend_breakout"]),
+    ("mean reversion", ["mean_reversion"]),
+    ("combined", ["trend_breakout", "mean_reversion"]),
 ]
 
 
-def run_variant(ticker, names, gated):
+def run_variant(ticker, names):
     prices = load_prices(ticker)
     chosen = [s for s in ALL_STRATEGIES if s.NAME in names]
-    signals = build_signal(prices, chosen, gated).loc[config.EVAL_START:]
+    signals = build_signal(prices, chosen).loc[config.EVAL_START:]
     return run_backtest(signals, config.INITIAL_CAPITAL, config.FEE_RATE)
 
 
 rows = []
 for ticker in config.TICKERS:
-    for label, names, gated in VARIANTS:
-        res = run_variant(ticker, names, gated)
+    for label, names in VARIANTS:
+        res = run_variant(ticker, names)
         rows.append({
             "ticker": ticker,
             "variant": label,

@@ -52,7 +52,6 @@ def run_research_workflow(
         allow_short=False,
         strategy_params=strategy_params,
         fill=fill,
-        gated=False,
         asset=asset,
         market=market,
         benchmark_prices=benchmark_prices,

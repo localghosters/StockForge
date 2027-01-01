@@ -11,6 +11,7 @@ from database.db import (
 from portfolio.monitoring import (
     RiskAlertThresholds,
     generate_risk_alerts,
+    monitoring_history,
     monitoring_metrics,
     monitoring_turnover,
 )
@@ -73,6 +74,44 @@ def test_sortino_uses_full_series_downside_deviation(returns, mar, expected):
 def test_sortino_rejects_nonfinite_mar():
     with pytest.raises(ValueError, match="minimum_acceptable_return"):
         monitoring_metrics([100, 101], [0.01], minimum_acceptable_return=np.inf)
+
+
+def test_monitoring_history_keeps_every_date_and_only_logs_alert_transitions():
+    index = pd.bdate_range("2024-01-01", periods=4)
+    history, alerts = monitoring_history(
+        pd.Series([100.0, 90.0, 99.0, 98.0], index=index),
+        pd.Series([0.0, -0.10, 0.10, -0.01], index=index),
+        exposure=pd.Series([0.0, 1.0, 1.0, 0.5], index=index),
+        thresholds=RiskAlertThresholds(drawdown=-0.05, volatility=0.01),
+        asset="ETF",
+        periods_per_year=1,
+    )
+    assert history.index.equals(index)
+    assert len(history) == 4
+    assert history.loc[index[1], "max_drawdown"] == pytest.approx(-0.10)
+    assert history.loc[index[3], "cash_weight"] == pytest.approx(0.5)
+    drawdown_events = [
+        alert for alert in alerts
+        if alert["description"] == "drawdown threshold exceeded"
+    ]
+    assert len(drawdown_events) == 1
+    assert drawdown_events[0]["timestamp"] == str(index[1])
+
+
+def test_monitoring_history_matches_full_period_metric_calculation():
+    index = pd.bdate_range("2024-01-01", periods=5)
+    equity = pd.Series([100.0, 102.0, 99.0, 101.0, 100.0], index=index)
+    returns = pd.Series([0.0, 0.02, -0.03, 0.02, -0.01], index=index)
+    history, _ = monitoring_history(equity, returns, periods_per_year=252)
+    final = monitoring_metrics(equity, returns)
+    for metric in ("portfolio_value", "cumulative_return", "drawdown", "max_drawdown",
+                   "annualized_volatility", "sharpe", "sortino"):
+        assert history.iloc[-1][metric] == pytest.approx(final[metric])
+
+
+def test_monitoring_history_reports_zero_sortino_without_downside():
+    history, _ = monitoring_history([100.0, 101.0, 102.0], [0.01, 0.01, 0.01])
+    assert history["sortino"].eq(0.0).all()
 
 
 def test_turnover_and_risk_contribution_are_independently_checkable():

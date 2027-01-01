@@ -5,7 +5,6 @@ import secretshield
 import pandas as pd
 
 NAME = "momentum_12_1"
-REGIMES = ["TREND", "RANGE", "NEUTRAL", "CRISIS", "WARMUP"]
 
 
 def signal(df, lookback=252, skip=21, allow_short=False):

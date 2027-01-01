@@ -39,7 +39,7 @@ paper-trading signal generator.
 
 - **Daily workflow:** `python stockforge.py signals` gives today's target weights for a trend-following basket after each market close; `python stockforge.py track` compares your paper portfolio with buy & hold. One entry point, `doctor` to check the install.
 - **Data pipeline:** downloads split/dividend-adjusted daily OHLCV via `yfinance`, caches it in a local SQLite database.
-- **Strategies:** regime-gated trend breakout and mean reversion (original), a long-only multi-lookback **trend filter** with optional volatility targeting, and the legacy SMA crossover in raw and entry-filtered (ADX, ATR separation, RSI, MACD, volume) forms.
+- **Strategies:** a long-only multi-lookback **trend filter** with optional volatility targeting, Donchian breakout, RSI(2) mean reversion, momentum, and raw/filtered SMA crossover. Strategy signals are not gated by market-regime labels.
 - **Backtest engine:** causal next-bar execution, gross and net return accounting, costs on actual position changes, short borrow cost, and next-close or next-open fills.
 - **Portfolio research:** `python stockforge.py portfolio` constructs long-only portfolios using equal weight, inverse volatility, minimum variance, maximum Sharpe, equal-risk parity, custom risk budgets or trailing-momentum allocation. Rolling backtests support rebalance schedules, cash, turnover costs, explicit asset-group exposure caps, risk controls, historical/parametric tail estimates, drawdown duration and benchmark-relative risk.
 - **Predictive research:** `python stockforge.py predict` runs interpretable Ridge or directional Logistic walk-forward research with lagged return, rolling-volatility, momentum, ATR and volume features. Results are out-of-sample folds and simple baselines, not guaranteed forecasts.
@@ -50,7 +50,7 @@ paper-trading signal generator.
 - Execution-cost reports apply spread, slippage and impact through adjusted fill prices, with commissions accounted separately; configured partial fills affect actual turnover. Bootstrap confidence intervals use circular moving blocks (not stationary resampling), and reported Sortino uses a zero MAR unless configured otherwise.
 - **Persistent paper trading:** `python stockforge.py paper` creates and inspects SQLite-backed paper accounts and orders. Fills are simulated; no broker or real-money execution is used.
 - **Execution simulation:** `backtesting.execution` provides commission, fixed/percentage fees, spread/slippage/market-impact assumptions, liquidity limits, partial/rejected fills and requested-versus-filled audit records.
-- **Monitoring and data quality:** `portfolio.monitoring` produces portfolio metrics and descriptive alerts; `data.validate.data_quality_report()` reports missing, duplicate, invalid, stale and incomplete observations plus provider/provenance assumptions.
+- **Monitoring and data quality:** `portfolio.monitoring` produces dated historical backtest metrics and alert events; `data.validate.data_quality_report()` reports missing, duplicate, invalid, stale and incomplete observations plus provider/provenance assumptions.
 - **Phase 2A multi-market data foundation:** India (NSE/BSE) and the US (NYSE/NASDAQ) are supported as independent market profiles. Versioned CSV datasets with SHA-256 fingerprints/manifests, provider abstractions, offline fixtures, trading calendars, corporate-action records and point-in-time universe loaders are available under `data/`.
 - **V3 research data contracts:** provider-neutral sourced point-in-time universe records, benchmark manifests that distinguish price and total returns, strict-by-default date alignment, and dated coverage diagnostics. StockForge does not bundle verified historical constituents or benchmark observations.
 - **V3 research validation and reporting:** `python stockforge.py research-data` validates universe and benchmark inputs, migrates supported legacy reports into a strict versioned report schema, and runs predeclared cost/slippage scenarios across chronological validation folds plus one named holdout scenario. Inputs remain user supplied; the runner does not select profitable strategies.
@@ -114,9 +114,9 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 | What | Command | Notes |
 |---|---|---|
-| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `rebalance`, `portfolio`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `scorecard`, `bandstudy`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
+| **Any command** | `python stockforge.py <command>` | One entry point: `signals`, `track`, `rebalance`, `portfolio`, `dashboard`, `backtest`, `robustness`, `lookback`, `walkforward`, `scorecard`, `tune-strategies`, `bandstudy`, `doctor`. `python stockforge.py help` lists them; arguments after the command are passed through. |
 | CLI backtest | `python main.py` | Backtests the live trend rule per ticker on the default ETF basket (2004 data start, 2012 scored start), saves prices to SQLite, prints per-ticker diagnostics, and opens charts if `SHOW_CHARTS = True`. This is not an aggregate portfolio backtest and does not apply the portfolio drawdown guard. |
-| Web dashboard | `python stockforge.py dashboard` | Backtest Overview, Paper tracking, Monitoring and Scorecard, with everything else in the Advanced Dashboard. |
+| Web dashboard | `python stockforge.py dashboard` | Backtest Overview, Paper tracking and Scorecard, with Monitoring and other research views in the Advanced Dashboard. |
 | Honest-testing study | `python -m research.robustness` | ~20 years, many assets. Downloads a lot; takes a few minutes. Optional tickers: `python -m research.robustness SPY QQQ GLD`. Add `--cash-rate 0.03` to give the strategies a cash yield. |
 | Daily signals | `python stockforge.py signals` | Run once a day **after** the market closes. Basket and vol target come from `config.py`; options: tickers, `--vol-target`, `--no-log`. |
 | Paper tracker | `python stockforge.py track` | Your logged signals vs buy & hold, with next-open timing and fees. Needs a few signal runs first. |
@@ -134,7 +134,8 @@ Run every command from the repository root. For a full walkthrough of every feat
 | Market and portfolio intelligence | `python stockforge.py intelligence summary SPY --benchmark QQQ` | Prints a structured market-condition summary. Other subcommands: `regimes`, `volatility`, `correlation`, `stress`, `scenario`, `risk`, `rebalance`, `monitor`, `report`. Stress, scenario and rebalancing tools are analytical only; `rebalance` never executes trades. |
 | Persistent paper trading | `python stockforge.py paper create demo --cash 100000` | Creates a SQLite-backed paper account. Use `paper list`, `paper balance`, `paper order`, `paper cancel`, `paper fills` and `paper equity` to inspect it. |
 | Risk research | `python stockforge.py risk --activation 0.05 --method atr --trail 0.03` | Prints the configured profit-activated trailing-stop assumptions. It does not model intraday fills unless an OHLC simulation supplies the required bars. |
-| Strategy scorecard | `python stockforge.py scorecard [--strategy NAME] [--universe us_small|us_large|etf_assets] [--cash-rate R] [--start DATE]` | Grades a strategy on a US stock list with six pass or fail checks (out of sample, equal weight, next-open fills). `--strategy`: any name in `strategies/registry.py`, for example `regime_long`, `trend_filter`, `sma200` or `buy_and_hold`. `--universe`: `us_small` (25 stocks), `us_large` (about 90) or `config`. Downloads missing data on the first run. |
+| Strategy scorecard | `python stockforge.py scorecard [--strategy NAME] [--ticker TICKER] [--cash-rate R] [--start DATE]` | Grades strategies on the default nine ETFs, optionally adding tickers with repeated `--ticker`, using six checks, equal weights and next-open fills. Downloads missing data on the first run. |
+| RSI/Donchian tuning | `python stockforge.py tune-strategies [--ticker TICKER]` | Chooses parameters on data through 2011 and evaluates them on the later scorecard period; retains a candidate only if Sharpe improves without worse luck or positive-year consistency. |
 | Compare strategy variants | `python -m research.compare_variants` | Reads prices from the local database, so run `main.py` first. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Parameter variants scored on a tune period and a check period. Needs the database too. |
 | Long vs short run | `python -m research.long_vs_short` | Same flow as `main.py`, for comparing long-only against long+short. |
@@ -142,16 +143,15 @@ Run every command from the repository root. For a full walkthrough of every feat
 
 ### Dashboard
 
-Sidebar controls: tickers (plus extra comma-separated ones), scored-from date, starting capital, fee rate, shorting and borrow rate, cash yield, **strategy** (original regime-gated / trend filter / Donchian breakout / RSI(2) mean reversion / 12-1 month momentum), **fill model** (close or next open), regime thresholds, and strategy parameters. The Donchian, RSI(2), and momentum choices are standalone research baselines, not validated recommendations.
+Sidebar controls: tickers (plus extra comma-separated ones), scored-from date, starting capital, fee rate, shorting and borrow rate, cash yield, **strategy** (trend filter / Donchian breakout / RSI(2) mean reversion / 12-1 month momentum), **fill model** (close or next open), descriptive regime thresholds, and strategy parameters. The Donchian, RSI(2), and momentum choices are research baselines, not validated recommendations.
 
-After a backtest the page shows four tabs:
+After a backtest the page shows three tabs:
 
 1. **Backtest Overview:** invested and cash shares, a table with one row for every selected ticker, rebased strategy equity curves, and strategy vs buy & hold bars.
 2. **Paper tracking:** your logged signals compared with equal-weight buy & hold.
-3. **Monitoring:** risk alerts and persistent paper accounts.
-4. **Scorecard:** grade strategies on a stock list with six checks and see past runs.
+3. **Scorecard:** grade strategies on the fixed nine-ETF basket plus any sidebar Extra tickers, and see past runs.
 
-Open **Advanced Dashboard** below the tabs for everything else: Today's signals (which writes the log that Paper tracking reads), Portfolio research, Predictive & risk, Market data, Validation & reports, All metrics, Ticker detail, Trades & export, Parameter sweep, Strategy research & optimisation, Market intelligence, Forecasting lab, Portfolio intelligence and Research reports. Portfolio research defaults to strict benchmark date coverage; intersection is an explicit opt-in with matched-period coverage diagnostics.
+Open **Advanced Dashboard** below the tabs for Monitoring (dated metric history and alert events across the scored period), Today's signals (which writes the log that Paper tracking reads), Portfolio research, Predictive & risk, Market data, Validation & reports, All metrics, Ticker detail, Trades & export, Parameter sweep, Strategy research & optimisation, Market intelligence, Forecasting lab, Portfolio intelligence and Research reports. Portfolio research defaults to strict benchmark date coverage; intersection is an explicit opt-in with matched-period coverage diagnostics.
 
 Invested and cash on the overview are equal-weight averages of separate per-ticker backtests, not the allocation of one portfolio.
 
@@ -210,7 +210,7 @@ StockForge/
 │
 ├── data/fetch.py                # yfinance download (adjusted OHLCV)
 ├── data/validate.py             # drops invalid price rows and flags suspicious moves
-├── data/universe.py             # stock lists and the ETF basket for the scorecard (us_small, us_large, etf_assets)
+├── data/universe.py             # diversified ETF basket for the scorecard
 ├── database/db.py               # SQLite cache: create_tables, save_prices, load_prices
 │
 ├── strategies/
@@ -365,7 +365,7 @@ What this says:
 2. **Trend filtering on a diversified basket holds up** as a *drawdown-control* tool: depending on the variant it earns roughly 30–85% of buy & hold's return (the plain 200-day filter is at the top of that range, the vol-targeted version at the bottom) with far shallower drawdowns, and a similar or slightly lower Sharpe. It does **not** beat buy & hold on return.
 3. **It does not work on single stocks.** Trend variants beat buy & hold on Sharpe for 0 of 14 single tickers since 2015. The benefit comes from diversification across assets.
 4. 2006–14 contains 2008, which flatters trend following; 2015–now is mostly a bull market, which hurts it.
-5. **With cash earning a flat 5.88%** (Sharpe measured in excess of cash), the trend filters' Sharpe on the ETF basket is statistically indistinguishable from buy & hold's (every paired-bootstrap interval includes 0). Since 2015 they trail it on return and Sharpe while roughly halving drawdowns. The original strategy is significantly *worse* than buy & hold. The drawdown reduction, however, beats random timing on 8–10 of 14 tickers (median worst drawdown about −34% vs −52% for random timing with the same exposure), though the tickers share the same crashes, so that is not 14 independent tests. Think of trend filtering as insurance with a premium, not as alpha.
+5. **With cash earning a flat 5.88%** (Sharpe measured in excess of cash), the trend filters' Sharpe on the ETF basket is statistically indistinguishable from buy & hold's (every paired-bootstrap interval includes 0). Since 2015 they trail it on return and Sharpe while roughly halving drawdowns. The retired regime-gated strategy was significantly *worse* than buy & hold. The drawdown reduction, however, beats random timing on 8–10 of 14 tickers (median worst drawdown about −34% vs −52% for random timing with the same exposure), though the tickers share the same crashes, so that is not 14 independent tests. Think of trend filtering as insurance with a premium, not as alpha.
 6. **On the Nifty alone** (`^NSEI`, 2007–now, 5.88% cash) the pattern repeats: Sharpe indistinguishable from buy & hold, and the worst drawdown beats random timing (p ≤ 0.016). In 2007–14, which includes 2008, buy & hold fell about −60% against roughly −15% for the 200-day and 50/100/200 filters. It is one series dominated by one crash, so treat it as supporting evidence, not proof.
 7. **200 days is not a lucky window.** Across windows from 100 to 250 days the diversified portfolio's Sharpe stays between 0.49 and 0.74 and its worst drawdown between −8% and −13% (buy & hold: −42% and −21%). Short windows (50 days) do worse because of whipsaw and costs. Don't retune to the best-looking window of a sweep.
 8. **Walk-forward (out-of-sample) test:** re-choosing the window every year from past data only gave a Sharpe indistinguishable from both the fixed 200-day window and buy & hold (every paired interval includes 0), with about half of buy & hold's drawdown (about −10% vs −21%) and a lower return (8–10% vs 11.5% a year, 2013–2026). Tuning adds nothing provable; the benefit is the trend filter itself.

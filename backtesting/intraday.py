@@ -27,7 +27,7 @@ def backtest_candles(candles, timeframe, asset, capital=100000.0, fee_rate=0.001
         frame.index = frame.index.tz_convert("UTC").tz_localize(None)
     out = run_pipeline(
         frame, frame.index[WARMUP], capital, fee_rate, borrow_rate, allow_short=allow_short,
-        fill="next_open", strategies=[trend_breakout], gated=False, asset=asset,
+        fill="next_open", strategies=[trend_breakout], asset=asset,
         periods_per_year=PERIODS_PER_YEAR[timeframe])
     result = out["result"]
     exposure = result["position"].abs().mean()

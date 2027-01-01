@@ -27,11 +27,11 @@ results independently reproduced here. No profitability conclusion is warranted.
    normalizes the column names and calls `data.validate.validate_prices`. The validator
    removes duplicate dates and invalid OHLC rows, and reports suspicious price moves without
    rewriting history based on later observations. The resulting history can be cached in SQLite.
-2. `strategies.registry` is the authoritative registry. It exposes regime-gated long and
-   long/short strategies, the 50/100/200-day trend vote (including volatility-targeted and
-   live-rule variants), raw and filtered SMA crossovers, a 200-day SMA rule, buy-and-hold,
-   Donchian breakout, RSI(2) mean reversion and 12-1 momentum. The original regime-gated
-   strategy combines trend breakout and mean reversion.
+2. `strategies.registry` is the authoritative registry. It exposes the 50/100/200-day
+   trend vote (including volatility-targeted and live-rule variants), raw and filtered
+   SMA crossovers, a 200-day SMA rule, buy-and-hold, Donchian breakout, RSI(2) mean
+   reversion and 12-1 momentum. Regime-based trading and regime gating have been retired;
+   regime labels remain descriptive analytics.
 3. Strategy indicators and primitives include rolling means/SMA, true range and ATR, ADX,
    RSI, rolling volatility rank, MACD, volume confirmation, regime labels and lagged
    momentum/returns. Signals flow through `strategies.selector` into
@@ -104,23 +104,11 @@ results independently reproduced here. No profitability conclusion is warranted.
 
 ### Remaining limitations and risks
 
-- **Regime-gated strategy behavior:** the default ensemble uses prior-bar Donchian
-  breakout levels in the `TREND` regime and RSI(2)/rolling-mean mean reversion in the
-  `RANGE` regime. Regime labels use ADX strength and a rolling volatility rank, not
-  trend direction; consequently, a breakout short can occur during a broader rising
-  market. The CLI currently enables shorting (historically `ALLOW_SHORT=True`; now `False`, see [UPGRADE_REPORT.md](reports/UPGRADE_REPORT.md)) and configures a 2%
-  annual borrow rate; the API pipeline defaults to long-only unless requested otherwise.
-  An opposing entry condition can reverse a position directly, which correctly creates
-  two units of turnover and can incur both sides' execution costs. Those are strategy
-  and configuration risks, not evidence of a sign or execution defect. RSI(2) entries
-  and close-based exits can also produce short holding periods and turnover. Strategy
-  state is generated from current-bar close data and the engine executes the resulting
-  target on the next eligible bar; no strategy parameters were changed in this audit.
-  One behavior to review with real histories is that regime gating masks a strategy's
-  already-computed state rather than resetting it. A still-open internal state can
-  therefore become active again when its regime returns, without a new entry event.
-  This may increase re-entry turnover; its impact and intended policy are unmeasured, so
-  it was not changed as part of this accounting fix.
+- **Historical regime-gated strategy behavior (retired):** the old ensemble used
+  prior-bar Donchian breakouts in `TREND` regimes and RSI(2) mean reversion in
+  `RANGE` regimes. Signals could reappear when a regime returned because gating
+  masked rather than reset the strategy state. This trading path and its gating
+  logic have since been removed; descriptive regime labels remain.
 - **Seven-asset empirical attribution not reproducible:** AAPL, GOOGL, JPM, XOM,
   RELIANCE.NS, INFY.NS and HDFCBANK.NS could not be evaluated in this environment.
   The local SQLite price cache had no history for these assets, and the Yahoo Finance
