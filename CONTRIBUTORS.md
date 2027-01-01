@@ -15,4 +15,5 @@ Thank you to everyone who has contributed to this project!
 - [@github-actions[bot]](https://github.com/apps/github-actions)
 - [@flaviomartil](https://github.com/flaviomartil)
 - [@iamgod0001](https://github.com/iamgod0001)
+- [@jsvzhsgsh](https://github.com/jsvzhsgsh)
 - [@publishgit](https://github.com/publishgit)
