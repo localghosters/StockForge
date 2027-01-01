@@ -60,7 +60,9 @@ def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=No
         nets.append(base["strategy_return"].fillna(0))
         stressed.append(double["strategy_return"].fillna(0))
         bench.append(asset_return.fillna(0))
-        parts.append((base["position"], asset_return))
+        # Pass the prices so the random-timing baseline uses the same next-open timing
+        # and costs as the real backtest.
+        parts.append((base["position"], sig[["open", "close"]].reindex(base.index)))
         entries += count_entries(base["position"])
 
     if not nets:

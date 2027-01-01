@@ -20,6 +20,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Added
 
+- Scorecard luck test overhaul (issue #142): the random-timing baseline now scores the real and shifted position paths with the same next-open timing, fees and cash yield as the actual backtest (new `portfolio/scorecard.py::next_open_returns`), runs 2,000 vectorised circular shifts with an add-one corrected p-value, and separates the development pass bar (`LUCK_P_DEVELOPMENT = 0.15`) from the final goal (`LUCK_P = 0.05`). The scorecard table and values also report whether the goal was met.
 - Added the Sortino and Calmar ratios to the Backtest Overview table, and Omega Ratio, Probabilistic Sharpe Ratio (PSR), Deflated Sharpe Ratio (DSR), Probability of Backtest Overfitting (PBO) and Sharpe/alpha t-statistics to the Advanced Dashboard's All metrics tab and ticker detail cards (`portfolio/ratios.py`, `backtesting/pipeline.py`, `dashboard.py`).
 - Added cash and development-period exposure-matched baselines to trend diagnostics, with exposure, cash balance, turnover, transaction-cost and return-contribution metrics.
 - Added provider-neutral point-in-time universe records with inclusive membership intervals, explicit lifecycle statuses, sourced coverage, verification metadata, asset diagnostics, date-specific snapshots and deterministic fingerprints.

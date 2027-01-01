@@ -94,7 +94,8 @@ def test_scorecard_runs_end_to_end_on_the_etf_universe_with_a_cash_rate():
             assert r is not None and r["total"] == 6 and r["stocks"] == 9 and r["cash_rate"] == 0.03, name
             assert any(m == "Cash yield" and v.startswith("3.00%") for m, v in r["info"])
         random_row = [c for c in res["buy_and_hold"]["checks"] if c[0] == "Random timing p"][0]
-        assert random_row[3] is False                                  # buy and hold has no timing skill
+        assert "goal" in random_row[2]                                 # the pass bar and the goal are both shown
+        assert res["buy_and_hold"]["values"]["random_p_goal"] is False  # buy and hold meets no timing goal
         zero = mod.run_scorecard("live_rule", "etf_assets", "2024-01-01", cash_rate=0.0)
         assert res["live_rule"]["values"]["strategy_annual"] > zero["values"]["strategy_annual"]
     finally:
