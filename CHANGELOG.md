@@ -20,6 +20,7 @@ All notable changes to StockForge are documented here, newest first. The format 
 
 ### Added
 
+- Added the Sortino and Calmar ratios to the Backtest Overview table, and Omega Ratio, Probabilistic Sharpe Ratio (PSR), Deflated Sharpe Ratio (DSR), Probability of Backtest Overfitting (PBO) and Sharpe/alpha t-statistics to the Advanced Dashboard's All metrics tab and ticker detail cards (`portfolio/ratios.py`, `backtesting/pipeline.py`, `dashboard.py`).
 - Added cash and development-period exposure-matched baselines to trend diagnostics, with exposure, cash balance, turnover, transaction-cost and return-contribution metrics.
 - Added provider-neutral point-in-time universe records with inclusive membership intervals, explicit lifecycle statuses, sourced coverage, verification metadata, asset diagnostics, date-specific snapshots and deterministic fingerprints.
 - Added benchmark datasets and registry with price/total-return distinctions, manifest round-trips, provenance and compatibility checks, plus strict and explicit intersection date alignment with coverage diagnostics.

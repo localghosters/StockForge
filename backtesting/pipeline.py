@@ -6,6 +6,7 @@ can both call this so the numbers always agree.
 
 import secretshield
 
+import numpy as np
 import pandas as pd
 
 import config
@@ -13,6 +14,12 @@ from portfolio.annualization import annualization, periods_per_year as bars_per_
 from data.evaluation import evaluation_profile
 from data.markets import infer_market
 from portfolio.metrics import max_drawdown, sharpe_ratio, summary, total_return
+from portfolio.ratios import (
+    alpha_t_statistic, deflated_sharpe_ratio, omega_ratio,
+    probabilistic_sharpe_ratio, probability_of_backtest_overfitting,
+    sharpe_t_statistic,
+)
+from strategies.registry import STRATEGIES
 from portfolio.diagnostics import (
     trade_log, action_log, trade_stats, regime_table,
     strategy_contribution, yearly_table,
@@ -25,6 +32,74 @@ def run_pipeline(*args, periods_per_year=252, **kwargs):
     """Run the pipeline; `periods_per_year` is the number of bars in a year."""
     with annualization(periods_per_year):
         return _run_pipeline(*args, **kwargs)
+
+
+def _strategy_family_returns(prices, index):
+    """Daily returns of every built-in strategy on the same prices.
+
+    This is the family of trials used by the Probability of Backtest Overfitting and
+    the Deflated Sharpe Ratio. Each signal is applied one bar later (next-bar
+    execution) and costs are ignored; only the relative ranking of the candidates
+    matters for these two ratios. Returns None when there are fewer than two candidates.
+    """
+    if not isinstance(prices, pd.DataFrame) or "close" not in prices or not len(prices):
+        return None
+    asset_returns = prices["close"].astype(float).pct_change(fill_method=None)
+    columns = {}
+    for name, make_signal in STRATEGIES.items():
+        try:
+            frame = make_signal(prices)
+        except Exception:
+            continue
+        if not isinstance(frame, pd.DataFrame) or "signal" not in frame:
+            continue
+        signal = pd.to_numeric(frame["signal"], errors="coerce")
+        signal = signal.reindex(prices.index).fillna(0.0)
+        candidate = (signal.shift(1) * asset_returns).reindex(index).fillna(0.0)
+        if np.isfinite(candidate.to_numpy()).all():
+            columns[name] = candidate
+    if len(columns) < 2:
+        return None
+    return pd.DataFrame(columns, index=index)
+
+
+def _advanced_ratios(prices, result, cash_rate):
+    """Omega, PSR, DSR, PBO and t-statistics for one backtest result."""
+    annual = bars_per_year()
+    returns = result["strategy_return"].iloc[1:].fillna(0.0)
+    benchmark_returns = None
+    if "buy_hold" in result:
+        benchmark_returns = result["buy_hold"].pct_change(fill_method=None).reindex(
+            returns.index
+        )
+    family = _strategy_family_returns(prices, result.index)
+    trial_sharpes = []
+    if family is not None:
+        trial_sharpes = [
+            sharpe_ratio(family[name], cash_rate) for name in family
+        ]
+    return {
+        "omega_ratio": omega_ratio(
+            returns, threshold=cash_rate, periods_per_year=annual
+        ),
+        "probabilistic_sharpe_ratio": probabilistic_sharpe_ratio(
+            returns, benchmark_sharpe=0.0, rf=cash_rate, periods_per_year=annual
+        ),
+        "deflated_sharpe_ratio": deflated_sharpe_ratio(
+            returns, trial_sharpes, rf=cash_rate, periods_per_year=annual
+        ),
+        "probability_of_backtest_overfitting": (
+            probability_of_backtest_overfitting(family) if family is not None else None
+        ),
+        "sharpe_t_statistic": sharpe_t_statistic(
+            returns, rf=cash_rate, periods_per_year=annual
+        ),
+        "alpha_t_statistic": (
+            alpha_t_statistic(
+                returns, benchmark_returns, rf=cash_rate, periods_per_year=annual
+            ) if benchmark_returns is not None else None
+        ),
+    }
 
 
 def _run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
@@ -68,6 +143,7 @@ def _run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
     trades = trade_log(result)
     stats = trade_stats(trades, result, fee)
     summary_metrics = summary(result, rf=cash_rate)
+    ratios = _advanced_ratios(prices, result, cash_rate)
     summary_metrics.update({
         "sharpe": canonical["report"]["metrics"]["sharpe_ratio"],
         "cagr": canonical["report"]["metrics"]["cagr"],
@@ -90,6 +166,14 @@ def _run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
         "benchmark_relative_performance": canonical["report"]["metrics"][
             "benchmark_relative_performance"
         ],
+        "omega_ratio": ratios["omega_ratio"],
+        "probabilistic_sharpe_ratio": ratios["probabilistic_sharpe_ratio"],
+        "deflated_sharpe_ratio": ratios["deflated_sharpe_ratio"],
+        "probability_of_backtest_overfitting": ratios[
+            "probability_of_backtest_overfitting"
+        ],
+        "sharpe_t_statistic": ratios["sharpe_t_statistic"],
+        "alpha_t_statistic": ratios["alpha_t_statistic"],
         "canonical_report": canonical["report"],
     })
     return {

@@ -28,6 +28,9 @@ _PERCENT_METRICS = {
     "max_drawdown",
     "maximum_drawdown",
     "net_total_return",
+    "probability_of_backtest_overfitting",
+    "probabilistic_sharpe_ratio",
+    "deflated_sharpe_ratio",
     "total_return",
     "time_in_market",
     "win_rate",
@@ -38,12 +41,18 @@ _RATIO_METRICS = {
     "calmar",
     "calmar_ratio",
     "correlation",
+    "omega",
+    "omega_ratio",
     "profit_factor",
     "roc_auc",
     "sharpe",
     "sharpe_ratio",
     "sortino",
     "sortino_ratio",
+}
+_T_STATISTIC_METRICS = {
+    "alpha_t_statistic",
+    "sharpe_t_statistic",
 }
 _CURRENCY_METRICS = {
     "borrow_costs",
@@ -102,6 +111,8 @@ def format_metric(name, value, currency=None, percentage=False) -> str:
         return f"{number:.2%}"
     if key in _RATIO_METRICS:
         return f"{number:.2f}x" if key == "profit_factor" else f"{number:.2f}"
+    if key in _T_STATISTIC_METRICS:
+        return f"{number:.2f}"
     if key == "turnover":
         return f"{number:,.2f}x"
     if key == "turnover_per_year":

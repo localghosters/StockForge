@@ -210,7 +210,7 @@ After a backtest the page shows four tabs: **Backtest Overview**, **Paper tracki
 
 The sidebar controls drive the backtest views. Today's signals and Paper tracking use `config.py` and their own controls.
 
-**Backtest Overview:** invested and cash shares (equal-weight averages of the separate per-ticker backtests), a table with every selected ticker (N/A where a value is undefined or the ticker had no data), rebased strategy equity curves and strategy vs buy & hold bars.
+**Backtest Overview:** invested and cash shares (equal-weight averages of the separate per-ticker backtests), a table with every selected ticker including the Sharpe, Sortino and Calmar ratios (N/A where a value is undefined or the ticker had no data), rebased strategy equity curves and strategy vs buy & hold bars.
 
 **Monitoring:** descriptive risk alerts for the last backtest and any persistent paper accounts.
 
@@ -226,7 +226,7 @@ The views below are in the Advanced Dashboard, except Paper tracking.
 
 **Strategy research & optimisation:** create and run parameter experiments on the existing strategies. Choose a strategy, assets, search-space JSON, objectives JSON, algorithm (grid, random, bayesian or walk_forward), budget, seed and chronological split. The tab shows progress, selected parameters, separate validation and final-test metrics, all trials, a Pareto-front chart for two objectives, parameter/cost/slippage sensitivity, market-period and degradation tables, nested walk-forward folds and recent experiments. A JSON download exports the result. It creates research records only and places no orders.
 
-**All metrics:** every summary metric for every backtested ticker.
+**All metrics:** every summary metric for every backtested ticker, plus an overfitting and significance table with the Omega Ratio, Probabilistic Sharpe Ratio (PSR), Deflated Sharpe Ratio (DSR), Probability of Backtest Overfitting (PBO) and the Sharpe and alpha t-statistics.
 
 **Ticker detail:** pick one ticker.
 - Metric cards for the summary stats.

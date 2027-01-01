@@ -14,6 +14,31 @@ equity/risk summaries and per-asset diagnostics. Basic tabs include Backtest
 Overview, Paper tracking, Monitoring and Scorecard. Existing strategy selection
 and paper tracker behavior are unchanged by the research-infrastructure update.
 
+## Performance and overfitting ratios
+
+The Backtest Overview table includes the Sortino and Calmar ratios next to the
+Sharpe ratio. The Advanced Dashboard's **All metrics** tab adds a table of
+overfitting and significance ratios for each backtested ticker:
+
+- **Omega Ratio:** daily gains above the cash rate divided by daily losses below
+  it. N/A when no day fell below the threshold.
+- **Probabilistic Sharpe Ratio (PSR):** chance that the true Sharpe ratio is
+  above zero, using the skewness and kurtosis of daily returns.
+- **Deflated Sharpe Ratio (DSR):** PSR after allowing for the number of trials,
+  using the built-in strategy registry as the family of trials.
+- **Probability of Backtest Overfitting (PBO):** share of combinatorial splits of
+  the scored period where the in-sample best candidate ranked below the
+  out-of-sample median.
+- **Sharpe t-statistic:** per-day Sharpe times the square root of the number of
+  scored days.
+- **Alpha t-statistic:** t-statistic of the alpha from a one-factor regression on
+  buy & hold returns of the same ticker.
+
+The formulas live in `portfolio/ratios.py`. They use daily strategy returns over
+the scored period; PBO and the DSR trial family apply each built-in strategy
+signal one bar late and ignore costs, because only the ranking of candidates
+matters for those two ratios. Undefined values show as N/A.
+
 ## Advanced portfolio research
 
 The Portfolio research view includes asset selection, allocator, lookback,

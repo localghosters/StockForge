@@ -17,6 +17,8 @@ COLUMNS = {
     "Total Return": "total_return",
     "Buy & Hold Return": "buy_hold_return",
     "Sharpe Ratio": "sharpe",
+    "Sortino Ratio": "sortino_ratio",
+    "Calmar Ratio": "calmar_ratio",
     "Maximum Drawdown": "max_drawdown",
     "Buy & Hold Maximum Drawdown": "buy_hold_drawdown",
     "Annualized Volatility": "annualized_volatility",
