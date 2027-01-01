@@ -53,6 +53,7 @@ def test_a_pure_cash_yield_does_not_create_a_sharpe_edge():
 
 def test_registry_has_the_live_rule_and_it_matches_the_config():
     assert "live_rule" in STRATEGIES and "live_rule" in DESCRIPTIONS
+    assert "regime_long" not in STRATEGIES and "regime_long_short" not in STRATEGIES
     prices = _prices(3)
     expected = trend_filter.signal(prices, lookbacks=tuple(config.LIVE_LOOKBACKS),
                                    target_vol=config.LIVE_VOL_TARGET or None, band=config.LIVE_BAND)
@@ -64,6 +65,7 @@ def test_etf_assets_universe_exists_and_matches_the_live_basket_default():
     assert UNIVERSES["etf_assets"] == ETF_ASSETS == [
         "SPY", "QQQ", "EFA", "TLT", "GLD", "IEF", "EEM", "VNQ", "DBC"
     ]
+    assert set(UNIVERSES) == {"etf_assets"}
 
 
 def _import_runner():
@@ -89,15 +91,31 @@ def test_scorecard_runs_end_to_end_on_the_etf_universe_with_a_cash_rate():
     try:
         mod.get_prices = lambda t: _prices(sum(map(ord, t)))
         mod.create_tables = lambda: None
-        res = {s: mod.run_scorecard(s, "etf_assets", "2024-01-01", cash_rate=0.03) for s in ("buy_and_hold", "live_rule", "regime_long")}
+        res = {s: mod.run_scorecard(s, "etf_assets", "2024-01-01", cash_rate=0.03)
+               for s in ("buy_and_hold", "live_rule", "rsi2_mean_reversion", "donchian_breakout")}
         for name, r in res.items():
             assert r is not None and r["total"] == 6 and r["stocks"] == 9 and r["cash_rate"] == 0.03, name
+            assert r["tickers"] == ETF_ASSETS
             assert any(m == "Cash yield" and v.startswith("3.00%") for m, v in r["info"])
         random_row = [c for c in res["buy_and_hold"]["checks"] if c[0] == "Random timing p"][0]
         assert "goal" in random_row[2]                                 # the pass bar and the goal are both shown
         assert res["buy_and_hold"]["values"]["random_p_goal"] is False  # buy and hold meets no timing goal
         zero = mod.run_scorecard("live_rule", "etf_assets", "2024-01-01", cash_rate=0.0)
         assert res["live_rule"]["values"]["strategy_annual"] > zero["values"]["strategy_annual"]
+        added = mod.run_scorecard(
+            "live_rule", "etf_assets", "2024-01-01",
+            extra_tickers=[" tlt ", "extra"],
+        )
+        assert added["tickers"] == ETF_ASSETS + ["EXTRA"]
+        assert added["universe"] == "etf_assets + EXTRA"
+        assert added["stocks"] == 10
+        tuned = mod.run_scorecard(
+            "donchian_breakout", "etf_assets", "2024-01-01",
+            strategy_params={"entry_window": 30, "exit_window": 10},
+            end="2025-12-31",
+        )
+        assert tuned["stocks"] == 9
+        assert tuned["tickers"] == ETF_ASSETS
     finally:
         _restore(saved)
 
@@ -111,7 +129,7 @@ def test_scorecard_cli_prints_the_honesty_caveats_and_returns_zero():
         with contextlib.redirect_stdout(buf):
             code = mod.main(["--strategy", "live_rule", "--universe", "etf_assets", "--start", "2024-01-01", "--cash-rate", "0.03"])
         out = buf.getvalue()
-        assert code == 0 and "picked with hindsight" in out and "worth paper trading" in out and "Cash yield" in out
+        assert code == 0 and "default nine-ETF basket" in out and "worth paper trading" in out and "Cash yield" in out
     finally:
         _restore(saved)
 

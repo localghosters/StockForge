@@ -288,7 +288,6 @@ def evaluate_strategy(
     strategy: str | None = None,
     strategy_params: Mapping | None = None,
     strategies=None,
-    gated: bool = True,
     asset: str = "asset",
     start=None,
     end=None,
@@ -348,7 +347,6 @@ def evaluate_strategy(
             strategies=strategies,
             allow_short=config.allow_short,
             params=strategy_params,
-            gated=gated,
         )
         if isinstance(generated, pd.DataFrame):
             if "signal" not in generated:

@@ -70,7 +70,6 @@ def main(argv=None):
                 args.fee_rate,
                 allow_short=False,
                 strategy_params=params,
-                gated=False,
                 asset=ticker,
             )
             summary = out["summary"]
@@ -86,7 +85,6 @@ def main(argv=None):
                 args.fee_rate,
                 allow_short=False,
                 strategy_params={"trend_breakout": {"entry_window": 200, "exit_window": args.exit_window}},
-                gated=False,
                 asset=ticker,
             )
             return {"return": out["summary"]["total_return"], "sharpe": out["summary"]["sharpe"]}

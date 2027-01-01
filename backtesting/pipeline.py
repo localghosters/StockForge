@@ -104,11 +104,11 @@ def _advanced_ratios(prices, result, cash_rate):
 
 def _run_pipeline(prices, eval_start, capital, fee, borrow=0.0,
                  allow_short=False, strategy_params=None, fill="next_open",
-                 strategies=None, cash_rate=0.0, gated=True, profit_stop=None,
+                 strategies=None, cash_rate=0.0, profit_stop=None,
                  execution_cost=None, liquidity=None, market=None, asset="asset",
                  benchmark_prices=None, benchmark_name=None):
     signals = build_signal(prices, strategies=strategies, allow_short=allow_short,
-                           params=strategy_params, gated=gated)
+                           params=strategy_params)
     profile = evaluation_profile(
         market or infer_market(asset).market
     )
@@ -195,9 +195,6 @@ SWEEP_PARAMS = {
     "Breakout exit window": ("strategy", "trend_breakout", "exit_window"),
     "Mean-reversion RSI entry": ("strategy", "mean_reversion", "rsi_entry"),
     "Mean-reversion exit window": ("strategy", "mean_reversion", "exit_window"),
-    "ADX trend threshold": ("config", "ADX_TREND"),
-    "ADX range threshold": ("config", "ADX_RANGE"),
-    "Volatility cap": ("config", "VOL_CAP"),
 }
 
 SWEEP_METRICS = {  # each takes (result, rf); only Sharpe uses the risk-free rate

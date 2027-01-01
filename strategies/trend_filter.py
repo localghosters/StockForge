@@ -16,7 +16,6 @@ import numpy as np
 import pandas as pd
 
 NAME = "trend_filter"
-REGIMES = ["TREND", "RANGE", "NEUTRAL", "CRISIS", "WARMUP"]  # always on
 
 
 def apply_band(signal, band):

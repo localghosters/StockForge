@@ -26,7 +26,7 @@ for t in TICKERS:
             params={'trend_breakout':{'entry_window':20,'exit_window':10},'trend_filter':{'lookbacks':(50,100,200)}}
             def run(fee,borrow):
                 return run_pipeline(px.loc[:b] if b else px,a,100000,fee,borrow,allow_short=short,strategy_params=params,
-                    fill='next_open',strategies=[s],gated=False,asset=t)
+                    fill='next_open',strategies=[s],asset=t)
             o=run(.001,.02); res=o['result']; m=o['summary']
             x=stats(res['equity']); e=float(m['average_exposure'])
             bh=res['buy_hold']; br=bh.pct_change().fillna(0)

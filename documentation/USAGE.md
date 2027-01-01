@@ -126,7 +126,7 @@ Everything lives in `config.py`. These are the settings you're most likely to ch
 | `LIVE_BAND` | `0.05` | Rebalance band for the live signals (0 = off). With unscaled one-third vote steps, this default does not alter a signal; it remains available when scaling is enabled. |
 | `LIVE_LOOKBACKS` | `(50, 100, 200)` | Restored fixed baseline; it has appeared in prior studies on the same dates and is not an untouched holdout. |
 | `LIVE_DRAWDOWN_REDUCTION`, `LIVE_DRAWDOWN_REACTIVATION`, `LIVE_DRAWDOWN_REDUCED_EXPOSURE` | `-0.075`, `-0.0375`, `0.5` | After 60 tracked days, halve paper-signal targets at a 7.5% drawdown until recovery above 3.75%. |
-| `ADX_TREND`, `ADX_RANGE`, `VOL_CAP` | `25`, `20`, `0.80` | Regime thresholds for the original strategy. |
+| `ADX_TREND`, `ADX_RANGE`, `VOL_CAP` | `25`, `20`, `0.80` | Thresholds for descriptive regime labels and chart/report context; they do not gate trades. |
 | `SAVE_FILES` | `False` | Write CSVs and the overview chart to `results/`. |
 | `SHOW_CHARTS` | `True` | Open matplotlib charts from `main.py`. |
 | `DETAIL_TICKERS` | `["SPY"]` | Which tickers get the detailed price-and-decisions chart. |
@@ -170,7 +170,7 @@ bought you in drawdown.
 
 - The first run downloads data for every ticker and takes a while. After that, the database caches it, but `main.py` always re-downloads and refreshes.
 - Chart windows block the program: it ends only after you close them. Set `SHOW_CHARTS = False` to skip them. On WSL, chart windows need WSLg or an X server; otherwise use the dashboard instead.
-- `main.py` uses `config.ALLOW_SHORT` and the **original regime-gated strategy**. To use the trend filter, use the [dashboard](#5-web-dashboard) or the [library](#8-using-stockforge-as-a-python-library).
+- `main.py` uses `config.ALLOW_SHORT` with the Donchian breakout. To use another strategy, use the [dashboard](#5-web-dashboard) or the [library](#8-using-stockforge-as-a-python-library).
 
 ---
 
@@ -194,27 +194,27 @@ A browser tab opens (normally http://localhost:8501). To use another port: `stre
 | **Scored from** | Start of the scored period (earlier data is warm-up). |
 | **Starting capital**, **Fee rate** | As in `config.py`. |
 | **Spread**, **slippage** | Optional simulated execution-price costs in basis points for strategy and portfolio research; zero by default. Reports identify them as assumptions, not realized broker costs. |
-| **Allow shorting**, **Short borrow rate** | Shorting applies to the original, Donchian, and RSI(2) strategies. Trend filters and momentum are long-only. |
+| **Allow shorting**, **Short borrow rate** | Shorting applies to Donchian and RSI(2) strategies. Trend filters and momentum are long-only. |
 | **Cash yield (annual)** | Yield on the part of the portfolio that isn't invested. Default from `config.CASH_RATE`. Affects the strategy only (buy & hold is fully invested) and the Sharpe shown is in excess of it. |
-| **Strategy** | *Regime-gated (original)*, either trend filter, *Donchian breakout (20/10)*, *RSI(2) mean reversion*, or *12-1 month momentum*. The last three are standalone experimental baselines; they are not robustness-validated recommendations. |
+| **Strategy** | Either trend filter, *Donchian breakout (20/10)*, *RSI(2) mean reversion*, or *12-1 month momentum*. Donchian, RSI(2), and momentum are experimental baselines, not robustness-validated recommendations. |
 | **Fill model** | *Next close* or *Next open*. Signals never execute on the close that produced them; next open also models the overnight gap separately from open-to-close movement. |
-| **Regime thresholds** | ADX trend/range and the volatility cap. They change the original strategy and the regime shading on the chart. |
-| **Strategy parameters** | Breakout windows and mean-reversion settings; these affect the original strategy and their respective standalone choices. |
+| **Regime thresholds** | ADX trend/range and the volatility cap used for descriptive chart and report labels; they do not gate strategy trades. |
+| **Strategy parameters** | Breakout windows and mean-reversion settings for their respective strategies. |
 | **Run backtest** | Runs everything with the current settings. |
 
 > **Changing a control does nothing until you press "Run backtest".**
 
 ### Tabs
 
-After a backtest the page shows four tabs: **Backtest Overview**, **Paper tracking**, **Monitoring** and **Scorecard**. All other views are in the **Advanced Dashboard** section below them. Closing that section keeps its settings and results.
+After a backtest the page shows three tabs: **Backtest Overview**, **Paper tracking** and **Scorecard**. Monitoring and all other research views are in the **Advanced Dashboard** section below them. Closing that section keeps its settings and results.
 
 The sidebar controls drive the backtest views. Today's signals and Paper tracking use `config.py` and their own controls.
 
 **Backtest Overview:** invested and cash shares (equal-weight averages of the separate per-ticker backtests), a table with every selected ticker including the Sharpe, Sortino and Calmar ratios (N/A where a value is undefined or the ticker had no data), rebased strategy equity curves and strategy vs buy & hold bars.
 
-**Monitoring:** descriptive risk alerts for the last backtest and any persistent paper accounts.
+**Monitoring (Advanced Dashboard):** dated metric snapshots and alert-start events for each ticker across the scored period, plus persistent paper accounts.
 
-The views below are in the Advanced Dashboard, except Paper tracking.
+The other views are in the Advanced Dashboard, except Paper tracking.
 
 **Today's signals:** pick the basket (default `LIVE_TICKERS`, plus any extra tickers) and a volatility target, then press **Compute today's signals**. You get each asset's trend score and target weight, the invested/cash split and a bar chart. Tick *Append to the signal log* to record the run (needed for the next tab). The *Rebalance band* box holds last time's logged signal unless the new one moved by more than the band. The *Position sizing* section at the bottom turns the weights into amounts and whole-share trades for a portfolio value and optional holdings (one `TICKER,shares` per line); no orders are placed. Run it after the market closes; the page warns if the latest price is more than four days old.
 
@@ -245,7 +245,7 @@ The views below are in the Advanced Dashboard, except Paper tracking.
 ### Things to know
 
 - **Caching:** price downloads are cached for an hour, and results are cached per set of settings, so repeating a run is instant. Within the hour, "Run backtest" will not re-download prices. To force a refresh, use Streamlit's menu (⋮, top right) → *Clear cache*, or restart the app.
-- **The sweep tab always sweeps the original regime-gated strategy** with the *current* sidebar values and a close-fill. It ignores the Strategy and Fill-model selectors.
+- **The sweep tab uses next-open fills** and varies Donchian/RSI parameters; it ignores the Strategy and Fill-model selectors.
 - **Sweeping on the period you score is overfitting.** Move "Scored from" back, find a stable region, then check it on later data.
 - A ticker that fails (typo, no data) shows an error or warning and is skipped; the others still run.
 
@@ -270,12 +270,13 @@ Run these from the repository root.
 |---|---|---|---|
 | **Robustness study** | `python -m research.robustness [TICKERS...]` | Internet | The main one. ~20 years across many assets with honest fills, cost stress and luck tests. |
 | **Band study** | `python stockforge.py bandstudy [TICKERS...] [--cash-rate R]` | Internet | Runs the live rule (50/100/200 vote, 10% vol target) with rebalance bands from 0 to 0.30 at 10 and 30 bps, to see how much trading a band removes and what it costs. |
-| **Strategy scorecard** | `python stockforge.py scorecard [--strategy NAME] [--universe U] [--cash-rate R]` | Internet (first run) | Grades a registered strategy on a stock list with six pass or fail checks. |
+| **Strategy scorecard** | `python stockforge.py scorecard [--strategy NAME] [--ticker TICKER] [--cash-rate R]` | Internet (first run) | Grades a strategy on the default nine ETFs plus optional additional tickers with six pass or fail checks. |
+| **RSI/Donchian tuning** | `python stockforge.py tune-strategies [--ticker TICKER]` | Internet (first run) | Selects parameters before the chronological test period and retains candidates only when scorecard Sharpe improves without worse luck or positive-year consistency. |
 | **Portfolio research** | `python stockforge.py portfolio [TICKERS...] [--method M] [--lookback N] [--rebalance F] [--start DATE]` | Internet (first run) | Rolling allocation backtest with costs, cash, historical risk metrics, equal-weight and buy-and-hold benchmarks. |
 | **Per-ticker strategy selection** | `python stockforge.py select [TICKERS...] [--train-years N] [--rolling]` | Internet | Selects independently for each ticker each year, ranking strategies by prior Sharpe only when prior max drawdown is no worse than buy-and-hold. Reports stitched out-of-sample results beside every fixed strategy and buy-and-hold. |
 | **Walk-forward test** | `python -m research.walk_forward [TICKERS...] [--cash-rate R] [--train-years N] [--rolling]` | Internet | Re-chooses the moving-average window every year using only earlier data, then scores it on the following year, next to fixed windows and buy & hold. |
 | **Lookback sensitivity** | `python -m research.lookback_sensitivity [TICKERS...] [--cash-rate R]` | Internet | Sweeps the moving-average window of the "close above the N-day average" filter (50 to 300 days) to see whether 200 is a lucky choice. |
-| Compare variants | `python -m research.compare_variants` | Database (run `main.py` first) | Original strategy variants (trend / reversion, with and without regime filter) against buy & hold. |
+| Compare variants | `python -m research.compare_variants` | Database (run `main.py` first) | Donchian, mean-reversion and combined signals against buy & hold; no regime gating. |
 | Tune/check sweep | `python -m research.frequency_sweep` | Database | Parameter variants scored on a tune period (2019-06 → 2022) and a check period (2023 →). |
 | Long vs short | `python -m research.long_vs_short` | Internet | The `main.py` flow, for comparing long-only against long+short by toggling `ALLOW_SHORT`. |
 
@@ -532,15 +533,15 @@ How to read it: pick the smallest band after which turnover and trade days stop 
 ### Strategy scorecard
 
 ```bash
-python stockforge.py scorecard                                           # regime_long on us_small
+python stockforge.py scorecard                                           # live_rule on the nine default ETFs
 python stockforge.py scorecard --strategy live_rule --universe etf_assets --cash-rate 0.03
-python stockforge.py scorecard --strategy buy_and_hold --universe etf_assets   # the control
+python stockforge.py scorecard --strategy buy_and_hold --ticker IWM       # append IWM to the ETF basket
 ```
 
-Grades one registered strategy (`strategies/registry.py`: `regime_long`, `regime_long_short`, `trend_filter`, `trend_filter_vol10`, `live_rule`, `sma_crossover`, `sma_crossover_filtered`, `sma200`, `buy_and_hold`) on a stock list: equal weight, next-open fills, the fee from `config.py`, from `--start` (default `EVAL_START`). Six checks: Sharpe at least 1.0; the low end of a 95% bootstrap range above 0; at least 100 trades; a random-timing p-value below 0.15 during development (0.05 is the final goal); at least two thirds of years positive; Sharpe still above 0 with costs doubled. Lists: `us_small` (25 large US companies), `us_large` (about 90) and `etf_assets` (SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC). `live_rule` is the rule `signals` uses, taken from `config.py`. With `--cash-rate`, every Sharpe is in excess of cash. The dashboard's *Scorecard* tab does the same and saves each run to a history table in the database.
+Grades one registered strategy (`strategies/registry.py`) on the fixed nine-ETF basket (SPY, QQQ, EFA, TLT, GLD, IEF, EEM, VNQ, DBC), optionally appending repeated `--ticker` symbols: equal weight, next-open fills, the fee from `config.py`, from `--start` (default `EVAL_START`). Six checks: Sharpe at least 1.0; the low end of a 95% bootstrap range above 0; at least 100 trades; a random-timing p-value below 0.15 during development (0.05 is the final goal); at least two thirds of years positive; Sharpe still above 0 with costs doubled. `live_rule` is the rule `signals` uses, taken from `config.py`. With `--cash-rate`, every Sharpe is in excess of cash. The dashboard's *Scorecard* tab always uses the nine ETFs and appends symbols from the sidebar's Extra tickers field.
 
 Read it with care:
-- **The two US stock lists are today's large companies, picked with hindsight**, so they flatter every strategy and buy & hold. `etf_assets` is the honest list.
+- The fixed nine-ETF basket covers diversified asset classes; optional extra tickers are appended without replacing that base.
 - It grades an **absolute edge**. A trend filter's value is mostly smaller drawdowns, which appear as "worst fall" in the information lines but are not graded, so a trend filter can fail checks and still do what it is for. Judge it with `research.robustness` and the walk-forward test.
 - The thresholds are heuristics, not statistics. **Passing means worth paper trading, not will make money.**
 
@@ -763,13 +764,13 @@ print(list(SWEEP_METRICS))   # Sharpe, Total return, Max drawdown
 grid = sweep_grid(
     prices, "2007-01-01", 100_000, 0.001, 0.0, False,
     "Breakout entry window", [10, 20, 40, 60],
-    "ADX trend threshold", [20, 25, 30],
+    "Mean-reversion RSI entry", [5, 10, 15],
     metric="Sharpe",
 )
 print(grid)    # rows = Y values, columns = X values
 ```
 
-`sweep_grid` always runs the original strategy and restores `config` afterwards.
+`sweep_grid` varies Donchian and mean-reversion parameters; it no longer sweeps regime-label thresholds.
 
 ### Luck tests
 
@@ -850,7 +851,7 @@ Interpretation: an interval containing 0 means "can't tell from nothing"; a `p_v
 
 **Does StockForge place trades?** No. It has no broker connection. `live.signals_today` only prints and logs target weights.
 
-**Which strategy should I use?** Based on the project's tests: not the original regime-gated one. The trend filter, held as a diversified basket, is the only variant that held up, and as drawdown control, not extra return. See [METHODOLOGY.md](METHODOLOGY.md) for the evidence and its limits.
+**Which strategy should I use?** The retired regime-gated strategy showed no edge in the historical tests. The trend filter, held as a diversified basket, is the only variant that held up, and as drawdown control, not extra return. See [METHODOLOGY.md](METHODOLOGY.md) for the evidence and its limits.
 
 **Why is my strategy's return so much lower than buy & hold?** Strategies that go to cash miss rallies, and by default the engine pays 0% on cash (set `CASH_RATE` to model a yield). Judge them on drawdown and Sharpe as well as return.
 

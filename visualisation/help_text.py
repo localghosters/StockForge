@@ -42,10 +42,10 @@ HELP = {
     "app_start": Help(
         "Where to start",
         "Press Run backtest in the sidebar, then read Backtest Overview. A backtest replays a rule on past "
-        "prices. Paper tracking, Monitoring and Scorecard sit beside it. The Advanced Dashboard section "
-        "below holds everything else, including Today's signals (which, like Paper tracking, uses the "
+        "prices. Paper tracking and Scorecard sit beside it. Monitoring and the other research views are in "
+        "the Advanced Dashboard section below, including Today's signals (which, like Paper tracking, uses the "
         "basket in config.py), Ticker detail, Trades & export and Parameter sweep. The Scorecard has its own "
-        "stock list and uses a few sidebar settings. Portfolio research is a separate multi-asset backtest "
+        "fixed nine-ETF basket plus any symbols in the sidebar's Extra tickers field. Portfolio research is a separate multi-asset backtest "
         "with its own basket and allocation controls.",
         "Click any ? icon for a short explanation of the control, number or table next to it.",
         "Nothing here places orders, and past results do not guarantee future results. This is not financial advice.",
@@ -290,10 +290,9 @@ HELP = {
     ),
     "shorting": Help(
         "Allow shorting",
-        "Lets the original regime-gated strategy bet on a price falling (a short position, shown as "
-        "-1) as well as rising.",
-        "Shows whether the original strategy does better or worse when it can profit from declines.",
-        "It only affects the original strategy. The trend filters are long-only and ignore it. A short can "
+        "Lets short-capable strategies bet on a price falling (a short position, shown as -1) as well as rising.",
+        "Shows whether Donchian or RSI strategies can profit from declines.",
+        "Trend filters and momentum are long-only and ignore it. A short can "
         "lose more than the amount invested, and it pays the short borrow rate below.",
     ),
     "strategy": Help(
@@ -303,9 +302,6 @@ HELP = {
         "",
         "",
         terms=(
-            ("Regime-gated (original)",
-             "Detects the market regime from the stock's own prices. In a TREND regime it uses a breakout rule; "
-             "in a RANGE regime it uses a mean-reversion rule; in other regimes it stays out."),
             ("Trend filter 50/100/200",
              "Long-only. The position is the share of the 50, 100 and 200-day averages the price is above "
              "(0, one third, two thirds or fully invested)."),
@@ -347,59 +343,58 @@ HELP = {
         "The rules that label every day as a regime. TREND: ADX at or above the trend threshold. "
         "RANGE: ADX at or below the range threshold. CRISIS: volatility at or above the cap, which overrides "
         "the others. Days in between are NEUTRAL, and the first days are WARMUP.",
-        "Regimes switch strategies on and off in the original strategy and colour the price chart.",
-        "They also colour the chart and fill the regime table for the trend-filter strategies, which "
-        "do not use them to trade. Keep the range threshold below the trend threshold.",
+        "They label chart and report dates; they do not enable or disable trades.",
+        "Keep the range threshold below the trend threshold.",
     ),
     "adx_trend": Help(
         "ADX trend",
         "ADX (Average Directional Index, 14 days) is a 0 to 100 measure of how strong a trend is, whatever its "
         "direction. A day is labelled TREND when ADX is at or above this number.",
-        "Raise it to call fewer days a trend and be pickier; lower it to allow weaker trends.",
-        "The breakout strategy only trades in TREND regimes. ADX says nothing about whether the trend is up or down.",
+        "Raise it to label fewer days as TREND; lower it to include weaker trends.",
+        "This changes descriptive labels only. ADX says nothing about whether a trend is up or down.",
     ),
     "adx_range": Help(
         "ADX range",
         "A day is labelled RANGE (sideways market) when ADX is at or below this number.",
-        "The mean-reversion strategy only trades in RANGE regimes.",
-        "Days with ADX between the two thresholds are NEUTRAL and the original strategy holds nothing.",
+        "This changes descriptive labels only.",
+        "Days with ADX between the two thresholds are NEUTRAL; strategy signals are not gated by that label.",
     ),
     "vol_cap": Help(
         "Volatility cap (percentile)",
         "Volatility is the size of the stock's recent daily moves. Each day's 20-day volatility is ranked "
         "against the past year (252 trading days). If the rank is at or above this cap, the day is labelled "
         "CRISIS. At 0.80, the days when volatility is among the highest 20% of the past year are CRISIS.",
-        "Keeps the original strategy out when markets are unusually turbulent.",
+        "Labels unusually turbulent periods as CRISIS.",
         "It is a relative ranking against the stock's own recent history, not a fixed volatility level. "
         "CRISIS overrides TREND and RANGE.",
     ),
     "entry_window": Help(
         "Breakout entry window",
-        "In a TREND regime the rule buys when the close rises above the highest high of the previous N days "
-        "(and shorts below the lowest low when shorting is allowed). This sets N in trading days.",
+        "The rule buys when the close rises above the highest high of the previous N days (and shorts below "
+        "the lowest low when shorting is allowed). This sets N in trading days.",
         "A longer window waits for a bigger breakout, so it trades less and enters later.",
-        "Original strategy only.",
+        "Used by Donchian breakout.",
     ),
     "exit_window": Help(
         "Breakout exit window",
         "A breakout long position is closed when the close falls below the lowest low of the previous N days. "
         "This sets N in trading days.",
         "A shorter window exits faster and protects gains sooner, but is shaken out more easily.",
-        "Original strategy only. A change of regime can also close the position.",
+        "Used by Donchian breakout; market-regime labels do not change positions.",
     ),
     "rsi_entry": Help(
         "Mean-reversion RSI entry",
-        "In a RANGE regime the rule buys after a sharp dip: when the 2-day RSI (a 0 to 100 gauge of very "
+        "The rule buys after a sharp dip: when the 2-day RSI (a 0 to 100 gauge of very "
         "recent buying versus selling pressure) falls below this number. With shorting it sells when RSI "
         "is above 100 minus this number.",
         "Lower values wait for a deeper dip, so there are fewer but more extreme entries.",
-        "Original strategy only.",
+        "Used by RSI(2) mean reversion.",
     ),
     "mr_exit": Help(
         "Mean-reversion exit window",
         "A mean-reversion long position is closed when the close rises above its average of the last N days.",
         "A short window takes small bounces quickly; a longer one waits for a fuller recovery.",
-        "Original strategy only.",
+        "Used by RSI(2) mean reversion.",
     ),
     "run_backtest": Help(
         "Run backtest",
@@ -817,9 +812,9 @@ HELP = {
     # ---------------------------------------------------------------- Scorecard
     "card_tab": Help(
         "Scorecard",
-        "Grades a strategy with six pass or fail checks across a list of US stocks. Every stock gets an "
+        "Grades a strategy with six pass or fail checks across the default nine ETFs and optional sidebar extras. Every asset gets an "
         "equal share, trades happen at the next open, and results are measured from the Scored from date "
-        "in the sidebar. The sidebar fee, borrow rate, cash yield and regime thresholds apply.",
+        "in the sidebar. The sidebar fee, borrow rate and cash yield apply.",
         "A stricter test than one backtest, asking whether a result looks like skill or luck.",
         "Passing means a strategy is worth paper trading, not that it will make money.",
     ),
@@ -829,8 +824,6 @@ HELP = {
         "",
         "buy_and_hold and sma200 are controls: if a strategy cannot beat them it adds little.",
         terms=(
-            ("regime_long / regime_long_short",
-             "The original regime-gated strategy, without and with shorting."),
             ("trend_filter", "Long-only vote across the 50, 100 and 200-day averages."),
             ("trend_filter_vol10", "The same vote scaled down by a 10% volatility target."),
             ("live_rule", "The rule Today's signals uses, with the lookbacks, volatility target and "
@@ -842,30 +835,18 @@ HELP = {
             ("buy_and_hold", "Always fully invested."),
         ),
     ),
-    "card_universe": Help(
-        "Stock list",
-        "The group of instruments the strategy is graded on, all given equal weight.",
-        "",
-        "us_small and us_large are today's large companies, picked with hindsight, which flatters every "
-        "strategy and buy & hold. etf_assets is the more honest list.",
-        terms=(
-            ("us_small", f"{_UNI['us_small']} large US stocks (the first {_UNI['us_small']} of us_large)."),
-            ("us_large", f"{_UNI['us_large']} large US stocks."),
-            ("etf_assets", f"{_UNI['etf_assets']} funds covering different asset classes (the live basket)."),
-        ),
-    ),
     "card_save": Help(
         "Save these runs to the history table",
         "Stores each graded run in the local database.",
         "Lets you compare ideas over time in the Past scorecard runs table at the bottom.",
-        "Saved runs record the results, not the sidebar regime thresholds.",
+        "Saved runs record the results and the fixed ETF universe plus any extra tickers.",
     ),
     "run_scorecard": Help(
         "Run scorecard",
-        "Grades each selected strategy on every stock in the chosen list.",
+        "Grades each selected strategy on the default nine ETFs plus optional symbols from the sidebar's Extra tickers field.",
         "",
-        "The first run downloads prices for every stock, which can take a few minutes. Later runs are faster "
-        "because prices are stored locally. It does not use the sidebar tickers or the Run backtest button.",
+        "The first run downloads prices for every asset, which can take a few minutes. Later runs are faster "
+        "because prices are stored locally. It appends Extra tickers but does not use the selectable backtest ticker list.",
     ),
     "card_comparison": Help(
         "Comparison table",
@@ -873,7 +854,7 @@ HELP = {
         "",
         "Each result is explained under the checks below. The verdict is QUALIFIES only if all six pass.",
         terms=(
-            ("stocks", "How many stocks were tested."),
+            ("assets", "How many ETF assets and extra tickers were tested."),
             ("sharpe", "Return earned per unit of up-and-down risk, per year."),
             ("sharpe low", "Lower end of a 95% range for the Sharpe."),
             ("trades", "Total trades entered across all stocks."),
@@ -927,7 +908,7 @@ HELP = {
     "card_history": Help(
         "Past scorecard runs",
         "The latest 50 saved scorecard runs, newest first (times are UTC).",
-        "Compare how different strategies, stock lists or start dates scored.",
+        "Compare how different strategies, ticker additions or start dates scored.",
         "Only runs saved with Save these runs to the history table appear here. Each row shows the "
         "settings and the main results (stocks, sharpe, sharpe_low, trades, random_p, checks passed).",
     ),
@@ -1328,16 +1309,15 @@ HELP = {
         "Runs a backtest for every combination of two settings and shows the results as a heatmap.",
         "See how sensitive the result is to a setting. A result that holds across a neighbourhood of "
         "values is more believable than a single lucky cell.",
-        "Choosing the best-looking cell on the scored period is overfitting: tune on earlier data, then "
-        "check on later data. The sweep always tests the original regime-gated strategy with next-close fills, "
-        "whatever Strategy and Fill model are chosen in the sidebar.",
+        "choosing the best-looking cell on the scored period is overfitting: tune on earlier data, then "
+        "check on later data. The sweep varies Donchian and RSI parameters with next-open fills.",
     ),
     "sweep_ticker": Help(
         "Sweep ticker",
         "Which backtested ticker the sweep runs on.",
         "",
         "Other settings come from the sidebar (period, fee, shorting, borrow, cash yield and the "
-        "regime and strategy parameters).",
+        "strategy parameters).",
     ),
     "sweep_axes": Help(
         "X axis, Y axis",
@@ -1347,8 +1327,6 @@ HELP = {
         terms=(
             ("Breakout entry / exit window", "Days used by the breakout rule."),
             ("Mean-reversion RSI entry / exit window", "Settings of the mean-reversion rule."),
-            ("ADX trend / range threshold", "The regime thresholds."),
-            ("Volatility cap", "The CRISIS cutoff, as a percentile (0 to 1)."),
         ),
     ),
     "sweep_metric": Help(

@@ -3,8 +3,8 @@
     pip install -r requirements.txt
     python stockforge.py dashboard        # or: streamlit run dashboard.py
 
-After a backtest the page shows four tabs: Backtest Overview, Paper tracking, Monitoring and
-Scorecard. Everything else is in the Advanced Dashboard section below them.
+After a backtest the regular dashboard shows Backtest Overview, Paper tracking, and
+Scorecard. Monitoring and the other research views are in Advanced Dashboard.
 
 Live tabs (Today's signals, Paper tracking) use the basket in config.py; the research tabs
 use the sidebar settings and the same pipeline as main.py, so numbers match the CLI.
@@ -70,7 +70,8 @@ from visualisation.portfolio_intelligence_tab import render_portfolio_intelligen
 from visualisation.reports_tab import render_reports_tab
 from stockforge import __version__
 from data.validate import data_quality_report
-from portfolio.monitoring import RiskAlertThresholds, generate_risk_alerts, monitoring_metrics
+from data.universe import ETF_ASSETS
+from portfolio.monitoring import monitoring_history
 from papertrading.store import PaperTradingStore
 from research.validation import make_research_report, export_research_report, render_research_report_markdown
 
@@ -89,18 +90,17 @@ ADVANCED_RATIO_KEYS = [
     "sharpe_t_statistic",
     "alpha_t_statistic",
 ]
-STRATEGY_CHOICES = {  # label -> (strategy modules, parameter override, regime gating)
+STRATEGY_CHOICES = {  # label -> (strategy modules, parameter override)
     "Trend filter (50/100/200 baseline)": ([trend_filter], {"trend_filter": {
         "lookbacks": config.LIVE_LOOKBACKS,
         "target_vol": config.LIVE_VOL_TARGET,
         "band": config.LIVE_BAND,
-    }}, False),
-    "Regime-gated (original)": (None, None, True),
-    "Trend filter 50/100/200": ([trend_filter], {}, True),
-    "Trend filter + 10% vol target": ([trend_filter], {"trend_filter": {"target_vol": 0.10}}, True),
-    "Donchian breakout (20/10)": ([trend_breakout], None, False),
-    "RSI(2) mean reversion": ([mean_reversion], None, False),
-    "12-1 month momentum": ([momentum], {}, False),
+    }},),
+    "Trend filter 50/100/200": ([trend_filter], {}),
+    "Trend filter + 10% vol target": ([trend_filter], {"trend_filter": {"target_vol": 0.10}}),
+    "Donchian breakout (20/10)": ([trend_breakout], None),
+    "RSI(2) mean reversion": ([mean_reversion], None),
+    "12-1 month momentum": ([momentum], {}),
 }
 
 
@@ -165,15 +165,17 @@ def load_ticker(ticker, start, end):
 def run_one(ticker, eval_start, capital, fee, borrow, short,
             adx_trend, adx_range, vol_cap, strategy_params, fill="next_open",
             strategy_name=None, cash_rate=0.0, spread_bps=0.0, slippage_bps=0.0):
-    # regime.py reads config.X at call time, so these overrides take effect.
+    # regime.py reads config.X at call time, so these affect descriptive labels.
     config.ADX_TREND, config.ADX_RANGE, config.VOL_CAP = adx_trend, adx_range, vol_cap
     prices = load_ticker(ticker, config.START_DATE, config.END_DATE)
     if prices is None:
         return None
-    modules, override, gated = STRATEGY_CHOICES.get(strategy_name, (None, None, True))
+    modules, override = STRATEGY_CHOICES.get(
+        strategy_name, STRATEGY_CHOICES["Trend filter (50/100/200 baseline)"]
+    )
     params = strategy_params if override is None else override
     return run_pipeline(prices, eval_start, capital, fee, borrow, short, params, fill, modules,
-                        cash_rate=cash_rate, gated=gated, asset=ticker,
+                        cash_rate=cash_rate, asset=ticker,
                         execution_cost=ExecutionCostModel(
                             commission_percent=fee,
                             spread_bps=spread_bps,
@@ -328,18 +330,18 @@ if run:
 out = st.session_state.get("out", {})
 NEED_RUN = "Pick tickers in the sidebar and press **Run backtest** to fill this tab."
 
-tab_over, tab_paper, tab_monitoring, tab_card = st.tabs(
-    ["Backtest Overview", "Paper tracking", "Monitoring", "Scorecard"])
+tab_over, tab_paper, tab_card = st.tabs(
+    ["Backtest Overview", "Paper tracking", "Scorecard"])
 # An expander rather than a separate page: everything inside still runs, so widget values
 # and results survive when the section is closed.
 advanced = st.expander("Advanced Dashboard")
 (tab_today, tab_portfolio, tab_predict, tab_market, tab_validation, tab_metrics, tab_detail,
  tab_trades, tab_sweep, tab_optimise, tab_intel, tab_forecast, tab_pintel,
- tab_reports) = advanced.tabs(
+ tab_reports, tab_monitoring) = advanced.tabs(
     ["Today's signals", "Portfolio research", "Predictive & risk", "Market data",
      "Validation & reports", "All metrics", "Ticker detail", "Trades & export",
      "Parameter sweep", "Strategy research & optimisation", "Market intelligence",
-     "Forecasting lab", "Portfolio intelligence", "Research reports"])
+     "Forecasting lab", "Portfolio intelligence", "Research reports", "Monitoring"])
 
 with tab_today:
     heading("Today's target weights", "today_tab")
@@ -1034,23 +1036,30 @@ with tab_monitoring:
     if not out:
         st.info(NEED_RUN)
     else:
+        metric_history = []
         all_alerts = []
         for ticker, result in out.items():
             frame = result["result"]
-            metrics = monitoring_metrics(
+            history, alerts = monitoring_history(
                 frame["equity"],
                 frame["strategy_return"],
-                weights=pd.Series({"exposure": frame["position"].abs().iloc[-1]}),
-                cash_weight=max(0.0, 1.0 - abs(float(frame["position"].iloc[-1]))),
+                exposure=frame["position"],
+                asset=ticker,
             )
-            all_alerts.extend(generate_risk_alerts(
-                metrics,
-                timestamp=str(frame.index[-1]),
-            ))
+            metric_history.append(history.assign(asset=ticker))
+            all_alerts.extend(alerts)
+        st.caption("Historical metrics are calculated at each scored date. Alert rows mark when a threshold first became active.")
+        st.subheader("Historical metrics")
+        st.dataframe(
+            pd.concat(metric_history).reset_index(names="date").sort_values(["date", "asset"]),
+            width="stretch",
+            hide_index=True,
+        )
+        st.subheader("Historical alert events")
         if all_alerts:
-            st.dataframe(pd.DataFrame(all_alerts), width="stretch")
+            st.dataframe(pd.DataFrame(all_alerts), width="stretch", hide_index=True)
         else:
-            st.success("No configured risk alerts are active.")
+            st.success("No configured risk alerts were triggered during this period.")
 
     try:
         paper_store = PaperTradingStore()
@@ -1226,7 +1235,7 @@ with tab_sweep:
         names = list(SWEEP_PARAMS)
         c1, c2, c3 = st.columns(3)
         x_name = field("X axis", "sweep_axes", st.selectbox, names, index=0, container=c1, suffix="_x")
-        y_name = field("Y axis", "sweep_axes", st.selectbox, names, index=names.index("ADX trend threshold"),
+        y_name = field("Y axis", "sweep_axes", st.selectbox, names, index=1,
                        container=c2, suffix="_y")
         sweep_metric = field("Metric", "sweep_metric", st.selectbox, list(SWEEP_METRICS), container=c3)
 
@@ -1246,8 +1255,6 @@ with tab_sweep:
             while v <= hi + 1e-9:
                 vals.append(v)
                 v += step
-            if name == "Volatility cap":
-                return [round(v, 3) for v in vals]
             return [int(round(v)) for v in vals]
 
         xs, ys = values(*xa, x_name), values(*ya, y_name)
@@ -1276,7 +1283,11 @@ with tab_sweep:
             st.plotly_chart(fig, width="stretch")
 
 with tab_card:
-    render_scorecard_tab(eval_start, fee, borrow, adx_trend, adx_range, vol_cap, cash_rate)
+    scorecard_extra_tickers = list(dict.fromkeys(
+        ticker.strip().upper() for ticker in extra.split(",")
+        if ticker.strip() and ticker.strip().upper() not in ETF_ASSETS
+    ))
+    render_scorecard_tab(eval_start, fee, borrow, cash_rate, scorecard_extra_tickers)
 
 with tab_optimise:
     render_optimisation_tab(tickers, eval_start, capital, fee, borrow, short, cash_rate, fill, load_ticker)

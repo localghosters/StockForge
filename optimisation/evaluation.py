@@ -105,11 +105,16 @@ def backtest_settings_from_dict(data: Mapping[str, Any]) -> BacktestSettings:
 _PARAMETER_BUILDERS = {
     "sma_crossover": lambda prices, params: sma_crossover.signal(prices, **params),
     "trend_breakout": lambda prices, params: trend_breakout.signal(prices, **params),
+    "donchian_breakout": lambda prices, params: trend_breakout.signal(prices, **params),
     "mean_reversion": lambda prices, params: mean_reversion.signal(prices, **params),
+    "rsi2_mean_reversion": lambda prices, params: mean_reversion.signal(prices, **params),
     "momentum_12_1": lambda prices, params: momentum.signal(prices, **params),
     "trend_filter": lambda prices, params: trend_filter.signal(prices, **params),
 }
-_SHORT_PARAMETRISED = {"sma_crossover", "trend_breakout", "mean_reversion", "momentum_12_1"}
+_SHORT_PARAMETRISED = {
+    "sma_crossover", "trend_breakout", "donchian_breakout", "mean_reversion",
+    "rsi2_mean_reversion", "momentum_12_1",
+}
 
 
 def available_strategies() -> tuple[str, ...]:

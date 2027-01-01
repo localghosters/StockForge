@@ -38,7 +38,7 @@ def fetch_unvalidated(ticker):
 def measure(frame, ticker):
     out = run_pipeline(frame, config.EVAL_START, config.INITIAL_CAPITAL, config.FEE_RATE,
                        config.SHORT_BORROW_RATE, allow_short=config.ALLOW_SHORT,
-                       strategies=[trend_breakout], gated=False, asset=ticker)
+                       strategies=[trend_breakout], asset=ticker)
     result, summary = out["result"], out["summary"]
     equity, hold = result["equity"], result["buy_hold"]
     return {"total_return": equity.iloc[-1] / equity.iloc[0] - 1,

@@ -30,7 +30,7 @@ Follow this order before believing a result:
 1. **Decide the idea and its parameters before looking at results.** Prefer conventional, documented parameters over fitted ones. Every variant you try raises the chance of a lucky winner.
 2. **Test on a long history** (the robustness script uses ~20 years), not one stock over a few years.
 3. **Test across many assets,** ideally diversified asset classes rather than hand-picked winners. Single stocks chosen with hindsight are survivor-biased.
-4. **Split time into a tune period and a check period.** Choose settings on the first, report only the second. `research/frequency_sweep.py` does this for the original strategy; the dashboard's sweep tab warns about it.
+4. **Split time into a tune period and a check period.** Choose settings on the first, report only the second. `research/strategy_tuning.py` uses data through 2011 for parameter selection, then checks candidates on the later scorecard period.
 5. **Use realistic fills and costs.** Report `next_open`, and re-run at a higher fee.
 6. **Compare against baselines:** buy & hold, and a simple rule such as "close above the 200-day average". If a complicated strategy can't beat a one-line rule, use the one-line rule.
 7. **Run the luck tests** (below). A good-looking Sharpe whose confidence interval includes 0 is not evidence.
@@ -245,7 +245,7 @@ Multiple testing applies: with 14 tickers, one or two will look "significant" by
 How it relates to the protocol:
 - The thresholds are heuristics, not statistics. **QUALIFIES means worth paper trading, not will make money.**
 - It does not grade drawdown. A trend filter's value is smaller drawdowns, which show as "worst fall" in the information lines, so such a strategy can fail checks and still do its job. Use `research.robustness`, which tests the drawdown against random timing.
-- `us_small` and `us_large` are today's large companies chosen with hindsight; that survivorship bias flatters every strategy and buy & hold. `etf_assets` (diversified asset classes) is the honest list.
+- The scorecard now uses only the default nine diversified ETFs, with optional additional tickers; the former hindsight-picked US stock lists have been removed.
 - Out of sample only counts if the settings were chosen before looking at the period, and every strategy you grade adds to the multiple-testing problem.
 - With `--cash-rate`, every Sharpe is in excess of cash, as everywhere else.
 
@@ -272,11 +272,11 @@ Results are from the project's `research.robustness` runs (2006–now, next-open
 
 | Question | Finding |
 |---|---|
-| Does the original regime-gated strategy have an edge? | No. About 0% a year as a diversified portfolio. Negative after 30 bps. No single ticker beat random timing at p < 0.10. |
+| Did the retired original regime-gated strategy have an edge? | Historical tests found no edge: about 0% a year as a diversified portfolio, negative after 30 bps, and no single ticker beat random timing at p < 0.10. It is no longer available for trading or scorecard runs. |
 | Does shorting help? | No. Long+short lost money in every test, including on a stock that tripled (GOOGL, 2023→). |
-| Why is the original so weak? | It is invested only ~23% of the time. Each sub-strategy trades in one regime only, about 20% of days are blocked as CRISIS by construction (percentile rank), and its position turns over about 16 times a year, so costs bite. |
+| Why was the original so weak? | It was invested only ~23% of the time. Each sub-strategy traded in one regime only, about 20% of days were blocked as CRISIS by construction (percentile rank), and its position turned over about 16 times a year, so costs bite. |
 | Does a simple trend filter hold up? | As a **portfolio** of diversified assets, yes, as drawdown control (roughly 30–85% of buy & hold's return depending on variant, far shallower drawdowns, similar or slightly lower Sharpe). On single stocks it beat buy & hold on Sharpe 0 of 14 times since 2015. |
-| With cash earning a flat 5.88% (Sharpe in excess of it)? | The original strategy has a negative Sharpe everywhere and is significantly **worse** than buy & hold (ETF portfolio Sharpe difference −0.73, 95% interval [−1.17, −0.28]); its return is almost entirely the cash interest. For the trend filters (ETF portfolio, full history) the Sharpe difference versus buy & hold ranges from −0.02 (200-day) to −0.16 (vol-targeted) and every interval includes 0, so their risk-adjusted return is indistinguishable from buy & hold's. Since 2015 they trail on return (200-day: 8.0% vs 11.0% a year) and Sharpe (0.28 vs 0.47) while roughly halving the maximum drawdown. |
+| With cash earning a flat 5.88% (Sharpe in excess of it)? | The retired regime-gated strategy had a negative Sharpe everywhere and was significantly **worse** than buy & hold (ETF portfolio Sharpe difference −0.73, 95% interval [−1.17, −0.28]); its return was almost entirely the cash interest. For the trend filters (ETF portfolio, full history) the Sharpe difference versus buy & hold ranges from −0.02 (200-day) to −0.16 (vol-targeted) and every interval includes 0, so their risk-adjusted return is indistinguishable from buy & hold's. Since 2015 they trail on return (200-day: 8.0% vs 11.0% a year) and Sharpe (0.28 vs 0.47) while roughly halving the maximum drawdown. |
 | Do trend filters beat random timing on Sharpe? | No: 1–2 of 14 tickers at p < 0.10 (chance alone gives about 1–2), at both 3% and 5.88% cash. |
 | Does the drawdown reduction beat random timing? | Yes, clearly (3% cash run): 8–10 of 14 tickers at p < 0.10, where chance gives about 1–2. Median worst drawdown: 200-day filter −34% vs −52% for random timing with the same exposure; 50/100/200 −34% vs −49%; vol-targeted −15% vs −27%. The ETF portfolio still shows it since 2015 (200-day: −12.5% vs −21% for buy & hold), so it isn't only a 2008 effect. Caveats: the tickers share the same crashes, so 14 tickers are not 14 independent tests, and worst drawdown rests on a handful of episodes (2008, 2020, 2022). |
 | Bottom line so far | A long-only multi-asset trend filter gives roughly buy-and-hold-like risk-adjusted returns (paired Sharpe difference indistinguishable from 0 at 3% and 5.88% cash) with substantially smaller drawdowns that are not luck. It does **not** show excess return, and since 2015 it has trailed buy & hold on return (200-day filter on ETFs: 7.1% vs 11.0% a year at 3% cash). The original regime-gated strategy is significantly worse than buy & hold. |

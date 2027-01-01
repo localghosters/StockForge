@@ -4,7 +4,6 @@ import pandas as pd
 from strategies.indicators import hold_state
 
 NAME = "trend_breakout"
-REGIMES = ["TREND"]
 
 
 def signal(df, entry_window=20, exit_window=10, allow_short=False):

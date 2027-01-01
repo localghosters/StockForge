@@ -22,11 +22,17 @@ def get_prices(ticker):
     return df
 
 
-def tickers_for(universe):
-    return config.TICKERS if universe == "config" else UNIVERSES[universe]
+def tickers_for(universe="etf_assets", extra_tickers=None):
+    if universe not in UNIVERSES:
+        raise ValueError(f"unknown scorecard universe {universe!r}")
+    return list(dict.fromkeys(
+        [*UNIVERSES[universe], *(str(t).strip().upper() for t in (extra_tickers or ()) if str(t).strip())]
+    ))
 
 
-def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=None, progress=None, cash_rate=0.0):
+def run_scorecard(strategy, universe="etf_assets", start=None, fee=None, borrow=None,
+                  progress=None, cash_rate=0.0, extra_tickers=None, strategy_params=None,
+                  end=None):
     """Grade one strategy. Returns a dict, or None if no stock could be tested.
 
     progress is an optional function that receives short status messages. cash_rate is an annual yield on
@@ -36,18 +42,27 @@ def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=No
     fee = config.FEE_RATE if fee is None else fee
     borrow = config.SHORT_BORROW_RATE if borrow is None else borrow
     make_signal = STRATEGIES[strategy]
+    strategy_params = dict(strategy_params or {})
     create_tables()
 
     nets, stressed, bench, parts = [], [], [], []
     entries = 0
 
-    for ticker in tickers_for(universe):
+    tested_tickers = tickers_for(universe, extra_tickers)
+    for ticker in tested_tickers:
         prices = get_prices(ticker)
         if prices.empty:
             if progress:
                 progress(f"  {ticker}: no data, skipped")
             continue
-        sig = make_signal(prices).loc[start:]
+        if strategy_params:
+            from optimisation.evaluation import build_signal_series
+
+            signal = build_signal_series(strategy, prices, strategy_params)
+            sig = prices.assign(signal=signal)
+        else:
+            sig = make_signal(prices)
+        sig = sig.loc[start:end]
         if len(sig) < 120:
             if progress:
                 progress(f"  {ticker}: too little data in this period, skipped")
@@ -75,9 +90,12 @@ def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=No
     checks, info, passed, values = grade(net, buy_hold, entries, stress, parts, fee, cash_rate)
     if cash_rate:
         info.insert(0, ("Cash yield", f"{cash_rate:.2%} (Sharpe is in excess of it)"))
+    extras = [ticker for ticker in tested_tickers if ticker not in UNIVERSES[universe]]
+    universe_label = universe if not extras else f"{universe} + {', '.join(extras)}"
     return {
         "strategy": strategy,
-        "universe": universe,
+        "universe": universe_label,
+        "tickers": tested_tickers,
         "start": start,
         "fee": fee,
         "cash_rate": cash_rate,
@@ -92,30 +110,31 @@ def run_scorecard(strategy, universe="us_small", start=None, fee=None, borrow=No
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Grade a strategy with the scorecard")
-    parser.add_argument("--strategy", default="regime_long", choices=list(STRATEGIES))
-    parser.add_argument("--universe", default="us_small",
-                        choices=list(UNIVERSES) + ["config"])
+    parser.add_argument("--strategy", default="live_rule", choices=list(STRATEGIES))
+    parser.add_argument("--universe", default="etf_assets", choices=list(UNIVERSES))
+    parser.add_argument("--ticker", action="append", default=[],
+                        help="additional ticker to append to the default nine-ETF basket")
     parser.add_argument("--start", default=config.EVAL_START,
                         help="first day of the out of sample period")
     parser.add_argument("--cash-rate", type=float, default=config.CASH_RATE,
                         help="annual yield on uninvested cash; Sharpe is then in excess of it")
     args = parser.parse_args(argv)
 
-    result = run_scorecard(args.strategy, args.universe, args.start, cash_rate=args.cash_rate, progress=print)
+    result = run_scorecard(args.strategy, args.universe, args.start, cash_rate=args.cash_rate,
+                           progress=print, extra_tickers=args.ticker)
     if result is None:
         print("No stocks could be tested.")
         return 1
 
     print(f"\nScorecard: {result['strategy']}")
-    print(f"Stocks tested: {result['stocks']}, from {result['start']}, "
+    print(f"Assets tested: {result['stocks']}, from {result['start']}, "
           f"next open fills, fee {result['fee']}")
     print("Out of sample only counts if you chose the settings before looking at this period.")
     print_report(result["checks"], result["info"], result["passed"])
     print("\nHow to read this:")
     print("  - The scorecard asks whether a strategy has an absolute edge (Sharpe, luck, consistency). "
           "A trend filter's value is mostly smaller drawdowns; they show above as 'worst fall' but are not graded.")
-    print("  - The us_* stock lists are today's large companies, picked with hindsight, which flatters every "
-          "strategy and buy and hold. Use --universe etf_assets for diversified asset classes.")
+    print("  - The scorecard uses the default nine-ETF basket; repeat --ticker to add assets.")
     print("  - Passing means worth paper trading, not will make money. Not financial advice.")
     return 0
 

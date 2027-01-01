@@ -10,12 +10,12 @@ from backtesting.pipeline import run_pipeline
 from visualisation.overview import COLUMNS, capital_allocation, per_asset_table
 
 DASHBOARD = Path(__file__).parents[1] / "dashboard.py"
-DEFAULT_TABS = ["Backtest Overview", "Paper tracking", "Monitoring", "Scorecard"]
+DEFAULT_TABS = ["Backtest Overview", "Paper tracking", "Scorecard"]
 ADVANCED_TABS = [
     "Today's signals", "Portfolio research", "Predictive & risk", "Market data",
     "Validation & reports", "All metrics", "Ticker detail", "Trades & export",
     "Parameter sweep", "Strategy research & optimisation", "Market intelligence",
-    "Forecasting lab", "Portfolio intelligence", "Research reports",
+    "Forecasting lab", "Portfolio intelligence", "Research reports", "Monitoring",
 ]
 
 
@@ -115,6 +115,9 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setattr(database.db, "load_prices", prices)
     monkeypatch.setattr(research.scorecard, "create_tables", lambda: None)
     monkeypatch.setattr(research.scorecard, "get_prices", prices)
+    scorecard_globals = visualisation.scorecard_tab.run_scorecard.__globals__
+    monkeypatch.setitem(scorecard_globals, "create_tables", lambda: None)
+    monkeypatch.setitem(scorecard_globals, "get_prices", prices)
     monkeypatch.setattr(visualisation.scorecard_tab, "create_tables", lambda: None)
     monkeypatch.setattr(visualisation.scorecard_tab, "save_scorecard_run", lambda run: None)
     monkeypatch.setattr(visualisation.scorecard_tab, "load_scorecard_runs", pd.DataFrame)
@@ -135,7 +138,7 @@ def _table(app):
     return next(d.value for d in app.dataframe if "Buy & Hold Maximum Drawdown" in d.value)
 
 
-def test_default_tabs_are_four_and_the_rest_are_in_the_advanced_dashboard(app):
+def test_default_tabs_are_three_and_monitoring_is_in_the_advanced_dashboard(app):
     app.run()
     assert not app.exception
     advanced = next(e for e in app.expander if e.label == "Advanced Dashboard")

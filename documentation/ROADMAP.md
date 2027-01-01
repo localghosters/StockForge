@@ -7,7 +7,6 @@ Ideas, not promises. A star marks what would most increase trust in the results.
 - **Historical cross-asset slower-lookback check (completed, not an untouched holdout):** on IEF, EEM, VNQ and DBC (2012–2026, next-open, 10 bps, 3% cash), walk-forward selected 100/150/200 with a 15% volatility target in 8 of 15 folds. It returned 3.4% a year (Sharpe 0.083, max drawdown −11.6%) versus buy & hold at 4.7% (0.201, −24.9%). This is evidence for a drawdown trade-off, not extra returns; repeating on a genuinely independent period and universe remains useful.
 - ★ **Repeat the band study on a different basket and at your real costs** to confirm that 0.05 is not specific to this one.
 - ★ **A better data source for India-tradable instruments.** Yahoo's history for the Indian ETFs tried (NIFTYBEES, GOLDBEES, BANKBEES) was short (from 2009) and had bad prices around 2019-12-19, so no conclusion could be drawn from them. Exchange or fund-house price/NAV history would settle it.
-- ★ **Point-in-time stock lists for the scorecard.** `us_small` and `us_large` are today's large companies chosen with hindsight, which flatters every strategy and buy & hold. Historical index constituents would remove that bias.
 - A graded drawdown or benchmark-relative check in the scorecard, so risk-control strategies such as the trend filter are judged on what they are for.
 - Time-varying (historical) cash rates instead of one flat `CASH_RATE`.
 - A slippage and spread model beyond a flat fee.

@@ -113,6 +113,70 @@ def monitoring_metrics(equity, portfolio_returns, weights=None, asset_returns=No
     }
 
 
+def monitoring_history(equity, portfolio_returns, exposure=None, thresholds=None,
+                       asset=None, periods_per_year=252):
+    """Return dated metric snapshots and alert-start events for a single backtest."""
+    equity = pd.Series(equity, dtype=float).dropna()
+    returns = pd.Series(portfolio_returns, dtype=float).dropna()
+    if not equity.index.equals(returns.index):
+        raise ValueError("equity and portfolio_returns must have matching dates")
+    if equity.empty:
+        raise ValueError("equity must be non-empty")
+    monitoring_metrics(equity, returns, periods_per_year=periods_per_year)
+
+    wealth = equity / equity.iloc[0]
+    drawdown = wealth / wealth.cummax() - 1
+    volatility = returns.expanding(min_periods=2).std(ddof=1) * np.sqrt(periods_per_year)
+    mean_return = returns.expanding(min_periods=1).mean()
+    return_std = returns.expanding(min_periods=2).std(ddof=1)
+    downside = returns.clip(upper=0).pow(2).expanding(min_periods=1).mean().pow(0.5)
+    observation_count = returns.expanding(min_periods=1).count()
+    sharpe = ((mean_return / return_std) * np.sqrt(periods_per_year)).where(return_std > 0, 0.0)
+    sortino = (
+        mean_return * np.sqrt(periods_per_year) / downside
+    ).where((downside > 0) & (observation_count > 1), 0.0)
+
+    history = pd.DataFrame({
+        "portfolio_value": equity,
+        "cumulative_return": wealth - 1,
+        "drawdown": drawdown,
+        "max_drawdown": drawdown.cummin(),
+        "annualized_volatility": volatility,
+        "sharpe": sharpe,
+        "sortino": sortino,
+    }).fillna(0.0)
+    if exposure is not None:
+        exposure = pd.Series(exposure, dtype=float).reindex(history.index)
+        if exposure.isna().any() or not np.isfinite(exposure.to_numpy()).all():
+            raise ValueError("exposure must be finite for every monitoring date")
+        history["exposure"] = exposure.abs()
+        history["cash_weight"] = (1.0 - history["exposure"]).clip(lower=0.0)
+
+    alerts = []
+    previous_active = set()
+    for timestamp, row in history.iterrows():
+        metrics = {
+            "drawdown": float(row["drawdown"]),
+            "max_drawdown": float(row["max_drawdown"]),
+            "annualized_volatility": float(row["annualized_volatility"]),
+        }
+        if "cash_weight" in row:
+            metrics["cash_weight"] = float(row["cash_weight"])
+        current_alerts = generate_risk_alerts(
+            metrics,
+            thresholds=thresholds,
+            timestamp=str(timestamp),
+            asset=asset,
+        )
+        current_active = {alert["description"] for alert in current_alerts}
+        alerts.extend(
+            alert for alert in current_alerts
+            if alert["description"] not in previous_active
+        )
+        previous_active = current_active
+    return history, alerts
+
+
 def monitoring_turnover(weights_history):
     """Sum absolute weight changes across rebalance observations."""
     frame = pd.DataFrame(weights_history, dtype=float)
