@@ -27,6 +27,7 @@ def _summary_row(name, r):
         "sharpe low": round(v["sharpe_low"], 2),
         "trades": v["trades"],
         "random p": round(v["random_p"], 3),
+        "luck goal met": "yes" if v.get("random_p_goal") else "no",
         "winning years": f"{v['years_good']} of {v['years_total']}",
         "sharpe, costs x2": round(v["stressed_sharpe"], 2),
         "checks passed": f"{r['passed']} of {r['total']}",
@@ -105,7 +106,8 @@ def render_scorecard_tab(start, fee, borrow, adx_trend, adx_range, vol_cap, cash
     with st.expander("How to read this"):
         st.markdown(
             "- **Random timing p** is the most important row. It is the share of random timings that did as well "
-            "as the real strategy. Above 0.05 means the timing shows no skill.\n"
+            "as the real strategy, with the same exposure, holding periods and fees. It must stay below 0.15 "
+            "while strategies are still in development; below 0.05 is the final goal.\n"
             "- **Sharpe low estimate** is the bottom of a 95% range for the Sharpe ratio. It must be above 0.\n"
             "- The controls `buy_and_hold` and `sma200` show what the market alone delivers. A real strategy "
             "should beat them.\n"

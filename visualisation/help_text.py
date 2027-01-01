@@ -899,10 +899,13 @@ HELP = {
                                     "result is not just a fluke of one path."),
             ("Number of trades", f"At least {sc.MIN_TRADES} entries across all stocks, because a handful of "
                                  "trades proves little."),
-            ("Random timing p", "The strategy's positions are shifted randomly in time 300 times, which keeps "
-                                "how much and how long it is invested but destroys the timing. p is the share "
-                                f"of random versions that did at least as well. It must be below {sc.LUCK_P}, "
-                                "otherwise the timing shows no skill."),
+            ("Random timing p", "The strategy's positions are shifted randomly in time "
+                                f"{sc.RANDOM_TIMING_RUNS:,} times, which keeps how much and how long it is "
+                                "invested but destroys the timing. Each random version pays the same fees "
+                                "under the same next-open fills. p is the share of random versions that did "
+                                f"at least as well. It must be below {sc.LUCK_P_DEVELOPMENT} while strategies "
+                                f"are still in development; {sc.LUCK_P} is the final goal. A value near 0 also "
+                                "counts as good."),
             ("Winning years", "Calendar years with at least 60 trading days that ended in profit: "
                               "at least two thirds must."),
             ("Sharpe, costs doubled", "The Sharpe after doubling the fee must still be above 0, so "

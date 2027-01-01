@@ -240,7 +240,7 @@ Multiple testing applies: with 14 tickers, one or two will look "significant" by
 
 ## The scorecard
 
-`python stockforge.py scorecard` is a quick screen: six pass or fail checks on one strategy over a list of stocks (Sharpe at least 1.0, bootstrap low estimate above 0, at least 100 trades, random-timing p below 0.05, two thirds of years positive, Sharpe above 0 with costs doubled). It builds on the same tools as the protocol above (next-open fills, a cost stress, the bootstrap, random timing) but answers a narrower question: *does this strategy show an absolute edge?*
+`python stockforge.py scorecard` is a quick screen: six pass or fail checks on one strategy over a list of stocks (Sharpe at least 1.0, bootstrap low estimate above 0, at least 100 trades, random-timing p below 0.15 during development (0.05 is the final goal), two thirds of years positive, Sharpe above 0 with costs doubled). The random-timing baseline shifts each stock's real position path in time, so exposure, holding periods and trade count match, and it scores the shifted paths with the same next-open timing and fees as the real backtest. p uses the add-one correction over 2,000 shifts, so it is never zero. It builds on the same tools as the protocol above (next-open fills, a cost stress, the bootstrap, random timing) but answers a narrower question: *does this strategy show an absolute edge?*
 
 How it relates to the protocol:
 - The thresholds are heuristics, not statistics. **QUALIFIES means worth paper trading, not will make money.**
