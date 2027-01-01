@@ -40,13 +40,31 @@ def _checks_frame(r):
     ])
 
 
+def _per_asset_frame(r):
+    rows = []
+    for ticker, values in r["per_asset"].items():
+        rows.append({
+            "Ticker": ticker,
+            "Sharpe": round(values["sharpe"], 2),
+            "CAGR": f"{values['cagr']:.1%}",
+            "Max drawdown": f"{values['max_drawdown']:.1%}",
+            "Exposure": f"{values['exposure']:.1%}",
+            "Turnover": round(values["turnover"], 2),
+            "Buy & hold Sharpe": round(values["buy_hold_sharpe"], 2),
+            "Stress Sharpe": round(values["stressed_sharpe"], 2),
+        })
+    return pd.DataFrame(rows)
+
+
 def render_scorecard_tab(start, fee, borrow, cash_rate=0.0, extra_tickers=()):
     create_tables()
     heading("Scorecard", "card_tab")
     st.caption(
         "Grades each strategy with six pass or fail checks on the default nine ETFs plus any tickers entered "
-        "in the sidebar's Extra tickers field. Every asset gets an equal share, trades happen at the next open, "
-        "and the period starts at the 'Scored from' date in the sidebar. "
+        "in the sidebar's Extra tickers field. Each ticker starts with equal capital and its weight then drifts; "
+        "trades happen at the next open and incur the configured costs. "
+        "The buy-and-hold comparison uses the same fill and fee assumptions. "
+        "The period starts at the 'Scored from' date in the sidebar. "
         "Out of sample only counts if you chose the strategy settings before looking at this period."
     )
 
@@ -101,17 +119,20 @@ def render_scorecard_tab(start, fee, borrow, cash_rate=0.0, extra_tickers=()):
                         level="bold", suffix=f"_{name}")
                 st.dataframe(pd.DataFrame(r["info"], columns=["Measure", "Value"]),
                              width="stretch", hide_index=True)
+                heading("Per-asset results", "card_asset_results", level="bold", suffix=f"_{name}")
+                st.dataframe(_per_asset_frame(r), width="stretch", hide_index=True)
 
     with st.expander("How to read this"):
         st.markdown(
             "- **Random timing p** is the most important row. It is the share of random timings that did as well "
-            "as the real strategy, with the same exposure, holding periods and fees. It must stay below 0.15 "
+            "as the real strategy, with the same exposure, holding periods, fees, and borrow costs. It must stay below 0.15 "
             "while strategies are still in development; below 0.05 is the final goal.\n"
             "- **Sharpe low estimate** is the bottom of a 95% range for the Sharpe ratio. It must be above 0.\n"
             "- The controls `buy_and_hold` and `sma200` show what the market alone delivers. A real strategy "
             "should beat them.\n"
             "- The fixed nine-ETF basket covers diversified asset classes; dashboard extra tickers are appended "
-            "to that base list.\n"
+            "to that base list. Each asset receives equal starting capital, then its weight drifts; there is no "
+            "periodic basket rebalance.\n"
             "- The scorecard grades an absolute edge. A trend filter's value is mostly smaller drawdowns, which show as "
             "'worst fall' in the information table but are not graded.\n"
             "- Passing means worth paper trading, not will make money.\n"

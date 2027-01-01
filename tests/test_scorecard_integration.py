@@ -7,6 +7,7 @@ import types
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import config
 from data.universe import ETF_ASSETS, UNIVERSES
@@ -26,8 +27,8 @@ def _prices(seed, n=900):
 def test_sharpe_subtracts_the_cash_rate_and_defaults_to_the_old_formula():
     x = np.random.default_rng(1).normal(0.0006, 0.01, 800)
     r = pd.Series(x)
-    assert abs(sharpe(r) - x.mean() / x.std() * np.sqrt(252)) < 1e-12          # the scorecard uses the population std
-    assert abs(sharpe(r, 0.05) - (x.mean() - 0.05 / 252) / x.std() * np.sqrt(252)) < 1e-12
+    assert abs(sharpe(r) - x.mean() / x.std(ddof=1) * np.sqrt(252)) < 1e-12
+    assert abs(sharpe(r, 0.05) - (x.mean() - 0.05 / 252) / x.std(ddof=1) * np.sqrt(252)) < 1e-12
     assert sharpe(r, 0.05) < sharpe(r)
 
 
@@ -96,7 +97,15 @@ def test_scorecard_runs_end_to_end_on_the_etf_universe_with_a_cash_rate():
         for name, r in res.items():
             assert r is not None and r["total"] == 6 and r["stocks"] == 9 and r["cash_rate"] == 0.03, name
             assert r["tickers"] == ETF_ASSETS
+            assert set(r["per_asset"]) == set(ETF_ASSETS)
             assert any(m == "Cash yield" and v.startswith("3.00%") for m, v in r["info"])
+        buy_and_hold = res["buy_and_hold"]
+        assert buy_and_hold["values"]["sharpe"] == pytest.approx(
+            buy_and_hold["values"]["bh_sharpe"]
+        )
+        assert buy_and_hold["values"]["strategy_annual"] == pytest.approx(
+            buy_and_hold["values"]["bh_annual"]
+        )
         random_row = [c for c in res["buy_and_hold"]["checks"] if c[0] == "Random timing p"][0]
         assert "goal" in random_row[2]                                 # the pass bar and the goal are both shown
         assert res["buy_and_hold"]["values"]["random_p_goal"] is False  # buy and hold meets no timing goal
@@ -120,6 +129,26 @@ def test_scorecard_runs_end_to_end_on_the_etf_universe_with_a_cash_rate():
         _restore(saved)
 
 
+def test_cost_stress_doubles_both_fee_and_borrow_rate():
+    mod, saved = _import_runner()
+    try:
+        mod.get_prices = lambda ticker: _prices(sum(map(ord, ticker)), n=130)
+        mod.tickers_for = lambda universe, extra_tickers=None: ["SPY"]
+        mod.create_tables = lambda: None
+        calls = []
+        run_backtest = mod.run_backtest
+
+        def track_backtest(*args, **kwargs):
+            calls.append((args[2], args[3]))
+            return run_backtest(*args, **kwargs)
+
+        mod.run_backtest = track_backtest
+        mod.run_scorecard(
+            "live_rule", "etf_assets", "2024-01-01", fee=0.001, borrow=0.02
+        )
+        assert calls[:3] == [(0.001, 0.02), (0.002, 0.04), (0.001, 0.0)]
+    finally:
+        _restore(saved)
 def test_scorecard_cli_prints_the_honesty_caveats_and_returns_zero():
     mod, saved = _import_runner()
     try:
