@@ -7,7 +7,9 @@ from backtesting.execution import ExecutionCostModel, LiquidityConstraints
 from portfolio.stops import (
     ProfitActivatedStopConfig,
     ProfitActivatedStopState,
+    adaptive_trailing_distance,
     apply_profit_activated_stop,
+    precompute_trailing_distances,
 )
 
 
@@ -221,3 +223,29 @@ def test_stop_execution_model_handles_bars_without_trades():
     )
     assert result["trade"].sum() == 0
     assert result["execution_audit"].isna().all()
+
+
+def test_precomputed_trailing_distances_match_the_scalar_helper():
+    rng = np.random.default_rng(11)
+    index = pd.bdate_range("2024-01-01", periods=120)
+    close = 100 * np.exp(np.cumsum(rng.normal(0.0005, 0.01, 120)))
+    prices = pd.DataFrame({
+        "open": close,
+        "high": close * 1.02,
+        "low": close * 0.98,
+        "close": close,
+    }, index=index)
+    configs = (
+        ProfitActivatedStopConfig(trail_method="fixed", trail_percent=0.04),
+        ProfitActivatedStopConfig(trail_method="atr", atr_window=14, atr_multiplier=2.5),
+        ProfitActivatedStopConfig(
+            trail_method="rolling_volatility", volatility_window=20,
+            volatility_multiplier=3.0,
+        ),
+    )
+    for config in configs:
+        computed = precompute_trailing_distances(prices, config)
+        scalar = np.array([
+            adaptive_trailing_distance(prices, date, config) for date in prices.index
+        ])
+        assert np.array_equal(computed, scalar)

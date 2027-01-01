@@ -13,6 +13,7 @@ from portfolio.stops import (
     ProfitActivatedStopState,
     _process_bar,
     adaptive_trailing_distance,
+    precompute_trailing_distances,
 )
 
 
@@ -55,6 +56,7 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
     stopped_until_flat = False
     held = 0.0
     dates = list(out.index)
+    trailing_distances = precompute_trailing_distances(out, config)
 
     for i, (date, row) in enumerate(out.iterrows()):
         raw = float(raw_positions.iloc[i])
@@ -107,7 +109,11 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
                 trigger_date = dates[i - 1]
                 trigger_row = out.iloc[i - 1]
                 trigger_prior_close = float(out["close"].iloc[i - 2])
-                distance = adaptive_trailing_distance(out, trigger_date, config)
+                distance = (
+                    float(trailing_distances[i - 1])
+                    if trailing_distances is not None
+                    else adaptive_trailing_distance(out, trigger_date, config)
+                )
                 stop_state, events = _process_bar(
                     stop_state, trigger_date, trigger_row, trigger_prior_close,
                     distance, config,
@@ -170,7 +176,11 @@ def _run_backtest_with_stop(df, initial_capital, fee_rate, borrow_rate, fill, ca
                     stop_entry_date = date
 
                 if target > 0:
-                    distance = adaptive_trailing_distance(out, date, config)
+                    distance = (
+                        float(trailing_distances[i])
+                        if trailing_distances is not None
+                        else adaptive_trailing_distance(out, date, config)
+                    )
                     stop_state, events = _process_bar(
                         stop_state, date, row, prior_close, distance, config
                     )

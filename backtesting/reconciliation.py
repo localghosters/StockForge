@@ -145,24 +145,23 @@ def reconcile_backtest_accounting(
         prior_close = close.shift(1)
         overnight = (opens / prior_close - 1).fillna(0.0)
         intraday = (close / opens - 1).fillna(0.0)
-        for i in range(len(result)):
-            if i == 0:
-                continue
-            held = float(previous_position.iloc[i])
-            current = float(position.iloc[i])
-            reconstructed_gross.iloc[i] = (
-                (1 + held * float(overnight.iloc[i]))
-                * (1 + current * float(intraday.iloc[i]))
-                - 1
-            )
-            reconstructed_cash.iloc[i] = (
-                (max(0.0, 1.0 - abs(held)) + max(0.0, 1.0 - abs(current)))
-                * 0.5 * cash_rate / periods_per_year()
-            )
-            reconstructed_gross.iloc[i] += reconstructed_cash.iloc[i]
-            reconstructed_borrow.iloc[i] = (
-                max(0.0, -float(current)) * borrow_rate / periods_per_year()
-            )
+        reconstructed_gross = (
+            (1 + previous_position * overnight)
+            * (1 + position * intraday)
+            - 1
+        )
+        reconstructed_cash = (
+            (1.0 - previous_position.abs()).clip(lower=0.0)
+            + (1.0 - position.abs()).clip(lower=0.0)
+        ) * 0.5 * cash_rate / periods_per_year()
+        reconstructed_borrow = (
+            (-position).clip(lower=0.0) * borrow_rate / periods_per_year()
+        )
+        # The first bar is an entry bar with no prior exposure or costs.
+        reconstructed_gross.iloc[0] = 0.0
+        reconstructed_cash.iloc[0] = 0.0
+        reconstructed_borrow.iloc[0] = 0.0
+        reconstructed_gross = reconstructed_gross + reconstructed_cash
 
     gross_pnl_error = float(np.max(np.abs(
         reported_gross.to_numpy(dtype=float)
@@ -217,23 +216,17 @@ def reconcile_backtest_accounting(
             previous_equity.iloc[1:] = pd.to_numeric(
                 result["equity"], errors="coerce"
             ).shift(1).iloc[1:].to_numpy(dtype=float)
-            for i in range(len(result)):
-                if i == 0:
-                    continue
-                if fill == "next_open" and "open" in result:
-                    equity_at_order = (
-                        float(previous_equity.iloc[i])
-                        * (1 + float(previous_position.iloc[i])
-                           * float((opens.iloc[i] / close.shift(1).iloc[i]) - 1))
-                    )
-                else:
-                    equity_at_order = float(previous_equity.iloc[i]) * (
-                        1 + float(reconstructed_gross.iloc[i])
-                        - float(reconstructed_borrow.iloc[i])
-                    )
-                legacy_cost.iloc[i] = (
-                    float(result["trade"].iloc[i]) * equity_at_order * fee_rate
+            if fill == "next_open" and "open" in result:
+                equity_at_order = previous_equity * (
+                    1 + previous_position * (opens / close.shift(1) - 1)
                 )
+            else:
+                equity_at_order = previous_equity * (
+                    1 + reconstructed_gross - reconstructed_borrow
+                )
+            trade = pd.to_numeric(result["trade"], errors="coerce")
+            legacy_cost = trade * equity_at_order * fee_rate
+            legacy_cost.iloc[0] = 0.0
             cost_error = float(np.max(np.abs(
                 legacy_cost.to_numpy(dtype=float)
                 - pd.to_numeric(result["transaction_cost"], errors="coerce").to_numpy(dtype=float)
