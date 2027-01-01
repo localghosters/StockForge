@@ -81,6 +81,14 @@ BUY_ACTIONS = {"BUY", "COVER and BUY", "COVER"}
 SELL_ACTIONS = {"SELL", "SHORT", "SELL and SHORT"}
 REGIME_COLORS = {"TREND": "rgba(46,160,67,0.10)", "RANGE": "rgba(56,139,253,0.10)",
                  "CRISIS": "rgba(248,81,73,0.15)"}
+ADVANCED_RATIO_KEYS = [
+    "omega_ratio",
+    "probabilistic_sharpe_ratio",
+    "deflated_sharpe_ratio",
+    "probability_of_backtest_overfitting",
+    "sharpe_t_statistic",
+    "alpha_t_statistic",
+]
 STRATEGY_CHOICES = {  # label -> (strategy modules, parameter override, regime gating)
     "Trend filter (50/100/200 baseline)": ([trend_filter], {"trend_filter": {
         "lookbacks": config.LIVE_LOOKBACKS,
@@ -1104,6 +1112,21 @@ with tab_metrics:
             for ticker, result in out.items()
         }).T
         st.dataframe(summary_table, width="stretch")
+        heading("Overfitting and significance ratios", "overview_ratios", level="bold")
+        ratio_table = pd.DataFrame({
+            ticker: {
+                name: format_metric(
+                    name, result["summary"].get(name),
+                    result["summary"]["canonical_report"]["currency"],
+                )
+                for name in ADVANCED_RATIO_KEYS
+            }
+            for ticker, result in out.items()
+        }).T
+        st.dataframe(ratio_table, width="stretch")
+        st.caption("Omega uses the cash rate as its threshold. PSR tests the Sharpe ratio against zero. "
+                   "DSR and PBO use the built-in strategy registry as the family of trials. "
+                   "The alpha t-statistic compares the strategy with buy & hold of the same ticker.")
 
 with tab_detail:
     heading("Ticker detail", "detail_tab")

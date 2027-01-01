@@ -212,9 +212,12 @@ The default tabs are **Backtest Overview**, **Paper tracking**, **Monitoring** a
 - **Today's signals:** compute live-basket target weights, optional log append and band,
   plus non-executing position sizing/rebalance planning.
 - **Paper tracking:** simulate logged signals against equal-weight buy & hold.
-- **Backtest Overview:** capital allocation, per-ticker table and equity charts.
-- **All metrics and ticker detail:** summaries, equity comparisons, candlestick/action
-  markers, drawdowns, regime views, strategy contributions and trade diagnostics.
+- **Backtest Overview:** capital allocation, per-ticker table with Sharpe, Sortino and Calmar
+  ratios, and equity charts.
+- **All metrics and ticker detail:** summaries, an overfitting and significance table (Omega
+  Ratio, PSR, DSR, PBO, Sharpe and alpha t-statistics), equity comparisons,
+  candlestick/action markers, drawdowns, regime views, strategy contributions and trade
+  diagnostics.
 - **Trades & export:** trade/action logs and CSV downloads.
 - **Portfolio research:** allocation methods, historical risk contributions, correlations,
   performance benchmarks and rebalance history.

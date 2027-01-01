@@ -956,6 +956,8 @@ HELP = {
         "with 252 trading days.",
         terms=(
             ("Sharpe Ratio", "Return per unit of risk, after the cash yield."),
+            ("Sortino Ratio", "Return per unit of downside risk, after the cash yield."),
+            ("Calmar Ratio", "Yearly growth divided by the size of the worst drawdown."),
             ("Maximum Drawdown", "Biggest fall from a previous high."),
             ("Win Rate", "Share of completed trades that made money."),
             ("Profit Factor", "Total gains of winning trades divided by total losses of losing ones. "
@@ -979,6 +981,23 @@ HELP = {
                              "lost 30% from its peak."),
             ("buy hold return", "What holding the stock the whole time returned."),
             ("buy hold drawdown", "Biggest fall for buy & hold, to compare with the strategy's."),
+        ),
+    ),
+    "overview_ratios": Help(
+        "Overfitting and significance ratios",
+        "Six extra ratios for each backtested ticker: Omega, PSR, DSR, PBO and the t-statistics of "
+        "Sharpe and of alpha. They sit on the same scored period as the metrics above.",
+        "Check whether a good backtest is more than luck or one of many guesses.",
+        "DSR and PBO treat the built-in strategy registry as the family of trials. PSR and the "
+        "Sharpe t-statistic assume returns are independent over time.",
+        terms=(
+            ("Omega Ratio", "Gains above the cash rate divided by losses below it. Above 1 is good."),
+            ("PSR", "Chance the true Sharpe ratio is above zero, allowing for skew and fat tails."),
+            ("DSR", "PSR after allowing for the number of strategy variants tried."),
+            ("PBO", "Share of splits where the in-sample best strategy fell below the out-of-sample "
+                     "median. Lower is better."),
+            ("Sharpe t-statistic", "Sharpe ratio divided by its standard error. Above 2 is a common bar."),
+            ("Alpha t-statistic", "t-statistic of the alpha against buy & hold of the same ticker."),
         ),
     ),
     "overview_equity": Help(
@@ -1038,6 +1057,48 @@ HELP = {
         "Compound annual growth rate divided by the absolute maximum drawdown.",
         "Higher values indicate more annualized growth relative to the worst peak-to-trough loss.",
         "It is sensitive to the period and may be undefined when there is no drawdown.",
+    ),
+    "m_omega_ratio": _metric(
+        "Omega ratio",
+        "Gains above the cash rate divided by losses below it, over the scored period.",
+        "Above 1 means gains above the threshold outweighed losses below it. Higher is better.",
+        "N/A when no daily return fell below the threshold. A few large days can move it a lot.",
+    ),
+    "m_probabilistic_sharpe_ratio": _metric(
+        "Probabilistic Sharpe Ratio (PSR)",
+        "The chance that the strategy's true Sharpe ratio is above zero, given the track record, "
+        "its skew and its fat tails.",
+        "Near 100% means the result is less likely to be luck. Near 50% means it could easily be noise.",
+        "It assumes daily returns are independent over time. It does not allow for how many "
+        "strategies were tried; the Deflated Sharpe Ratio does.",
+    ),
+    "m_deflated_sharpe_ratio": _metric(
+        "Deflated Sharpe Ratio (DSR)",
+        "The PSR after allowing for the number of strategy variants tried on the same data.",
+        "It raises the hurdle: with many trials, the best Sharpe is higher by luck alone. Higher is better.",
+        "Uses the built-in strategy registry as the trials, so it is a guide and not a full "
+        "correction for every choice that was tested.",
+    ),
+    "m_probability_of_backtest_overfitting": _metric(
+        "Probability of backtest overfitting (PBO)",
+        "Share of in-sample and out-of-sample splits where the in-sample best strategy ranked "
+        "below the out-of-sample median.",
+        "A low value means the winner tended to stay good on unseen data. Lower is better.",
+        "Computed over the built-in strategy registry on the scored period, without fees.",
+    ),
+    "m_sharpe_t_statistic": _metric(
+        "Sharpe t-statistic",
+        "The Sharpe ratio divided by its standard error: per-day Sharpe times the square root "
+        "of the number of scored days.",
+        "A value above about 2 suggests the Sharpe is unlikely to be zero. Higher is stronger evidence.",
+        "It assumes returns are independent and ignores skew and fat tails. A long track record helps.",
+    ),
+    "m_alpha_t_statistic": _metric(
+        "Alpha t-statistic",
+        "t-statistic of the alpha from a one-factor regression of the strategy's daily returns "
+        "on buy & hold returns of the same ticker.",
+        "Above about 2 suggests the strategy beat simply holding the stock by more than chance.",
+        "It is only as good as the benchmark: buy & hold is a simple stand-in for the market.",
     ),
     "m_win_rate": _metric(
         "Win rate",

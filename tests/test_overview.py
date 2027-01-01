@@ -40,9 +40,10 @@ def out():
 
 def test_columns_are_the_requested_ones():
     assert list(per_asset_table([], {}).columns) == [
-        "Ticker", "Total Return", "Buy & Hold Return", "Sharpe Ratio", "Maximum Drawdown",
-        "Buy & Hold Maximum Drawdown", "Annualized Volatility", "Win Rate", "Profit Factor",
-        "Turnover", "Average Holding Period",
+        "Ticker", "Total Return", "Buy & Hold Return", "Sharpe Ratio", "Sortino Ratio",
+        "Calmar Ratio", "Maximum Drawdown", "Buy & Hold Maximum Drawdown",
+        "Annualized Volatility", "Win Rate", "Profit Factor", "Turnover",
+        "Average Holding Period",
     ]
 
 
@@ -52,6 +53,8 @@ def test_values_are_the_canonical_ones_formatted_by_unit(out):
     canonical = summary["canonical_report"]["metrics"]
     assert row["Total Return"] == f"{summary['total_return']:.2%}"
     assert row["Sharpe Ratio"] == f"{canonical['sharpe_ratio']:.2f}"
+    assert row["Sortino Ratio"] == f"{canonical['sortino_ratio']:.2f}"
+    assert row["Calmar Ratio"] == f"{canonical['calmar_ratio']:.2f}"
     assert row["Annualized Volatility"] == f"{canonical['annualized_volatility']:.2%}"
     assert row["Turnover"] == f"{canonical['turnover']:,.2f}x"
     assert row["Average Holding Period"] == f"{canonical['average_holding_period']:.2f} days"
@@ -74,7 +77,8 @@ def test_a_backtest_that_never_trades_has_no_trade_metrics():
     flat[["open", "high", "low", "close"]] = 100.0
     result = run_pipeline(flat, "2020-01-01", 100_000, 0.001, asset="FLAT")
     row = per_asset_table(["FLAT"], {"FLAT": result}).iloc[0]
-    for column in ("Sharpe Ratio", "Win Rate", "Profit Factor", "Average Holding Period"):
+    for column in ("Sharpe Ratio", "Sortino Ratio", "Calmar Ratio", "Win Rate", "Profit Factor",
+                   "Average Holding Period"):
         assert row[column] == "N/A", column
     assert row["Turnover"] == "0.00x"          # a real zero stays a zero
 
