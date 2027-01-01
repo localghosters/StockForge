@@ -126,6 +126,74 @@ def adaptive_trailing_distance(prices, date, config):
     return min(config.maximum_distance, max(config.minimum_distance, distance))
 
 
+def precompute_trailing_distances(prices, config):
+    """Return ``adaptive_trailing_distance`` for every bar in one pass.
+
+    The scalar helper slices and re-parses the full price history on every
+    call, which makes a stop backtest O(n^2). This precomputes the same
+    distances in O(n * window). It returns ``None`` when the price frame has
+    gaps in the columns the chosen method needs, so callers can keep using the
+    scalar helper (which drops those observations) for that case.
+    """
+    if not isinstance(prices.index, pd.DatetimeIndex):
+        raise ValueError("prices must use a DatetimeIndex")
+    if prices.index.has_duplicates or not prices.index.is_monotonic_increasing:
+        raise ValueError("price dates must be unique and sorted")
+    minimum = config.minimum_distance
+    maximum = config.maximum_distance
+
+    def clamp(values):
+        return np.clip(values, minimum, maximum)
+
+    n = len(prices)
+    fallback = min(maximum, max(minimum, config.trail_percent))
+    if n == 0:
+        return np.empty(0, dtype=float)
+    if config.trail_method == "fixed":
+        return np.full(n, fallback, dtype=float)
+
+    close = pd.to_numeric(prices["close"], errors="coerce")
+    if not np.isfinite(close.to_numpy(dtype=float)).all():
+        return None
+    close_values = close.to_numpy(dtype=float)
+
+    if config.trail_method == "rolling_volatility":
+        returns = close.pct_change(fill_method=None).dropna().to_numpy(dtype=float)
+        window = config.volatility_window
+        distances = np.full(n, fallback, dtype=float)
+        for position in range(window + 1, n):
+            window_returns = returns[position - 1 - window:position - 1]
+            distance = float(np.std(window_returns, ddof=1)) * config.volatility_multiplier
+            distances[position] = distance
+        return clamp(distances)
+
+    if not {"high", "low"} <= set(prices.columns):
+        return np.full(n, fallback, dtype=float)
+    high = pd.to_numeric(prices["high"], errors="coerce")
+    low = pd.to_numeric(prices["low"], errors="coerce")
+    if not (np.isfinite(high.to_numpy(dtype=float)).all()
+            and np.isfinite(low.to_numpy(dtype=float)).all()):
+        return None
+    high_values = high.to_numpy(dtype=float)
+    low_values = low.to_numpy(dtype=float)
+    previous_close = np.empty(n, dtype=float)
+    previous_close[0] = np.nan
+    previous_close[1:] = close_values[:-1]
+    true_range = np.maximum.reduce([
+        np.abs(high_values - low_values),
+        np.abs(high_values - previous_close),
+        np.abs(low_values - previous_close),
+    ])
+    # DataFrame.max(axis=1) skips the NaN previous close on the first bar.
+    true_range[0] = high_values[0] - low_values[0]
+    window = config.atr_window
+    distances = np.full(n, fallback, dtype=float)
+    for position in range(window, n):
+        atr = float(np.mean(true_range[position - window:position]))
+        distances[position] = atr * config.atr_multiplier / close_values[position - 1]
+    return clamp(distances)
+
+
 def _activate(state, date, price, distance):
     state.active = True
     state.highest_price = float(price)
@@ -248,12 +316,18 @@ def apply_profit_activated_stop(prices, entry_price, entry_date, config=None):
     state = ProfitActivatedStopState(entry_price=float(entry_price))
     entry_date = pd.Timestamp(entry_date)
     eligible = prices.loc[prices.index >= entry_date]
+    distances = precompute_trailing_distances(prices, config)
     events = []
     for date, row in eligible.iterrows():
         if state.exited:
             break
-        distance = adaptive_trailing_distance(prices, date, config)
-        prior_loc = prices.index.get_loc(date) - 1
+        position = prices.index.get_loc(date)
+        distance = (
+            float(distances[position])
+            if distances is not None
+            else adaptive_trailing_distance(prices, date, config)
+        )
+        prior_loc = position - 1
         prior_close = float(prices["close"].iloc[prior_loc]) if prior_loc >= 0 else None
         state, new_events = _process_bar(state, date, row, prior_close, distance, config)
         events.extend(new_events)
