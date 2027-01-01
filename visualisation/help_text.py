@@ -812,9 +812,10 @@ HELP = {
     # ---------------------------------------------------------------- Scorecard
     "card_tab": Help(
         "Scorecard",
-        "Grades a strategy with six pass or fail checks across the default nine ETFs and optional sidebar extras. Every asset gets an "
-        "equal share, trades happen at the next open, and results are measured from the Scored from date "
-        "in the sidebar. The sidebar fee, borrow rate and cash yield apply.",
+        "Grades a strategy with six pass or fail checks across the default nine ETFs and optional sidebar extras. "
+        "Each asset starts with equal capital and its sleeve weight then drifts; trades happen at the next open, "
+        "and results are measured from the Scored from date in the sidebar. The sidebar fee, borrow rate and "
+        "cash yield apply.",
         "A stricter test than one backtest, asking whether a result looks like skill or luck.",
         "Passing means a strategy is worth paper trading, not that it will make money.",
     ),
@@ -868,7 +869,7 @@ HELP = {
     "card_checks": Help(
         "The six checks",
         "Each is pass or fail against a fixed threshold, and the strategy's results are averaged "
-        "across the stocks with equal weights.",
+        "across equal-starting-capital asset sleeves whose weights drift with performance.",
         "",
         "Thresholds were fixed in advance, not fitted. The scorecard measures an absolute edge; a trend "
         "filter's main benefit, smaller falls, is shown below but not graded.",
@@ -883,27 +884,34 @@ HELP = {
             ("Random timing p", "The strategy's positions are shifted randomly in time "
                                 f"{sc.RANDOM_TIMING_RUNS:,} times, which keeps how much and how long it is "
                                 "invested but destroys the timing. Each random version pays the same fees "
-                                "under the same next-open fills. p is the share of random versions that did "
+                                "and borrow costs under the same next-open fills. p is the share of random "
+                                "versions that did "
                                 f"at least as well. It must be below {sc.LUCK_P_DEVELOPMENT} while strategies "
                                 f"are still in development; {sc.LUCK_P} is the final goal. A value near 0 also "
                                 "counts as good."),
             ("Winning years", "Calendar years with at least 60 trading days that ended in profit: "
                               "at least two thirds must."),
-            ("Sharpe, costs doubled", "The Sharpe after doubling the fee must still be above 0, so "
+            ("Sharpe, costs doubled", "The Sharpe after doubling fees and short-borrow costs must still be above 0, so "
                                       "thin edges that vanish with costs fail."),
         ),
     ),
     "card_info": Help(
         "Compared with buy and hold",
         "Information only, not graded.",
-        "Shows what the market alone delivered over the same period.",
+        "Shows buy-and-hold returns on the same dates using the same next-open fills and fees.",
         "A real strategy should be judged against these figures.",
         terms=(
-            ("Buy and hold Sharpe", "The Sharpe of simply holding the same stocks equally."),
+            ("Buy and hold Sharpe", "The Sharpe of holding the same assets with equal starting capital and drifting weights."),
             ("Worst fall", "The largest drop from a previous high, for the strategy and for buy & hold."),
-            ("Return per year", "Average daily return times 252 trading days: a simple, not compounded, estimate."),
+            ("CAGR", "Geometric annualized return compounded over the scored period."),
             ("Cash yield", "Shown when a yield is set; the Sharpe figures are then in excess of it."),
         ),
+    ),
+    "card_asset_results": Help(
+        "Per-asset results",
+        "Shows each tested asset's own strategy metrics beside its costed buy-and-hold Sharpe.",
+        "Use this table to see whether the basket score depends on a small subset of assets.",
+        "The aggregate uses equal starting capital per asset; per-asset values are not basket contributions.",
     ),
     "card_history": Help(
         "Past scorecard runs",

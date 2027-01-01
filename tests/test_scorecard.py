@@ -3,7 +3,10 @@ import secretshield
 import numpy as np
 import pandas as pd
 import pytest
-from portfolio.scorecard import sharpe, count_entries, grade, random_timing_p
+from portfolio.scorecard import (
+    _aggregate_sleeve_paths, _timed_return_matrix, annualized_compound_return,
+    equal_weight_sleeve_returns, sharpe, count_entries, grade, random_timing_p,
+)
 from strategies.registry import STRATEGIES
 
 
@@ -24,6 +27,64 @@ def test_count_entries_counts_each_new_position():
 
 def test_sharpe_of_flat_returns_is_zero():
     assert sharpe(pd.Series([0.0, 0.0, 0.0])) == 0.0
+
+
+def test_scorecard_sharpe_uses_sample_standard_deviation():
+    values = np.array([0.01, -0.005, 0.002, 0.004])
+    expected = values.mean() / values.std(ddof=1) * np.sqrt(252)
+    assert sharpe(values) == pytest.approx(expected)
+
+
+def test_equal_weight_sleeves_start_equal_and_then_drift():
+    sleeve_returns = np.array([
+        [0.0, 0.10, 0.0],
+        [0.0, 0.0, 0.10],
+    ])
+    combined = equal_weight_sleeve_returns(sleeve_returns)
+    assert combined[1] == pytest.approx(0.05)
+    assert combined[2] == pytest.approx(1.10 / 1.05 - 1.0)
+    assert combined[2] != pytest.approx(0.05)
+
+
+def test_sleeve_aggregation_keeps_weights_when_asset_dates_differ():
+    idx_a = pd.date_range("2024-01-01", periods=2, freq="D")
+    idx_b = pd.date_range("2024-01-01", periods=3, freq="D").delete(1)
+    returns, index = _aggregate_sleeve_paths(
+        [np.array([[0.0, 0.10]]), np.array([[0.0, 0.20]])],
+        [idx_a, idx_b],
+    )
+    assert index.tolist() == pd.date_range("2024-01-01", periods=3, freq="D").tolist()
+    assert returns[0].tolist() == pytest.approx([0.0, 0.05, 1.15 / 1.05 - 1.0])
+
+
+def test_random_timing_handles_assets_with_different_date_indexes():
+    idx_a = pd.date_range("2024-01-01", periods=4, freq="D")
+    idx_b = pd.date_range("2024-01-01", periods=4, freq="D").delete(1)
+    parts = [
+        (pd.Series([0.0, 1.0, 1.0, 0.0], index=idx_a), pd.Series(0.0, index=idx_a)),
+        (pd.Series([0.0, 1.0, 0.0], index=idx_b), pd.Series(0.0, index=idx_b)),
+    ]
+    assert random_timing_p(parts, fee_rate=0.0, n=10, min_shift=1) == pytest.approx(1.0)
+
+
+def test_annualized_compound_return_is_geometric():
+    returns = pd.Series([0.0] * 251 + [0.10])
+    assert annualized_compound_return(returns) == pytest.approx(0.10)
+
+
+def test_short_borrow_is_deducted_from_next_open_returns():
+    idx = pd.bdate_range("2024-01-01", periods=4)
+    position = pd.Series([0.0, -1.0, -1.0, -1.0], index=idx)
+    prices = pd.Series(100.0, index=idx)
+    result = _timed_return_matrix(
+        position.to_numpy()[None, :],
+        pd.DataFrame({"open": prices, "close": prices}),
+        fee_rate=0.0,
+        cash_rate=0.0,
+        borrow_rate=0.252,
+    )
+    assert result[0, 0] == pytest.approx(0.0)
+    assert result[0, 1:].tolist() == pytest.approx([-0.001, -0.001, -0.001])
 
 
 def test_every_registered_strategy_returns_a_signal_column():

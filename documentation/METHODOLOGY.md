@@ -242,6 +242,16 @@ Multiple testing applies: with 14 tickers, one or two will look "significant" by
 
 `python stockforge.py scorecard` is a quick screen: six pass or fail checks on one strategy over a list of stocks (Sharpe at least 1.0, bootstrap low estimate above 0, at least 100 trades, random-timing p below 0.15 during development (0.05 is the final goal), two thirds of years positive, Sharpe above 0 with costs doubled). The random-timing baseline shifts each stock's real position path in time, so exposure, holding periods and trade count match, and it scores the shifted paths with the same next-open timing and fees as the real backtest. p uses the add-one correction over 2,000 shifts, so it is never zero. It builds on the same tools as the protocol above (next-open fills, a cost stress, the bootstrap, random timing) but answers a narrower question: *does this strategy show an absolute edge?*
 
+Each asset starts with an equal share of capital; the sleeve weights then drift, with no
+periodic basket rebalance or associated rebalance costs. The aggregate return is computed
+from those compounded sleeve equity curves. Buy-and-hold is evaluated through the same
+next-open engine with the same commission assumption, and short borrow is included in
+both the strategy and random-timing returns. The stress check doubles both commission and
+short-borrow costs. Per-asset Sharpe, CAGR, drawdown, exposure,
+turnover and cost-stressed Sharpe are shown alongside the aggregate score. Annual returns
+in the scorecard are geometric CAGRs, and Sharpe uses sample standard deviation to match
+the main performance metrics.
+
 How it relates to the protocol:
 - The thresholds are heuristics, not statistics. **QUALIFIES means worth paper trading, not will make money.**
 - It does not grade drawdown. A trend filter's value is smaller drawdowns, which show as "worst fall" in the information lines, so such a strategy can fail checks and still do its job. Use `research.robustness`, which tests the drawdown against random timing.

@@ -8,7 +8,16 @@ from data.universe import UNIVERSES
 from database.db import create_tables, load_prices, save_prices
 from backtesting.engine import run_backtest
 from strategies.registry import STRATEGIES
-from portfolio.scorecard import grade, print_report, count_entries
+from portfolio.scorecard import (
+    annualized_compound_return, count_entries, equal_weight_sleeve_returns,
+    grade, max_drawdown_from_returns, print_report, sharpe,
+)
+
+
+def _equal_initial_weight_returns(series):
+    frame = pd.concat(series, axis=1).sort_index().fillna(0.0)
+    returns = equal_weight_sleeve_returns(frame.to_numpy(dtype=float).T)
+    return pd.Series(returns, index=frame.index)
 
 
 def get_prices(ticker):
@@ -46,6 +55,7 @@ def run_scorecard(strategy, universe="etf_assets", start=None, fee=None, borrow=
     create_tables()
 
     nets, stressed, bench, parts = [], [], [], []
+    per_asset = {}
     entries = 0
 
     tested_tickers = tickers_for(universe, extra_tickers)
@@ -69,25 +79,46 @@ def run_scorecard(strategy, universe="etf_assets", start=None, fee=None, borrow=
             continue
 
         base = run_backtest(sig, config.INITIAL_CAPITAL, fee, borrow, fill="next_open", cash_rate=cash_rate)
-        double = run_backtest(sig, config.INITIAL_CAPITAL, fee * 2, borrow, fill="next_open", cash_rate=cash_rate)
-        asset_return = sig["close"].pct_change()
+        double = run_backtest(
+            sig, config.INITIAL_CAPITAL, fee * 2, borrow * 2,
+            fill="next_open", cash_rate=cash_rate,
+        )
+        buy_hold_signal = sig.assign(signal=1.0)
+        buy_hold_result = run_backtest(
+            buy_hold_signal, config.INITIAL_CAPITAL, fee, 0.0,
+            fill="next_open", cash_rate=cash_rate,
+        )
 
         nets.append(base["strategy_return"].fillna(0))
         stressed.append(double["strategy_return"].fillna(0))
-        bench.append(asset_return.fillna(0))
+        bench.append(buy_hold_result["strategy_return"].fillna(0))
         # Pass the prices so the random-timing baseline uses the same next-open timing
-        # and costs as the real backtest.
+        # and costs as the real backtest. Borrowing is charged by the shared model.
         parts.append((base["position"], sig[["open", "close"]].reindex(base.index)))
         entries += count_entries(base["position"])
+        asset_returns = base["strategy_return"].fillna(0)
+        asset_benchmark_returns = buy_hold_result["strategy_return"].fillna(0)
+        per_asset[ticker] = {
+            "sharpe": sharpe(asset_returns, cash_rate),
+            "cagr": annualized_compound_return(asset_returns),
+            "max_drawdown": max_drawdown_from_returns(asset_returns),
+            "exposure": float(base["position"].abs().mean()),
+            "turnover": float(base["trade"].sum()),
+            "buy_hold_sharpe": sharpe(asset_benchmark_returns, cash_rate),
+            "stressed_sharpe": sharpe(double["strategy_return"].fillna(0), cash_rate),
+        }
 
     if not nets:
         return None
 
-    net = pd.concat(nets, axis=1).mean(axis=1)
-    stress = pd.concat(stressed, axis=1).mean(axis=1)
-    buy_hold = pd.concat(bench, axis=1).mean(axis=1)
+    net = _equal_initial_weight_returns(nets)
+    stress = _equal_initial_weight_returns(stressed)
+    buy_hold = _equal_initial_weight_returns(bench)
 
-    checks, info, passed, values = grade(net, buy_hold, entries, stress, parts, fee, cash_rate)
+    checks, info, passed, values = grade(
+        net, buy_hold, entries, stress, parts, fee, cash_rate,
+        borrow_rate=borrow,
+    )
     if cash_rate:
         info.insert(0, ("Cash yield", f"{cash_rate:.2%} (Sharpe is in excess of it)"))
     extras = [ticker for ticker in tested_tickers if ticker not in UNIVERSES[universe]]
@@ -100,6 +131,7 @@ def run_scorecard(strategy, universe="etf_assets", start=None, fee=None, borrow=
         "fee": fee,
         "cash_rate": cash_rate,
         "stocks": len(nets),
+        "per_asset": per_asset,
         "checks": checks,
         "info": info,
         "values": values,
@@ -131,9 +163,21 @@ def main(argv=None):
           f"next open fills, fee {result['fee']}")
     print("Out of sample only counts if you chose the settings before looking at this period.")
     print_report(result["checks"], result["info"], result["passed"])
+    print("\nPer-asset results (equal initial allocations; weights drift):")
+    print(f"{'Ticker':<12}{'Sharpe':>8}{'CAGR':>10}{'Max DD':>10}{'Exposure':>10}"
+          f"{'Turnover':>10}{'B&H Sharpe':>12}{'Stress SR':>11}")
+    for ticker, values in result["per_asset"].items():
+        print(
+            f"{ticker:<12}{values['sharpe']:>8.2f}{values['cagr']:>9.1%}"
+            f"{values['max_drawdown']:>9.1%}{values['exposure']:>10.1%}"
+            f"{values['turnover']:>10.2f}{values['buy_hold_sharpe']:>12.2f}"
+            f"{values['stressed_sharpe']:>11.2f}"
+        )
     print("\nHow to read this:")
     print("  - The scorecard asks whether a strategy has an absolute edge (Sharpe, luck, consistency). "
           "A trend filter's value is mostly smaller drawdowns; they show above as 'worst fall' but are not graded.")
+    print("  - Assets receive equal starting capital, then sleeve weights drift; the per-asset table "
+          "shows where aggregate results came from.")
     print("  - The scorecard uses the default nine-ETF basket; repeat --ticker to add assets.")
     print("  - Passing means worth paper trading, not will make money. Not financial advice.")
     return 0

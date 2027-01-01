@@ -16,9 +16,83 @@ def sharpe(returns, rf=0.0):
     """Annualised Sharpe; rf is an annual cash rate subtracted from the daily returns (default: none)."""
     x = np.asarray(returns, dtype=float)
     x = x[~np.isnan(x)]
-    if len(x) < 2 or x.std() == 0:
+    if len(x) < 2 or x.std(ddof=1) == 0:
         return 0.0
-    return (x.mean() - rf / 252) / x.std() * np.sqrt(252)
+    return (x.mean() - rf / 252) / x.std(ddof=1) * np.sqrt(252)
+
+
+def _align_sleeve_equity(equity, index, common_index):
+    if index.equals(common_index):
+        return equity
+    return (
+        pd.DataFrame(equity.T, index=index)
+        .reindex(common_index)
+        .ffill()
+        .fillna(1.0)
+        .to_numpy(dtype=float)
+        .T
+    )
+
+
+def _equity_returns(equity):
+    returns = np.zeros_like(equity)
+    if equity.shape[1]:
+        returns[:, 0] = equity[:, 0] - 1.0
+    if equity.shape[1] > 1:
+        returns[:, 1:] = equity[:, 1:] / equity[:, :-1] - 1.0
+    return returns
+
+
+def _aggregate_sleeve_paths(return_paths, indexes):
+    if not return_paths:
+        raise ValueError("at least one sleeve return path is required")
+    if len(return_paths) != len(indexes):
+        raise ValueError("each sleeve return path must have one index")
+    run_count = return_paths[0].shape[0]
+    if run_count < 1:
+        raise ValueError("sleeve return paths must contain at least one run")
+    common_index = indexes[0]
+    for index in indexes[1:]:
+        common_index = common_index.union(index)
+    common_index = common_index.sort_values()
+    portfolio_equity = np.zeros((run_count, len(common_index)), dtype=float)
+    for path, index in zip(return_paths, indexes):
+        values = np.asarray(path, dtype=float)
+        if (
+            values.ndim != 2 or values.shape != (run_count, len(index))
+            or not np.isfinite(values).all()
+        ):
+            raise ValueError("sleeve return paths must be finite and aligned to their indexes")
+        sleeve_equity = np.cumprod(1.0 + values, axis=1)
+        portfolio_equity += _align_sleeve_equity(
+            sleeve_equity, index, common_index
+        )
+    portfolio_equity /= len(return_paths)
+    return _equity_returns(portfolio_equity), common_index
+
+
+def equal_weight_sleeve_returns(sleeve_returns):
+    """Returns from initially equal-sized sleeves whose weights drift over time."""
+    values = np.asarray(sleeve_returns, dtype=float)
+    if values.ndim != 2 or values.shape[0] < 1 or values.shape[1] == 0:
+        raise ValueError("sleeve_returns must be a non-empty 2D array")
+    if not np.isfinite(values).all():
+        raise ValueError("sleeve_returns must contain finite observations")
+    indexes = [pd.RangeIndex(values.shape[1]) for _ in range(values.shape[0])]
+    paths = [values[i:i + 1] for i in range(values.shape[0])]
+    return _aggregate_sleeve_paths(paths, indexes)[0][0]
+
+
+def annualized_compound_return(returns):
+    """Annualized geometric return for daily returns, using 252 sessions per year."""
+    values = np.asarray(returns, dtype=float)
+    values = values[np.isfinite(values)]
+    if len(values) == 0:
+        return 0.0
+    equity = np.cumprod(1.0 + values)
+    if equity[-1] <= 0:
+        return -1.0
+    return float(equity[-1] ** (252.0 / len(values)) - 1.0)
 
 
 def max_drawdown_from_returns(returns):
@@ -49,21 +123,23 @@ def bootstrap_interval(returns, n=1000, block=20, seed=1, rf=0.0):
     return (low, high)
 
 
-def simple_returns(position, asset_return, fee_rate, cash_rate=0.0):
+def simple_returns(position, asset_return, fee_rate, cash_rate=0.0, borrow_rate=0.0):
     turnover = position.diff().abs().fillna(0)
     turnover.iloc[0] = abs(position.iloc[0])
     cash = (1 - position.abs()).clip(lower=0) * cash_rate / 252
-    return position * asset_return.fillna(0) - turnover * fee_rate + cash
+    borrow = (-position).clip(lower=0) * borrow_rate / 252
+    return position * asset_return.fillna(0) - turnover * fee_rate + cash - borrow
 
 
-def next_open_returns(position, open_prices, close_prices, fee_rate, cash_rate=0.0):
+def next_open_returns(position, open_prices, close_prices, fee_rate, cash_rate=0.0,
+                      borrow_rate=0.0):
     """Daily returns when a target position is filled at the next open.
 
     Mirrors the next-open timing of backtesting.engine: the position held into a bar
     earns the overnight gap from the previous close to the open, the position held after
     the open earns the intraday move from the open to the close, trades pay the fee on
-    the change in position, and idle capital earns the cash rate split across the two
-    sessions. Borrow cost and execution models are not included.
+    the change in position, idle capital earns the cash rate split across the two
+    sessions, and borrow is charged on the post-open position.
     """
     position = pd.Series(position, dtype=float).rename("position")
     open_ = pd.Series(open_prices, dtype=float).reindex(position.index)
@@ -77,31 +153,37 @@ def next_open_returns(position, open_prices, close_prices, fee_rate, cash_rate=0
     cash = (
         (1.0 - held.abs()).clip(lower=0.0) + (1.0 - position.abs()).clip(lower=0.0)
     ) * 0.5 * cash_rate / 252
-    return gross + cash - turnover * fee_rate
+    borrow = (-position).clip(lower=0.0) * borrow_rate / 252
+    return gross + cash - turnover * fee_rate - borrow
 
 
-def _part_returns(position, market, fee_rate, cash_rate):
+def _part_returns(position, market, fee_rate, cash_rate, borrow_rate=0.0):
     """One stock's return series. `market` is a price frame (open and close) or a
     daily close-to-close return series."""
     if isinstance(market, pd.DataFrame) and {"open", "close"} <= set(market.columns):
         return next_open_returns(
-            position, market["open"], market["close"], fee_rate, cash_rate
+            position, market["open"], market["close"], fee_rate, cash_rate,
+            borrow_rate,
         )
-    return simple_returns(position, market, fee_rate, cash_rate)
+    return simple_returns(position, market, fee_rate, cash_rate, borrow_rate)
 
 
-def portfolio_sharpe(parts, fee_rate, rolls=None, cash_rate=0.0):
-    series = []
+def portfolio_sharpe(parts, fee_rate, rolls=None, cash_rate=0.0, borrow_rate=0.0):
+    return_paths, indexes = [], []
     for i, (position, market) in enumerate(parts):
-        p = position
+        p = pd.Series(position, dtype=float)
         if rolls is not None:
-            p = pd.Series(np.roll(position.to_numpy(), rolls[i]), index=position.index)
-        series.append(_part_returns(p, market, fee_rate, cash_rate))
-    combined = pd.concat(series, axis=1).mean(axis=1)
-    return sharpe(combined, cash_rate)
+            p = pd.Series(np.roll(p.to_numpy(), rolls[i]), index=p.index)
+        returns = _part_returns(p, market, fee_rate, cash_rate, borrow_rate)
+        return_paths.append(returns.to_numpy(dtype=float)[None, :])
+        indexes.append(returns.index)
+    if not return_paths:
+        return float("nan")
+    combined, index = _aggregate_sleeve_paths(return_paths, indexes)
+    return sharpe(pd.Series(combined[0], index=index), cash_rate)
 
 
-def _timed_return_matrix(positions, market, fee_rate, cash_rate):
+def _timed_return_matrix(positions, market, fee_rate, cash_rate, borrow_rate=0.0):
     """Vectorised returns for a (runs x days) matrix of target positions.
 
     `market` is a price frame (open and close) for next-open timing, or a daily
@@ -128,12 +210,15 @@ def _timed_return_matrix(positions, market, fee_rate, cash_rate):
         asset_return = np.nan_to_num(np.asarray(market, dtype=float))
         gross = positions * asset_return
         cash = np.clip(1.0 - np.abs(positions), 0.0, None) * cash_rate / 252
-    return gross + cash - turnover * fee_rate
+    borrow = np.maximum(-positions, 0.0) * borrow_rate / 252
+    return gross + cash - turnover * fee_rate - borrow
 
 
 def random_timing_p(parts, fee_rate, n=RANDOM_TIMING_RUNS, seed=7, cash_rate=0.0,
-                    min_shift=20):
+                    min_shift=20, borrow_rate=0.0):
     """Share of random timings that do at least as well as the real strategy.
+    `borrow_rate` is annual and is charged on each simulated short position. Asset
+    paths are combined as equal-starting-capital sleeves whose weights drift.
 
     Every stock's actual position path is circularly shifted by a random offset, so a
     random timing keeps the same exposure, holding periods and trade count and pays
@@ -146,40 +231,51 @@ def random_timing_p(parts, fee_rate, n=RANDOM_TIMING_RUNS, seed=7, cash_rate=0.0
     """
     if not parts:
         return float("nan")
-    index = pd.Series(parts[0][0]).index
-    size = len(index)
-    positions = np.column_stack([
-        pd.Series(position, dtype=float).reindex(index).fillna(0.0).to_numpy()
-        for position, _ in parts
-    ])
-    markets = []
-    for _, market in parts:
-        if isinstance(market, pd.DataFrame):
-            markets.append(market.reindex(index))
-        else:
-            markets.append(pd.Series(market, dtype=float).reindex(index))
-    actual = np.zeros((1, size))
-    for column in range(len(parts)):
-        single = positions[:, column].reshape(1, size)
-        actual += _timed_return_matrix(single, markets[column], fee_rate, cash_rate)
-    actual /= len(parts)
-    real = sharpe(pd.Series(actual[0], index=index), cash_rate)
-
     rng = np.random.default_rng(seed)
-    simulated = np.zeros((n, size))
-    for column in range(len(parts)):
-        path = positions[:, column]
+    positions, markets, indexes = [], [], []
+    for position, market in parts:
+        position = pd.Series(position, dtype=float)
+        index = position.index
+        size = len(position)
+        if size == 0:
+            return float("nan")
+        path = position.to_numpy(dtype=float)
+        positions.append(path)
+        markets.append(
+            market.reindex(index) if isinstance(market, pd.DataFrame) else
+            pd.Series(market, dtype=float).reindex(index)
+        )
+        indexes.append(index)
+    common_index = indexes[0]
+    for index in indexes[1:]:
+        common_index = common_index.union(index)
+    common_index = common_index.sort_values()
+    actual_equity = np.zeros((1, len(common_index)), dtype=float)
+    simulated_equity = np.zeros((n, len(common_index)), dtype=float)
+    for path, market, index in zip(positions, markets, indexes):
+        size = len(path)
         if size > 2 * min_shift:
             rolls = rng.integers(min_shift, size - min_shift, n)
         else:
             rolls = np.zeros(n, dtype=int)
         idx = (np.arange(size)[None, :] - rolls[:, None]) % size
-        simulated += _timed_return_matrix(
-            path[idx], markets[column], fee_rate, cash_rate
+        actual_returns = _timed_return_matrix(
+            path.reshape(1, size), market, fee_rate, cash_rate, borrow_rate
         )
-    simulated /= len(parts)
+        random_returns = _timed_return_matrix(
+            path[idx], market, fee_rate, cash_rate, borrow_rate
+        )
+        actual_equity += _align_sleeve_equity(
+            np.cumprod(1.0 + actual_returns, axis=1), index, common_index
+        ) / len(parts)
+        simulated_equity += _align_sleeve_equity(
+            np.cumprod(1.0 + random_returns, axis=1), index, common_index
+        ) / len(parts)
+    actual = _equity_returns(actual_equity)
+    simulated = _equity_returns(simulated_equity)
+    real = sharpe(pd.Series(actual[0], index=common_index), cash_rate)
     means = simulated.mean(axis=1)
-    stds = simulated.std(axis=1)
+    stds = simulated.std(axis=1, ddof=1)
     safe = np.where(stds > 0, stds, 1.0)
     sharpes = np.where(
         stds > 0, (means - cash_rate / 252) / safe * np.sqrt(252), 0.0
@@ -197,7 +293,8 @@ def yearly_hits(returns):
     return good, total
 
 
-def grade(net, bench, entries, stressed, parts, fee_rate, cash_rate=0.0, luck_p=None):
+def grade(net, bench, entries, stressed, parts, fee_rate, cash_rate=0.0, luck_p=None,
+          borrow_rate=0.0):
     """Grade a strategy. With cash_rate > 0 every Sharpe here is in excess of it.
 
     `luck_p` is the random-timing threshold to pass. It defaults to the development
@@ -206,7 +303,9 @@ def grade(net, bench, entries, stressed, parts, fee_rate, cash_rate=0.0, luck_p=
     bar = LUCK_P_DEVELOPMENT if luck_p is None else float(luck_p)
     s = sharpe(net, cash_rate)
     low, _ = bootstrap_interval(net, rf=cash_rate)
-    p = random_timing_p(parts, fee_rate, cash_rate=cash_rate)
+    p = random_timing_p(
+        parts, fee_rate, cash_rate=cash_rate, borrow_rate=borrow_rate
+    )
     good, total = yearly_hits(net)
     stress = sharpe(stressed, cash_rate)
 
@@ -231,15 +330,15 @@ def grade(net, bench, entries, stressed, parts, fee_rate, cash_rate=0.0, luck_p=
         "bh_sharpe": float(sharpe(bench, cash_rate)),
         "strategy_drawdown": float(max_drawdown_from_returns(net)),
         "bh_drawdown": float(max_drawdown_from_returns(bench)),
-        "strategy_annual": float(net.mean() * 252),
-        "bh_annual": float(bench.mean() * 252),
+        "strategy_annual": annualized_compound_return(net),
+        "bh_annual": annualized_compound_return(bench),
     }
     info = [
         ("Buy and hold Sharpe", f"{values['bh_sharpe']:.2f}"),
         ("Strategy worst fall", f"{values['strategy_drawdown']:.1%}"),
         ("Buy and hold worst fall", f"{values['bh_drawdown']:.1%}"),
-        ("Strategy return per year", f"{values['strategy_annual']:.1%}"),
-        ("Buy and hold per year", f"{values['bh_annual']:.1%}"),
+        ("Strategy CAGR", f"{values['strategy_annual']:.1%}"),
+        ("Buy and hold CAGR", f"{values['bh_annual']:.1%}"),
     ]
     passed = sum(1 for c in checks if c[3])
     return checks, info, passed, values
